@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Laptop, Lock, Mail, ShieldCheck } from 'lucide-react';
+import { Laptop, Lock, Mail } from 'lucide-react';
 
 interface LoginViewProps {
   onLogin: (email: string, password: string) => { ok: boolean; error?: string };
@@ -21,12 +21,6 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLogin }) => {
       setError(res.error ?? 'Falha ao autenticar.');
     }
     setSubmitting(false);
-  };
-
-  const fillDemoCredentials = () => {
-    setEmail('ti@anglopinda.com.br');
-    setPassword('AngloTI@2026');
-    setError(null);
   };
 
   return (
@@ -104,27 +98,6 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLogin }) => {
             >
               {submitting ? 'Entrando...' : 'Entrar no Sistema'}
             </button>
-
-            <div className="rounded-2xl border border-slate-200 bg-slate-50 p-3.5 text-xs text-slate-600">
-              <div className="flex items-center justify-between gap-2">
-                <span className="flex items-center gap-1.5 font-semibold text-slate-800">
-                  <ShieldCheck className="h-4 w-4 text-anglo-blue" />
-                  Acesso Inicial da TI
-                </span>
-                <button
-                  type="button"
-                  onClick={fillDemoCredentials}
-                  className="rounded-lg bg-white px-2.5 py-1 text-[11px] font-bold text-anglo-blue shadow-sm ring-1 ring-slate-200 transition hover:bg-blue-50"
-                >
-                  Preencher acesso
-                </button>
-              </div>
-              <p className="mt-1.5 font-mono text-[11px] text-slate-600">
-                E-mail: <strong>ti@anglopinda.com.br</strong>
-                <br />
-                Senha: <strong>AngloTI@2026</strong>
-              </p>
-            </div>
           </form>
         </div>
       </div>

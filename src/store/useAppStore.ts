@@ -55,20 +55,8 @@ export interface EditAssignmentPayload {
   signatureTimestamp: string | null;
 }
 
-const VALID_IT_USERS: Array<{ email: string; password: string; name: string; role: string }> = [
-  {
-    email: 'ti@anglopinda.com.br',
-    password: 'AngloTI@2026',
-    name: 'Equipe de TI — Anglo Pinda',
-    role: 'Administrador de TI',
-  },
-  {
-    email: 'suporte@anglopinda.com.br',
-    password: 'AngloTI@2026',
-    name: 'Suporte Escolar TI',
-    role: 'Técnico de TI',
-  },
-];
+// Hardcoded client-side credentials removed during security containment.
+// Real authentication is implemented in Slice 1 via Supabase Auth.
 
 function cloneStateForUndo(
   state: PersistedAppState,
@@ -117,23 +105,11 @@ export function useAppStore() {
     if (!cleanEmail || !password.trim()) {
       return { ok: false, error: 'Informe o e-mail e a senha da equipe de TI.' };
     }
-    const found = VALID_IT_USERS.find(
-      (u) => u.email.toLowerCase() === cleanEmail && u.password === password
-    );
-    if (!found) {
-      return {
-        ok: false,
-        error: 'E-mail ou senha inválidos. Verifique os dados de acesso da TI.',
-      };
-    }
-    const sessionUser: ITUser = {
-      email: found.email,
-      name: found.name,
-      role: found.role,
+    return {
+      ok: false,
+      error:
+        'Autenticação local desativada por contenção de segurança. Conecte o provedor de autenticação (Fatia 1).',
     };
-    setUser(sessionUser);
-    saveSession(sessionUser);
-    return { ok: true };
   }, []);
 
   const logout = useCallback(() => {

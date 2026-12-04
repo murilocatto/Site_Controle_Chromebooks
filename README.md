@@ -1,32 +1,27 @@
-# Anglo ChromeControl — Setor de TI (Colégio Anglo Emílio Ribas)
+# Anglo ChromeControl - Setor de TI (Colégio Anglo Emílio Ribas)
 
-Aplicação web responsiva (PWA) para gerenciamento de Chromebooks e carregadores (etiquetas numeradas de **001 a 500**) do **Colégio Anglo Emílio Ribas — Anglo Pindamonhangaba**.
+Aplicação web responsiva (PWA) para gerenciamento de Chromebooks e carregadores (etiquetas numeradas de **001 a 500**) do **Colégio Anglo Emílio Ribas (Anglo Pindamonhangaba)**.
 
-## Acesso Inicial da TI
-- **E-mail:** `ti@anglopinda.com.br`
-- **Senha:** `AngloTI@2026`
+## Requisitos
+- Node.js LTS e `pnpm`
+- Variáveis de ambiente configuradas a partir de `.env.example` (nenhuma credencial fica versionada neste repositório)
 
-## Como Instalar e Executar
+## Como executar localmente
 
-1. Acesse a pasta do projeto:
+1. Instale as dependências:
 ```bash
-cd C:\Users\Interno\.gemini\antigravity\scratch\anglo-chromecontrol
+pnpm install --frozen-lockfile
 ```
 
-2. Instale as dependências:
+2. Configure o arquivo `.env` local (baseado em `.env.example`) e inicie o servidor restrito a `127.0.0.1`:
 ```bash
-npm install
+pnpm dev
 ```
 
-3. Inicie o servidor de desenvolvimento:
+3. Para gerar e testar a build de produção:
 ```bash
-npm run dev
+pnpm build
+pnpm preview
 ```
 
-4. Para gerar a versão de produção PWA e testar:
-```bash
-npm run build
-npm run preview
-```
-
-> **Dica para celular (PWA):** Ao iniciar com `npm run dev` (que já usa `--host`), acesse pelo celular o endereço `Network` exibido no terminal (ou publique em HTTPS) para instalar na tela inicial. Para usar a câmera de QR Code no celular via rede local, o navegador exige HTTPS ou `localhost`.
+> Para testar PWA e leitura de QR Code por câmera no celular com HTTPS, exponha a porta local apenas pela tailnet via `tailscale serve`.
