@@ -1,0 +1,486 @@
+import React, { useState } from 'react';
+import {
+  CheckCircle2,
+  Edit3,
+  FileText,
+  History,
+  RotateCcw,
+  Trash2,
+  Wrench,
+  X,
+} from 'lucide-react';
+import { Assignment, Equipment, HistoryEntry } from '../types';
+import {
+  formatCode3,
+  formatDateTimeBR,
+  getEquipmentLabel,
+  getIncompleteTags,
+  getProfileLabel,
+  getStatusBadgeClasses,
+  getStatusLabel,
+} from '../utils/formatters';
+import { exportIndividualPdf } from '../utils/reports';
+import { IncompleteTags } from './IncompleteTags';
+import { QrCodePreview } from './QrCodePreview';
+
+interface EquipmentDetailModalProps {
+  equipment: Equipment | null;
+  equipments: Equipment[];
+  assignments: Assignment[];
+  history: HistoryEntry[];
+  onClose: () => void;
+  onReturn: (equipmentId: string, restoreFixed: boolean) => void;
+  onSendMaintenance: (equipmentId: string, reasonNote: string) => void;
+  onFinishMaintenance: (equipmentId: string, returnToFixedOwner: boolean) => void;
+  onEditAssignment: (asg: Assignment) => void;
+  onDeleteEquipment: (equipmentId: string) => void;
+  onDeleteAssignment: (assignmentId: string) => void;
+  onDeleteHistoryEntry: (historyId: string) => void;
+}
+
+export const EquipmentDetailModal: React.FC<EquipmentDetailModalProps> = ({
+  equipment,
+  equipments,
+  assignments,
+  history,
+  onClose,
+  onReturn,
+  onSendMaintenance,
+  onFinishMaintenance,
+  onEditAssignment,
+  onDeleteEquipment,
+  onDeleteAssignment,
+  onDeleteHistoryEntry,
+}) => {
+  const [maintPrompt, setMaintPrompt] = useState(false);
+  const [maintNote, setMaintNote] = useState('');
+  const [busyPdf, setBusyPdf] = useState(false);
+
+  if (!equipment) return null;
+
+  const activeAssignment = equipment.currentAssignmentId
+    ? assignments.find((a) => a.id === equipment.currentAssignmentId) ?? null
+    : equipment.fixedOwnerAssignmentId
+      ? assignments.find((a) => a.id === equipment.fixedOwnerAssignmentId) ?? null
+      : null;
+
+  const linkedReserveEq = equipment.linkedReserveEquipmentId
+    ? equipments.find((e) => e.id === equipment.linkedReserveEquipmentId)
+    : undefined;
+
+  const linkedFixedEq = activeAssignment?.linkedFixedEquipmentId
+    ? equipments.find((e) => e.id === activeAssignment.linkedFixedEquipmentId)
+    : undefined;
+
+  const itemHistory = history.filter(
+    (h) =>
+      h.equipmentId === equipment.id ||
+      h.chargerId === equipment.id ||
+      (linkedReserveEq && h.equipmentId === linkedReserveEq.id) ||
+      (linkedFixedEq && h.equipmentId === linkedFixedEq.id) ||
+      (activeAssignment &&
+        h.borrowerName &&
+        h.borrowerName.toLowerCase() === activeAssignment.borrowerName.toLowerCase() &&
+        h.equipmentId === activeAssignment.equipmentId)
+  );
+
+  const tags = getIncompleteTags(activeAssignment);
+
+  const handleConfirmMaintenance = (e: React.FormEvent) => {
+    e.preventDefault();
+    onSendMaintenance(equipment.id, maintNote);
+    setMaintPrompt(false);
+    setMaintNote('');
+  };
+
+  const handleIndividualPdf = async () => {
+    if (!activeAssignment || busyPdf) return;
+    setBusyPdf(true);
+    try {
+      await exportIndividualPdf({ equipments, assignments, history }, activeAssignment);
+    } finally {
+      setBusyPdf(false);
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/75 p-3 backdrop-blur-sm sm:p-5">
+      <div className="max-h-[92vh] w-full max-w-4xl overflow-y-auto rounded-3xl bg-white shadow-2xl">
+        {/* Cabeçalho */}
+        <div className="sticky top-0 z-10 flex items-center justify-between bg-anglo-navy px-5 py-4 text-white">
+          <div className="flex flex-wrap items-center gap-3">
+            <span className="rounded-xl bg-white/15 px-3 py-1 font-mono text-base font-extrabold">
+              {equipment.id}
+            </span>
+            <div>
+              <h3 className="text-base font-extrabold">{getEquipmentLabel(equipment)}</h3>
+              <p className="text-xs text-blue-100">
+                {equipment.model} • Série: {equipment.serialNumber}
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded-lg p-1.5 text-slate-300 hover:bg-white/10 hover:text-white"
+            aria-label="Fechar ficha detalhada"
+          >
+            <X className="h-5 w-5" />
+          </button>
+        </div>
+
+        <div className="space-y-6 p-5 sm:p-6">
+          {/* Status + Botões de Ação */}
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-slate-50 p-4">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <span
+                className={`rounded-full border px-3 py-1 text-xs font-extrabold ${getStatusBadgeClasses(
+                  equipment.status
+                )}`}
+              >
+                {getStatusLabel(equipment.status)}
+              </span>
+              <span className="text-xs text-slate-500">
+                Atualizado em {formatDateTimeBR(equipment.updatedAt)}
+              </span>
+            </div>
+
+            <div className="flex flex-wrap gap-2">
+              {activeAssignment && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => onEditAssignment(activeAssignment)}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-bold text-slate-700 hover:bg-slate-100"
+                  >
+                    <Edit3 className="h-3.5 w-3.5" />
+                    Editar
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={busyPdf}
+                    onClick={handleIndividualPdf}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50 px-3.5 py-2 text-xs font-bold text-anglo-navy hover:bg-blue-100 disabled:opacity-50"
+                  >
+                    <FileText className="h-3.5 w-3.5" />
+                    {busyPdf ? 'Gerando PDF...' : 'PDF Individual (1 pág.)'}
+                  </button>
+                </>
+              )}
+
+              {/* Ação Devolver / Retornar Fixo */}
+              {equipment.status === 'reserve_in_use' && linkedFixedEq ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onReturn(equipment.id, true);
+                    onClose();
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-anglo-navy px-3.5 py-2 text-xs font-bold text-white hover:bg-anglo-blue"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                  Devolver Reserva / Retornar Fixo
+                </button>
+              ) : linkedReserveEq ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onReturn(linkedReserveEq.id, true);
+                    onClose();
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-anglo-navy px-3.5 py-2 text-xs font-bold text-white hover:bg-anglo-blue"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                  Devolver Reserva / Retornar Fixo
+                </button>
+              ) : (
+                (equipment.status === 'fixed_in_use' ||
+                  equipment.status === 'reserve_in_use') && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onReturn(equipment.id, false);
+                      onClose();
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50 px-3.5 py-2 text-xs font-bold text-emerald-800 hover:bg-emerald-100"
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" />
+                    Devolver
+                  </button>
+                )
+              )}
+
+              {/* Ação Manutenção */}
+              {equipment.status === 'maintenance' ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onFinishMaintenance(equipment.id, true);
+                    onClose();
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-emerald-700"
+                >
+                  <CheckCircle2 className="h-3.5 w-3.5" />
+                  Finalizar Manutenção
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setMaintPrompt((v) => !v)}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs font-bold text-rose-700 hover:bg-rose-100"
+                >
+                  <Wrench className="h-3.5 w-3.5" />
+                  Manutenção
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={() => {
+                  const warn =
+                    equipment.status !== 'available'
+                      ? '\n\nAtenção: este item possui um vínculo/status ativo que também será removido.'
+                      : '';
+                  if (
+                    window.confirm(
+                      `Excluir ${getEquipmentLabel(equipment)} (${equipment.id}) do inventário?${warn}`
+                    )
+                  ) {
+                    onDeleteEquipment(equipment.id);
+                    onClose();
+                  }
+                }}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-rose-300 bg-white px-3.5 py-2 text-xs font-bold text-rose-700 hover:bg-rose-50"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                Excluir
+              </button>
+            </div>
+          </div>
+
+          {maintPrompt && (
+            <form
+              onSubmit={handleConfirmMaintenance}
+              className="flex flex-wrap items-center gap-2 rounded-2xl border border-rose-200 bg-rose-50 p-3.5"
+            >
+              <input
+                type="text"
+                value={maintNote}
+                onChange={(e) => setMaintNote(e.target.value)}
+                placeholder="Descreva o defeito (ex: tecla solta, tela, bateria)..."
+                className="flex-1 rounded-xl border border-rose-200 bg-white px-3 py-2 text-xs focus:border-anglo-red focus:outline-none"
+              />
+              <button
+                type="submit"
+                className="rounded-xl bg-anglo-red px-4 py-2 text-xs font-bold text-white hover:bg-anglo-redHover"
+              >
+                Confirmar Manutenção
+              </button>
+            </form>
+          )}
+
+          {/* Grid principal: QR Code + Dados do Responsável */}
+          <div className="grid grid-cols-1 gap-5 md:grid-cols-3">
+            <div className="flex flex-col items-center justify-start">
+              <QrCodePreview
+                value={equipment.id}
+                label={`Colégio Anglo Emílio Ribas — ${equipment.code}`}
+              />
+            </div>
+
+            <div className="space-y-4 md:col-span-2">
+              {activeAssignment ? (
+                <div className="rounded-2xl border border-slate-200 p-4">
+                  <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h4 className="text-sm font-extrabold text-anglo-navy">
+                        Responsável Atual / Vínculo
+                      </h4>
+                      <IncompleteTags tags={tags} />
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (
+                          window.confirm(
+                            `Excluir apenas o registro/empréstimo de ${activeAssignment.borrowerName}?\nO equipamento ficará Disponível no inventário.`
+                          )
+                        ) {
+                          onDeleteAssignment(activeAssignment.id);
+                        }
+                      }}
+                      className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1 text-[11px] font-bold text-rose-700 hover:bg-rose-100"
+                    >
+                      <Trash2 className="h-3 w-3" />
+                      Excluir registro
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-3 text-xs sm:grid-cols-2">
+                    <div>
+                      <span className="text-slate-400">Nome</span>
+                      <p className="font-bold text-slate-900">
+                        {activeAssignment.borrowerName}
+                      </p>
+                    </div>
+                    <div>
+                      <span className="text-slate-400">Perfil</span>
+                      <p className="font-semibold text-slate-800">
+                        {getProfileLabel(activeAssignment.profile)}
+                      </p>
+                    </div>
+                    <div>
+                      <span className="text-slate-400">RA</span>
+                      <p className="font-semibold text-slate-800">
+                        {activeAssignment.ra || 'Não informado'}
+                      </p>
+                    </div>
+                    <div>
+                      <span className="text-slate-400">Turma / Setor</span>
+                      <p className="font-semibold text-slate-800">
+                        {activeAssignment.classOrSector || 'Não informado'}
+                      </p>
+                    </div>
+                    <div>
+                      <span className="text-slate-400">Carregador Vinculado</span>
+                      <p className="font-mono font-bold text-anglo-navy">
+                        {activeAssignment.chargerId
+                          ? `Carregador ${formatCode3(activeAssignment.chargerId)}`
+                          : 'Nenhum'}
+                      </p>
+                    </div>
+                    <div>
+                      <span className="text-slate-400">Data / Hora da Entrega</span>
+                      <p className="font-semibold text-slate-800">
+                        {formatDateTimeBR(activeAssignment.deliveredAt)}
+                      </p>
+                    </div>
+                  </div>
+
+                  {linkedReserveEq && (
+                    <div className="mt-3 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-900">
+                      Equipamento ligado ao Reserva <strong>{linkedReserveEq.code}</strong>{' '}
+                      atualmente com este titular.
+                    </div>
+                  )}
+
+                  {linkedFixedEq && (
+                    <div className="mt-3 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-800">
+                      Substituindo o Kit Fixo <strong>{linkedFixedEq.code}</strong> (em manutenção).
+                    </div>
+                  )}
+
+                  {activeAssignment.notes && (
+                    <div className="mt-3 rounded-xl bg-slate-50 px-3 py-2 text-xs text-slate-700">
+                      <strong>Observações:</strong> {activeAssignment.notes}
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <div className="rounded-2xl border border-dashed border-slate-200 bg-slate-50 p-6 text-center text-xs text-slate-500">
+                  Este equipamento está sem vínculo ativo no momento.
+                  {equipment.notes ? (
+                    <p className="mt-2 text-slate-700">
+                      <strong>Obs.:</strong> {equipment.notes}
+                    </p>
+                  ) : null}
+                </div>
+              )}
+
+              {/* Foto + Assinatura */}
+              {activeAssignment && (
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div className="rounded-2xl border border-slate-200 p-3">
+                    <p className="mb-2 text-xs font-bold text-slate-700">
+                      Foto Capturada na Entrega
+                    </p>
+                    {activeAssignment.photoDataUrl ? (
+                      <img
+                        src={activeAssignment.photoDataUrl}
+                        alt="Foto da entrega"
+                        className="h-36 w-full rounded-xl object-cover"
+                      />
+                    ) : (
+                      <div className="flex h-36 items-center justify-center rounded-xl bg-slate-100 text-xs text-slate-400">
+                        Sem foto cadastrada
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="rounded-2xl border border-slate-200 p-3">
+                    <p className="mb-2 text-xs font-bold text-slate-700">
+                      Assinatura Digital
+                    </p>
+                    {activeAssignment.signatureDataUrl ? (
+                      <div>
+                        <img
+                          src={activeAssignment.signatureDataUrl}
+                          alt="Assinatura digital"
+                          className="h-28 w-full rounded-xl border border-slate-100 bg-white object-contain"
+                        />
+                        <p className="mt-1.5 text-[11px] text-slate-500">
+                          Assinado em{' '}
+                          {formatDateTimeBR(
+                            activeAssignment.signatureTimestamp ??
+                              activeAssignment.deliveredAt
+                          )}
+                        </p>
+                      </div>
+                    ) : (
+                      <div className="flex h-36 items-center justify-center rounded-xl bg-slate-100 text-xs text-slate-400">
+                        Assinatura pendente
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Histórico */}
+          <div>
+            <h4 className="mb-2.5 flex items-center gap-2 text-sm font-extrabold text-slate-900">
+              <History className="h-4 w-4 text-anglo-blue" />
+              Histórico de Movimentações
+            </h4>
+            {itemHistory.length === 0 ? (
+              <p className="rounded-xl border border-slate-200 py-4 text-center text-xs text-slate-400">
+                Nenhuma movimentação registrada ainda.
+              </p>
+            ) : (
+              <div className="divide-y divide-slate-100 rounded-2xl border border-slate-200">
+                {itemHistory.map((h) => (
+                  <div
+                    key={h.id}
+                    className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-xs"
+                  >
+                    <div>
+                      <p className="font-semibold text-slate-800">{h.details}</p>
+                      <p className="text-[11px] text-slate-500">
+                        Operador: {h.operator}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <span className="font-mono text-[11px] text-slate-500">
+                        {formatDateTimeBR(h.timestamp)}
+                      </span>
+                      <button
+                        type="button"
+                        title="Excluir linha do histórico"
+                        onClick={() => onDeleteHistoryEntry(h.id)}
+                        className="rounded-lg p-1 text-slate-400 transition hover:bg-rose-50 hover:text-rose-600"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};
