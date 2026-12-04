@@ -1,22 +1,23 @@
 ## Estado
-Repo `Site_Controle_Chromebooks` tornado privado, clonado em `Dev\projetos`, tag `v0.1.0-legacy` criada e branch `refactor/v1` ativa.
-Contencao imediata aplicada (senhas removidas de README/LoginView/useAppStore, `vite --host 127.0.0.1`, `tsconfig.tsbuildinfo` removido) e template da Fase 7 aplicado.
-Aguardando auditoria paralela (`reviewer` + `security-auditor`) e aprovacao do ADR 0001 + plano de fatias verticais.
+Contencao concluida, template aplicado, `docs/AUDIT.md` (23 achados de `reviewer` + `security-auditor`, ambos FAIL) e `docs/adr/0001-target-architecture.md` gravados na branch `refactor/v1`.
+Build e typecheck verdes (`pnpm build`, `pnpm typecheck`).
+Aguardando aprovacao do usuario ("vai") para o ADR 0001 e plano das 5 fatias verticais.
 
 ## Feito nesta sessao
-- Contencao de credenciais expostas e privacao do repositorio.
-- Aplicacao do template padrao (`AGENTS.md`, `SECURITY.md`, `CHANGELOG.md`, `lefthook.yml`, CI, Dependabot).
+- Repo tornado privado, tag `v0.1.0-legacy` criada e branch `refactor/v1` aberta.
+- Contencao de credenciais, template da Fase 7 e migracao para `pnpm` (`a5a1ed9`).
+- Auditoria paralela gravada em `docs/AUDIT.md` e arquitetura alvo em `docs/adr/0001-target-architecture.md`.
 
 ## Proximo passo
-Finalizar `docs/AUDIT.md`, gravar ADR 0001 e apresentar plano em fatias verticais para aprovacao antes da Fatia 1.
+Iniciar Fatia 1 (ESLint, Vitest, Playwright, Zod, Supabase Auth + schema/RLS, headers/CSP e redesenho do login) apos "vai" do usuario.
 
 ## Decisoes pendentes
-- Aprovacao do plano de fatias verticais e criacao do projeto Supabase (Fatia 1).
+- Confirmar ADR 0001 (Supabase + Cloudflare Pages) e plano em 5 fatias verticais.
+- Criar projeto gratuito no Supabase e preencher `.env` local (ou construir Fatia 1 pronta para plugar chaves).
 
 ## Riscos e dividas conhecidas
-- Autenticacao local desativada ate a Fatia 1 (Supabase Auth + RLS).
-- Dependencias legadas `xlsx` 0.18.5 e `jspdf` 2.5.2 com CVEs conhecidos (substituicao planejada na Fatia 4).
-- Fotos e assinaturas de menores exigem Storage privado + URLs assinadas + politica de retencao LGPD.
+- Sessao `localStorage` ainda existente ate a Fatia 1 (A-01 CRITICAL).
+- `jspdf@2.5.2` e `xlsx@0.18.5` com 2 CRITICAL e 11 HIGH ate a Fatia 4 (A-02 CRITICAL).
 
 ## Como rodar
 `pnpm install --frozen-lockfile && pnpm dev` (somente `127.0.0.1`)
