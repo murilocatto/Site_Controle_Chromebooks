@@ -1,0 +1,768 @@
+import React, { useMemo, useState } from 'react';
+import {
+  AlertCircle,
+  BatteryCharging,
+  CheckSquare,
+  Laptop,
+  Layers,
+  Plus,
+  QrCode,
+  Search,
+  Square,
+  Trash2,
+  X,
+} from 'lucide-react';
+import { Assignment, Equipment, EquipmentStatus, EquipmentType } from '../types';
+import {
+  formatCode3,
+  getEquipmentLabel,
+  getIncompleteTags,
+  getStatusBadgeClasses,
+  getStatusLabel,
+  parseScannedCode,
+} from '../utils/formatters';
+import { IncompleteTags } from './IncompleteTags';
+import { QrScannerModal } from './QrScannerModal';
+
+interface InventoryViewProps {
+  equipments: Equipment[];
+  assignments: Assignment[];
+  initialFilter?: string;
+  onOpenEquipment: (eq: Equipment) => void;
+  onBatchCreate: (
+    type: EquipmentType,
+    startNum: number,
+    endNum: number,
+    model: string
+  ) => { created: number; skipped: number; error?: string };
+  onCreateSingle: (
+    type: EquipmentType,
+    code: string,
+    model: string,
+    serialNumber: string,
+    notes: string
+  ) => { ok: boolean; error?: string };
+  onDeleteEquipments: (equipmentIds: string[]) => void;
+}
+
+export const InventoryView: React.FC<InventoryViewProps> = ({
+  equipments,
+  assignments,
+  initialFilter = 'all',
+  onOpenEquipment,
+  onBatchCreate,
+  onCreateSingle,
+  onDeleteEquipments,
+}) => {
+  const [typeFilter, setTypeFilter] = useState<'all' | EquipmentType>('all');
+  const [statusFilter, setStatusFilter] = useState<string>(initialFilter);
+  const [search, setSearch] = useState('');
+  const [selectionMode, setSelectionMode] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+
+  // Modal Cadastro em Lote
+  const [batchOpen, setBatchOpen] = useState(false);
+  const [batchType, setBatchType] = useState<EquipmentType>('charger');
+  const [batchStart, setBatchStart] = useState('001');
+  const [batchEnd, setBatchEnd] = useState('150');
+  const [batchModel, setBatchModel] = useState('');
+  const [batchMsg, setBatchMsg] = useState<string | null>(null);
+
+  // Modal Cadastro Unitário
+  const [singleOpen, setSingleOpen] = useState(false);
+  const [singleType, setSingleType] = useState<EquipmentType>('chromebook');
+  const [singleCode, setSingleCode] = useState('');
+  const [singleModel, setSingleModel] = useState('');
+  const [singleSerial, setSingleSerial] = useState('');
+  const [singleNotes, setSingleNotes] = useState('');
+  const [singleErr, setSingleErr] = useState<string | null>(null);
+
+  const [scannerOpen, setScannerOpen] = useState(false);
+
+  const filteredList = useMemo(() => {
+    return [...equipments]
+      .sort((a, b) => {
+        if (a.type !== b.type) return a.type === 'chromebook' ? -1 : 1;
+        return Number(a.code) - Number(b.code);
+      })
+      .filter((eq) => {
+        if (typeFilter !== 'all' && eq.type !== typeFilter) return false;
+
+        const asgId = eq.currentAssignmentId ?? eq.fixedOwnerAssignmentId;
+        const asg = asgId ? assignments.find((a) => a.id === asgId) : undefined;
+
+        if (statusFilter === 'incomplete') {
+          if (!asg || getIncompleteTags(asg).length === 0) return false;
+        } else if (
+          statusFilter !== 'all' &&
+          eq.status !== (statusFilter as EquipmentStatus)
+        ) {
+          return false;
+        }
+
+        if (!search.trim()) return true;
+        const q = search.toLowerCase();
+        return (
+          eq.code.includes(q) ||
+          eq.id.toLowerCase().includes(q) ||
+          eq.model.toLowerCase().includes(q) ||
+          (asg?.borrowerName.toLowerCase().includes(q) ?? false) ||
+          (asg?.ra.toLowerCase().includes(q) ?? false) ||
+          (asg?.classOrSector.toLowerCase().includes(q) ?? false)
+        );
+      });
+  }, [equipments, assignments, typeFilter, statusFilter, search]);
+
+  const filteredChromebooks = useMemo(
+    () => filteredList.filter((eq) => eq.type === 'chromebook'),
+    [filteredList]
+  );
+
+  const filteredChargers = useMemo(
+    () => filteredList.filter((eq) => eq.type === 'charger'),
+    [filteredList]
+  );
+
+  const selectGroup = (items: Equipment[]) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      items.forEach((item) => next.add(item.id));
+      return next;
+    });
+  };
+
+  const renderEquipmentCard = (eq: Equipment) => {
+    const asgId = eq.currentAssignmentId ?? eq.fixedOwnerAssignmentId;
+    const asg = asgId ? assignments.find((a) => a.id === asgId) : undefined;
+    const tags = getIncompleteTags(asg);
+    const isSelected = selectedIds.has(eq.id);
+
+    const toggleSelect = () => {
+      setSelectedIds((prev) => {
+        const next = new Set(prev);
+        if (next.has(eq.id)) next.delete(eq.id);
+        else next.add(eq.id);
+        return next;
+      });
+    };
+
+    return (
+      <div
+        key={eq.id}
+        onClick={() => (selectionMode ? toggleSelect() : onOpenEquipment(eq))}
+        role="button"
+        tabIndex={0}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            if (selectionMode) toggleSelect();
+            else onOpenEquipment(eq);
+          }
+        }}
+        className={`flex cursor-pointer flex-col justify-between rounded-2xl border bg-white p-4 text-left shadow-sm transition hover:-translate-y-0.5 hover:shadow-md ${
+          isSelected
+            ? 'border-anglo-red ring-2 ring-anglo-red/20'
+            : 'border-slate-200 hover:border-anglo-blue'
+        }`}
+      >
+        <div className="w-full space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              {selectionMode && (
+                <span className="text-anglo-red">
+                  {isSelected ? (
+                    <CheckSquare className="h-5 w-5" />
+                  ) : (
+                    <Square className="h-5 w-5 text-slate-400" />
+                  )}
+                </span>
+              )}
+              <span
+                className={`flex h-8 w-8 items-center justify-center rounded-xl ${
+                  eq.type === 'chromebook'
+                    ? 'bg-blue-50 text-anglo-navy'
+                    : 'bg-amber-50 text-amber-700'
+                }`}
+              >
+                {eq.type === 'chromebook' ? (
+                  <Laptop className="h-4 w-4" />
+                ) : (
+                  <BatteryCharging className="h-4 w-4" />
+                )}
+              </span>
+              <div>
+                <span className="font-mono text-sm font-extrabold text-anglo-navy">
+                  {eq.id}
+                </span>
+                <p className="text-[11px] text-slate-500">{eq.model}</p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-1.5">
+              <span
+                className={`rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${getStatusBadgeClasses(
+                  eq.status
+                )}`}
+              >
+                {getStatusLabel(eq.status)}
+              </span>
+              {!selectionMode && (
+                <button
+                  type="button"
+                  title={`Excluir ${getEquipmentLabel(eq)}`}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    const warn =
+                      eq.status !== 'available'
+                        ? '\n\nAtenção: este item possui um vínculo/status ativo que também será removido.'
+                        : '';
+                    if (
+                      window.confirm(
+                        `Excluir ${getEquipmentLabel(eq)} (${eq.id}) do inventário?${warn}`
+                      )
+                    ) {
+                      onDeleteEquipments([eq.id]);
+                    }
+                  }}
+                  className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50/70 px-2 py-1 text-[11px] font-bold text-rose-700 transition hover:bg-rose-100"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  Excluir
+                </button>
+              )}
+            </div>
+          </div>
+
+          {asg ? (
+            <div className="rounded-xl bg-slate-50 p-2.5 text-xs">
+              <p className="font-bold text-slate-900">{asg.borrowerName}</p>
+              <p className="text-[11px] text-slate-600">
+                {asg.classOrSector || 'Sem turma/setor'}
+                {asg.ra ? ` • RA ${asg.ra}` : ''}
+              </p>
+              {eq.linkedReserveEquipmentId && (
+                <p className="mt-1 text-[11px] font-bold text-amber-800">
+                  Reserva em uso: {formatCode3(eq.linkedReserveEquipmentId)}
+                </p>
+              )}
+              {asg.linkedFixedEquipmentId && (
+                <p className="mt-1 text-[11px] font-bold text-rose-700">
+                  Fixo em manutenção: {formatCode3(asg.linkedFixedEquipmentId)}
+                </p>
+              )}
+              {tags.length > 0 && (
+                <div className="mt-1.5">
+                  <IncompleteTags tags={tags} />
+                </div>
+              )}
+            </div>
+          ) : (
+            <p className="text-xs text-slate-400">Sem vínculo ativo</p>
+          )}
+        </div>
+      </div>
+    );
+  };
+
+  const handleBatchSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const s = parseInt(batchStart.replace(/\D/g, ''), 10);
+    const end = parseInt(batchEnd.replace(/\D/g, ''), 10);
+    const res = onBatchCreate(batchType, s, end, batchModel);
+    if (res.error) {
+      setBatchMsg(res.error);
+      return;
+    }
+    setBatchMsg(
+      `Concluído! ${res.created} item(ns) criado(s) e ${res.skipped} já existente(s) ignorado(s).`
+    );
+  };
+
+  const handleSingleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    setSingleErr(null);
+    const res = onCreateSingle(
+      singleType,
+      singleCode,
+      singleModel,
+      singleSerial,
+      singleNotes
+    );
+    if (!res.ok) {
+      setSingleErr(res.error ?? 'Não foi possível cadastrar.');
+      return;
+    }
+    setSingleCode('');
+    setSingleModel('');
+    setSingleSerial('');
+    setSingleNotes('');
+    setSingleOpen(false);
+  };
+
+  return (
+    <div className="space-y-5">
+      {/* Barra Superior */}
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-3xl border border-slate-200 bg-white p-5 shadow-sm">
+        <div>
+          <h2 className="text-lg font-extrabold text-slate-900">
+            Inventário Geral (Etiquetas 001–500)
+          </h2>
+          <p className="text-xs text-slate-500">
+            Clique em qualquer Chromebook ou carregador para abrir a Ficha Detalhada.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              setSelectionMode((v) => !v);
+              setSelectedIds(new Set());
+            }}
+            className={`inline-flex items-center gap-1.5 rounded-xl border px-4 py-2.5 text-xs font-bold transition ${
+              selectionMode
+                ? 'border-rose-300 bg-rose-50 text-rose-700'
+                : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+            }`}
+          >
+            <Trash2 className="h-4 w-4" />
+            {selectionMode ? 'Cancelar Seleção' : 'Excluir Vários'}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setBatchMsg(null);
+              setBatchOpen(true);
+            }}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-anglo-navy bg-white px-4 py-2.5 text-xs font-bold text-anglo-navy transition hover:bg-blue-50"
+          >
+            <Layers className="h-4 w-4" />
+            Cadastrar em Lote (001–500)
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setSingleErr(null);
+              setSingleOpen(true);
+            }}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-anglo-navy px-4 py-2.5 text-xs font-bold text-white transition hover:bg-anglo-blue"
+          >
+            <Plus className="h-4 w-4" />
+            Novo Equipamento
+          </button>
+        </div>
+      </div>
+
+      {selectionMode && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="font-bold text-rose-900">
+              {selectedIds.size} item(ns) selecionado(s)
+            </span>
+            <button
+              type="button"
+              onClick={() =>
+                setSelectedIds(new Set(filteredList.map((item) => item.id)))
+              }
+              className="rounded-lg border border-rose-200 bg-white px-2.5 py-1 font-bold text-rose-800 hover:bg-rose-100"
+            >
+              Selecionar todos filtrados ({filteredList.length})
+            </button>
+            {selectedIds.size > 0 && (
+              <button
+                type="button"
+                onClick={() => setSelectedIds(new Set())}
+                className="rounded-lg px-2 py-1 font-semibold text-rose-700 hover:underline"
+              >
+                Limpar seleção
+              </button>
+            )}
+          </div>
+          <button
+            type="button"
+            disabled={selectedIds.size === 0}
+            onClick={() => {
+              if (
+                window.confirm(
+                  `Excluir permanentemente ${selectedIds.size} equipamento(s) selecionado(s)?\n(Você ainda poderá desfazer pelo botão "Desfazer último lançamento".)`
+                )
+              ) {
+                onDeleteEquipments(Array.from(selectedIds));
+                setSelectedIds(new Set());
+                setSelectionMode(false);
+              }
+            }}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-anglo-red px-4 py-2 font-bold text-white transition hover:bg-anglo-redHover disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            <Trash2 className="h-3.5 w-3.5" />
+            Excluir Selecionados ({selectedIds.size})
+          </button>
+        </div>
+      )}
+
+      {/* Filtros */}
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+        <div className="flex flex-wrap gap-2">
+          {(
+            [
+              ['all', `Todos (${filteredList.length})`],
+              ['chromebook', `Chromebooks (${filteredChromebooks.length})`],
+              ['charger', `Carregadores (${filteredChargers.length})`],
+            ] as Array<['all' | EquipmentType, string]>
+          ).map(([val, label]) => (
+            <button
+              key={val}
+              type="button"
+              onClick={() => setTypeFilter(val)}
+              className={`rounded-xl px-3 py-1.5 text-xs font-bold transition ${
+                typeFilter === val
+                  ? 'bg-anglo-navy text-white'
+                  : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <select
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value)}
+            className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 focus:border-anglo-blue focus:outline-none"
+          >
+            <option value="all">Todos os Status</option>
+            <option value="available">Disponível</option>
+            <option value="fixed_in_use">Fixo em Uso</option>
+            <option value="reserve_in_use">Reserva em Uso</option>
+            <option value="maintenance">Em Manutenção</option>
+            <option value="incomplete">Cadastros Incompletos</option>
+          </select>
+
+          <div className="relative">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Buscar código, aluno, RA..."
+              className="w-56 rounded-xl border border-slate-300 py-2 pl-9 pr-3 text-xs focus:border-anglo-blue focus:outline-none"
+            />
+          </div>
+        </div>
+      </div>
+
+      {/* Seções Separadas: Chromebooks e Carregadores */}
+      {(typeFilter === 'all' || typeFilter === 'chromebook') && (
+        <section className="space-y-3 rounded-3xl border border-slate-200 bg-white/70 p-4 shadow-sm sm:p-5">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-3">
+            <div className="flex items-center gap-2.5">
+              <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-anglo-navy text-white">
+                <Laptop className="h-5 w-5" />
+              </span>
+              <div>
+                <h3 className="text-base font-extrabold text-anglo-navy">
+                  Chromebooks ({filteredChromebooks.length})
+                </h3>
+                <p className="text-xs text-slate-500">
+                  Equipamentos principais (etiquetas CB-001 a CB-500)
+                </p>
+              </div>
+            </div>
+            {selectionMode && filteredChromebooks.length > 0 && (
+              <button
+                type="button"
+                onClick={() => selectGroup(filteredChromebooks)}
+                className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-bold text-rose-800 hover:bg-rose-100"
+              >
+                Selecionar todos os Chromebooks ({filteredChromebooks.length})
+              </button>
+            )}
+          </div>
+
+          {filteredChromebooks.length === 0 ? (
+            <div className="rounded-2xl border border-dashed border-slate-200 bg-white py-8 text-center text-xs text-slate-400">
+              Nenhum Chromebook encontrado com os filtros atuais.
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              {filteredChromebooks.map(renderEquipmentCard)}
+            </div>
+          )}
+        </section>
+      )}
+
+      {(typeFilter === 'all' || typeFilter === 'charger') && (
+        <section className="space-y-3 rounded-3xl border border-slate-200 bg-white/70 p-4 shadow-sm sm:p-5">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-3">
+            <div className="flex items-center gap-2.5">
+              <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-amber-600 text-white">
+                <BatteryCharging className="h-5 w-5" />
+              </span>
+              <div>
+                <h3 className="text-base font-extrabold text-slate-900">
+                  Carregadores ({filteredChargers.length})
+                </h3>
+                <p className="text-xs text-slate-500">
+                  Fontes e carregadores numerados (etiquetas CAR-001 a CAR-500)
+                </p>
+              </div>
+            </div>
+            {selectionMode && filteredChargers.length > 0 && (
+              <button
+                type="button"
+                onClick={() => selectGroup(filteredChargers)}
+                className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-bold text-rose-800 hover:bg-rose-100"
+              >
+                Selecionar todos os Carregadores ({filteredChargers.length})
+              </button>
+            )}
+          </div>
+
+          {filteredChargers.length === 0 ? (
+            <div className="rounded-2xl border border-dashed border-slate-200 bg-white py-8 text-center text-xs text-slate-400">
+              Nenhum carregador encontrado com os filtros atuais.
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              {filteredChargers.map(renderEquipmentCard)}
+            </div>
+          )}
+        </section>
+      )}
+
+      {/* Modal Cadastro em Lote */}
+      {batchOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/70 p-4 backdrop-blur-sm">
+          <div className="w-full max-w-md overflow-hidden rounded-3xl bg-white shadow-2xl">
+            <div className="flex items-center justify-between bg-anglo-navy px-5 py-4 text-white">
+              <h3 className="text-base font-extrabold">Cadastro em Lote (001–500)</h3>
+              <button
+                type="button"
+                onClick={() => setBatchOpen(false)}
+                className="rounded-lg p-1 text-slate-300 hover:bg-white/10 hover:text-white"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleBatchSubmit} className="space-y-4 p-5">
+              <div>
+                <label className="mb-1 block text-xs font-bold text-slate-700">
+                  Tipo de Equipamento
+                </label>
+                <select
+                  value={batchType}
+                  onChange={(e) => setBatchType(e.target.value as EquipmentType)}
+                  className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
+                >
+                  <option value="charger">Carregadores (ex.: 001 a 150)</option>
+                  <option value="chromebook">Chromebooks (ex.: 001 a 150)</option>
+                </select>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="mb-1 block text-xs font-bold text-slate-700">
+                    Código Inicial
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={500}
+                    required
+                    value={batchStart}
+                    onChange={(e) => setBatchStart(e.target.value)}
+                    className="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-bold text-slate-700">
+                    Código Final
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={500}
+                    required
+                    value={batchEnd}
+                    onChange={(e) => setBatchEnd(e.target.value)}
+                    className="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono text-sm"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-bold text-slate-700">
+                  Modelo Padrão (opcional)
+                </label>
+                <input
+                  type="text"
+                  value={batchModel}
+                  onChange={(e) => setBatchModel(e.target.value)}
+                  placeholder={
+                    batchType === 'charger'
+                      ? 'Carregador USB-C 45W'
+                      : 'Samsung Chromebook 4'
+                  }
+                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                />
+              </div>
+
+              {batchMsg && (
+                <div className="rounded-xl border border-blue-200 bg-blue-50 px-3 py-2 text-xs font-semibold text-anglo-navy">
+                  {batchMsg}
+                </div>
+              )}
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setBatchOpen(false)}
+                  className="rounded-xl border border-slate-300 px-4 py-2 text-xs font-bold text-slate-700"
+                >
+                  Fechar
+                </button>
+                <button
+                  type="submit"
+                  className="rounded-xl bg-anglo-navy px-4 py-2 text-xs font-bold text-white hover:bg-anglo-blue"
+                >
+                  Gerar Lote
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Cadastro Unitário */}
+      {singleOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/70 p-4 backdrop-blur-sm">
+          <div className="w-full max-w-md overflow-hidden rounded-3xl bg-white shadow-2xl">
+            <div className="flex items-center justify-between bg-anglo-navy px-5 py-4 text-white">
+              <h3 className="text-base font-extrabold">Cadastrar Equipamento</h3>
+              <button
+                type="button"
+                onClick={() => setSingleOpen(false)}
+                className="rounded-lg p-1 text-slate-300 hover:bg-white/10 hover:text-white"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSingleSubmit} className="space-y-4 p-5">
+              {singleErr && (
+                <div className="flex items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700">
+                  <AlertCircle className="h-4 w-4 shrink-0" />
+                  {singleErr}
+                </div>
+              )}
+
+              <div>
+                <label className="mb-1 block text-xs font-bold text-slate-700">Tipo</label>
+                <select
+                  value={singleType}
+                  onChange={(e) => setSingleType(e.target.value as EquipmentType)}
+                  className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
+                >
+                  <option value="chromebook">Chromebook</option>
+                  <option value="charger">Carregador</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-bold text-slate-700">
+                  Código da Etiqueta (001–500) *
+                </label>
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    required
+                    value={singleCode}
+                    onChange={(e) => setSingleCode(e.target.value)}
+                    placeholder="Ex: 025"
+                    className="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono text-sm"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setScannerOpen(true)}
+                    className="inline-flex items-center gap-1 rounded-xl bg-anglo-navy px-3 py-2 text-xs font-bold text-white"
+                  >
+                    <QrCode className="h-4 w-4" />
+                    Ler QR
+                  </button>
+                </div>
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-bold text-slate-700">
+                  Modelo (opcional)
+                </label>
+                <input
+                  type="text"
+                  value={singleModel}
+                  onChange={(e) => setSingleModel(e.target.value)}
+                  placeholder="Ex: Lenovo 100e"
+                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-bold text-slate-700">
+                  Nº de Série / Patrimônio (opcional)
+                </label>
+                <input
+                  type="text"
+                  value={singleSerial}
+                  onChange={(e) => setSingleSerial(e.target.value)}
+                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-bold text-slate-700">
+                  Observações
+                </label>
+                <input
+                  type="text"
+                  value={singleNotes}
+                  onChange={(e) => setSingleNotes(e.target.value)}
+                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                />
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setSingleOpen(false)}
+                  className="rounded-xl border border-slate-300 px-4 py-2 text-xs font-bold text-slate-700"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  className="rounded-xl bg-anglo-navy px-4 py-2 text-xs font-bold text-white hover:bg-anglo-blue"
+                >
+                  Salvar Equipamento
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      <QrScannerModal
+        open={scannerOpen}
+        title="Ler QR Code para Novo Cadastro"
+        onClose={() => setScannerOpen(false)}
+        onDetected={(raw) => {
+          const parsed = parseScannedCode(raw);
+          if (parsed.detectedType) setSingleType(parsed.detectedType);
+          setSingleCode(parsed.valid ? parsed.code : raw.replace(/\D/g, '').slice(0, 3));
+        }}
+      />
+    </div>
+  );
+};
