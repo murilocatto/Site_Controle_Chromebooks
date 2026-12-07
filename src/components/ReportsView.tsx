@@ -35,6 +35,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
   const [selectedClass, setSelectedClass] = useState('ALL');
   const [selectedAssignmentId, setSelectedAssignmentId] = useState('');
   const [busyKey, setBusyKey] = useState<string | null>(null);
+  const [exportError, setExportError] = useState<string | null>(null);
 
   const classesList = useMemo(() => {
     const set = new Set<string>();
@@ -52,9 +53,16 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
 
   const runAsync = async (key: string, fn: () => Promise<void> | void) => {
     if (busyKey) return;
+    setExportError(null);
     setBusyKey(key);
     try {
       await fn();
+    } catch (err) {
+      setExportError(
+        err instanceof Error && err.message
+          ? `Não foi possível gerar o relatório: ${err.message}`
+          : 'Não foi possível gerar o relatório. Tente novamente.'
+      );
     } finally {
       setBusyKey(null);
     }
@@ -70,6 +78,22 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
           Escolha um dos 3 níveis de detalhe oficiais do Colégio Anglo Emílio Ribas.
         </p>
       </div>
+
+      {exportError && (
+        <div
+          role="alert"
+          className="flex items-center justify-between gap-3 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-semibold text-rose-800"
+        >
+          <span>{exportError}</span>
+          <button
+            type="button"
+            onClick={() => setExportError(null)}
+            className="rounded-lg px-2 py-1 text-rose-700 hover:bg-rose-100"
+          >
+            Fechar
+          </button>
+        </div>
+      )}
 
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
         {/* Nível 1: Relatório Geral */}
@@ -103,7 +127,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
               className="inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-xs font-bold text-white transition hover:bg-emerald-700 disabled:opacity-50"
             >
               <FileSpreadsheet className="h-4 w-4" />
-              Exportar Excel (.xlsx)
+              {busyKey === 'gen-xlsx' ? 'Gerando Excel...' : 'Exportar Excel (.xlsx)'}
             </button>
             <button
               type="button"
@@ -170,7 +194,9 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
               className="inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-xs font-bold text-white transition hover:bg-emerald-700 disabled:opacity-50"
             >
               <FileSpreadsheet className="h-4 w-4" />
-              Exportar Excel (Abas por Turma)
+              {busyKey === 'cls-xlsx'
+                ? 'Gerando Excel...'
+                : 'Exportar Excel (Abas por Turma)'}
             </button>
             <button
               type="button"
@@ -218,7 +244,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                 <option value="">-- Escolha um cadastro ativo --</option>
                 {peopleAssignments.map((a) => (
                   <option key={a.id} value={a.id}>
-                    {a.borrowerName} — Chrome {formatCode3(a.equipmentId)} (
+                    {a.borrowerName} - Chrome {formatCode3(a.equipmentId)} (
                     {a.classOrSector || 'Sem turma'})
                   </option>
                 ))}

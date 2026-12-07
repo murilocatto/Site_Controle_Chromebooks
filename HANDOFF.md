@@ -1,19 +1,19 @@
 ## Estado
-Fatia 3 (Entregas, devolucoes, manutencao e Storage privado LGPD) aprovada por `reviewer` (PASS) e `security-auditor` (PASS) na Rodada 2, com todos os 6 gates verdes (lint, typecheck, 69/69 Vitest, 2/2 Playwright E2E, build e gitleaks) e pronta para commit na branch `refactor/v1`.
+Fatia 4 (Relatorios Seguros sem CVEs High/Critical) aprovada por `reviewer` (PASS) e `security-auditor` (PASS), com todos os gates verdes (`lint`, `typecheck`, 86/86 Vitest, 2/2 Playwright E2E, `build`, `pnpm audit --audit-level=high` = 0, `semgrep` = 0 e `gitleaks` = 0), commitada na branch `refactor/v1`. Iniciando Fatia 5 (PWA offline sync queue + resolucao explicita de conflitos + QA adversarial final).
 
 ## Feito nesta sessao
-- Criada migration `supabase/migrations/0003_delivery_rpcs.sql` com lock-down de escritas diretas (`revoke insert, update on assignments` e `revoke update on equipments`), CHECK constraints de path de midia, Storage privado (`custody_media_staff_insert` + `custody_media_staff_delete_unreferenced` via `is_custody_media_referenced`), 8 RPCs atomicas com lock otimista (`40001`) e idempotencia (`client_mutation_id`), retencao LGPD de 180 dias a partir da devolucao/encerramento, mascaramento de PII em `audit_logs` na anonimizacao e atualizacao de `soft_delete_equipments`.
-- Criados `src/shared/schemas/delivery.ts`, `src/features/deliveries/custodyMediaService.ts` (bucket privado, TTL 60s, sem `getPublicUrl`, limpeza no logout automatico e manual) e `src/features/deliveries/deliveryRepository.ts` (rollback de Storage, remocao de `replaced_paths`, tratamento de erro em expurgo/anonimizacao).
-- Corrigidos `imageUtils.ts` (`maxHeight` + validacao MIME/5MB), `PhotoCapture.tsx` (vazamento de `MediaStream` ao desmontar), `SignaturePad.tsx` (tracos rapidos sem wipe, `crossOrigin = 'anonymous'`, `disabled`), `DeliveryFormView.tsx` (`<select>` controlado, `canDelete`), `EditAssignmentModal.tsx` (`expectedVersion` do snapshot, URLs assinadas 60s), `EquipmentDetailModal.tsx` (devolucao restrita a chromebook, anonimizacao LGPD admin-only, PDF com midia assinada) e `App.tsx` (conflito `40001`, expurgo LGPD admin-only, bloqueio de backup JSON para `operator`).
+- Removido `xlsx@0.18.5`; atualizados `jspdf@4.2.1` + `jspdf-autotable@5.0.9` e adicionado `write-excel-file@4.1.8` (`write-excel-file/browser` com `{ worker: false }` para compatibilidade total com CSP `script-src 'self'`).
+- Refatorado `src/utils/reports.ts`: `sanitizeSpreadsheetCell` (bloqueio contra formula injection), `sanitizeSheetName` (OOXML + remocao de chars de controle), `formatLocalDateStamp` (data local), `fitImageInBox` (proporcao natural no PDF), `buildClassGroups` sem colisao de homonimos nem `::`, carregamento de midias privadas via URL assinada (60s) e code-splitting dinamico (bundle principal reduzido de 528 kB para 302 kB gzip).
+- Atualizado `src/components/ReportsView.tsx` com feedback de erro (`role="alert"`) e estado de carregamento nos botoes Excel.
 
 ## Proximo passo
-Aplicar `0003_delivery_rpcs.sql` no SQL Editor do Supabase (passo manual do usuario), iniciar e concluir a Fatia 4 (Relatorios seguros sem CVEs High/Critical: substituir `xlsx@0.18.5` e atualizar `jspdf`/`dompurify`), seguida pela Fatia 5 (PWA offline sync queue + resolucao de conflitos + QA final).
+Implementar Fatia 5 (IndexedDB `sync_queue` limpa no logout + modal de resolucao explicita de conflitos `409`/`40001` + QA adversarial + revisao final `reviewer` + `security-auditor` + `design-critic` + `README.md`/`CHANGELOG.md`/`docs/SECURITY.md`).
 
 ## Decisoes pendentes
-- Usuario precisa rodar `supabase/migrations/0003_delivery_rpcs.sql` no SQL Editor do Supabase para ativar as RPCs de entrega/devolucao/LGPD em producao.
+- Usuario precisa rodar `supabase/migrations/0003_delivery_rpcs.sql` no SQL Editor do Supabase antes de testar entregas reais em producao.
 
 ## Riscos e dividas conhecidas
-- `jspdf@2.5.2` e `xlsx@0.18.5` serao substituidos/atualizados agora na Fatia 4 (`A-02`).
+- 4 avisos `moderate` apenas em devDependencies (`workbox-build`/`archiver-node`); zero High/Critical.
 
 ## Como rodar
 `pnpm install --frozen-lockfile && pnpm dev` (somente `127.0.0.1:5173`)

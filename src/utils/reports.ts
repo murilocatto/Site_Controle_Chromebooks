@@ -1,6 +1,9 @@
-import jsPDF from 'jspdf';
-import autoTable from 'jspdf-autotable';
-import * as XLSX from 'xlsx';
+import type { jsPDF as JsPDFType } from 'jspdf';
+import {
+  fetchSignedImageAsDataUrl,
+  getSignedCustodyMediaUrl,
+} from '../features/deliveries/custodyMediaService';
+import { getSupabaseClient } from '../shared/lib/supabase';
 import { Assignment, Equipment, HistoryEntry } from '../types';
 import {
   formatCode3,
@@ -9,38 +12,247 @@ import {
   getStatusLabel,
 } from './formatters';
 
-interface ReportContext {
+export interface ReportContext {
   equipments: Equipment[];
   assignments: Assignment[];
   history: HistoryEntry[];
 }
 
+export interface ClassRowData {
+  indexNum: number;
+  borrowerName: string;
+  ra: string;
+  chromeCodes: string;
+  statusText: string;
+  chargerCode: string;
+  notes: string;
+  signatureDataUrl: string | null;
+  signaturePath: string | null;
+  hasSignature: boolean;
+  signatureTimestamp: string | null;
+  deliveredAt: string;
+}
+
+export interface FittedImageBox {
+  xOffset: number;
+  yOffset: number;
+  width: number;
+  height: number;
+}
+
+export interface PreparedPdfImage {
+  dataUrl: string;
+  format: 'PNG' | 'JPEG';
+  naturalWidth: number;
+  naturalHeight: number;
+}
+
 /**
- * Converte qualquer dataURL (inclusive SVG de dados iniciais) em PNG compatível com jsPDF.
+ * Sanitizes a spreadsheet cell value against XML control chars and Excel/CSV Formula Injection.
  */
-async function ensurePngDataUrl(dataUrl: string | null | undefined): Promise<string | null> {
-  if (!dataUrl) return null;
-  if (dataUrl.startsWith('data:image/png') || dataUrl.startsWith('data:image/jpeg')) {
-    return dataUrl;
+export function sanitizeSpreadsheetCell(
+  value: string | number | null | undefined
+): string {
+  if (value === null || value === undefined) return '';
+  const raw = String(value);
+  let cleaned = '';
+  for (let i = 0; i < raw.length; i += 1) {
+    const code = raw.charCodeAt(i);
+    if (
+      code <= 0x08 ||
+      code === 0x0b ||
+      code === 0x0c ||
+      (code >= 0x0e && code <= 0x1f)
+    ) {
+      continue;
+    }
+    cleaned += raw[i];
   }
+
+  if (
+    cleaned.startsWith('\t') ||
+    cleaned.startsWith('\r') ||
+    /^[=+\-@]/.test(cleaned.trimStart())
+  ) {
+    return `'${cleaned}`;
+  }
+
+  return cleaned;
+}
+
+const SAFE_PDF_DATA_URL_REGEX =
+  /^data:image\/(?:jpeg|png|webp|svg\+xml);base64,[A-Za-z0-9+/=]+$/i;
+
+function stripAsciiControlChars(input: string): string {
+  let out = '';
+  for (let i = 0; i < input.length; i += 1) {
+    const code = input.charCodeAt(i);
+    if (code >= 0x20 && code !== 0x7f) {
+      out += input[i];
+    }
+  }
+  return out;
+}
+
+/**
+ * Sanitizes an Excel worksheet name according to OOXML rules (max 31 chars, unique case-insensitively).
+ */
+export function sanitizeSheetName(raw: string, usedNames: Set<string>): string {
+  const base = stripAsciiControlChars(raw ?? '')
+    .replace(/[\\/*?:[\]]/g, '')
+    .trim()
+    .replace(/^'+|'+$/g, '')
+    .trim()
+    .slice(0, 31)
+    .replace(/^'+|'+$/g, '')
+    .trim();
+
+  const safeBase = base || 'Sem Turma';
+  let candidate = safeBase;
+  let idx = 2;
+
+  while (usedNames.has(candidate.toLowerCase())) {
+    const suffix = ` (${idx++})`;
+    const maxPrefixLen = Math.max(1, 31 - suffix.length);
+    const prefix =
+      safeBase
+        .slice(0, maxPrefixLen)
+        .replace(/^'+|'+$/g, '')
+        .trim() || 'Turma';
+    candidate = `${prefix}${suffix}`.slice(0, 31);
+  }
+
+  usedNames.add(candidate.toLowerCase());
+  return candidate;
+}
+
+/**
+ * Formats a Date as YYYY-MM-DD in the local timezone.
+ */
+export function formatLocalDateStamp(date: Date = new Date()): string {
+  const year = String(date.getFullYear()).padStart(4, '0');
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+/**
+ * Fits an image proportionally inside a target box and centers it.
+ */
+export function fitImageInBox(
+  naturalWidth: number,
+  naturalHeight: number,
+  boxWidth: number,
+  boxHeight: number
+): FittedImageBox {
+  if (
+    !Number.isFinite(boxWidth) ||
+    !Number.isFinite(boxHeight) ||
+    boxWidth <= 0 ||
+    boxHeight <= 0
+  ) {
+    return { xOffset: 0, yOffset: 0, width: 0, height: 0 };
+  }
+
+  if (
+    !Number.isFinite(naturalWidth) ||
+    !Number.isFinite(naturalHeight) ||
+    naturalWidth <= 0 ||
+    naturalHeight <= 0
+  ) {
+    return { xOffset: 0, yOffset: 0, width: boxWidth, height: boxHeight };
+  }
+
+  const scale = Math.min(boxWidth / naturalWidth, boxHeight / naturalHeight);
+  const width = naturalWidth * scale;
+  const height = naturalHeight * scale;
+  const xOffset = (boxWidth - width) / 2;
+  const yOffset = (boxHeight - height) / 2;
+  return { xOffset, yOffset, width, height };
+}
+
+/**
+ * Resolves a local data URL or fetches a short-lived signed URL from private Supabase storage.
+ */
+export async function resolveMediaForPdf(
+  dataUrl: string | null | undefined,
+  storagePath: string | null | undefined
+): Promise<string | null> {
+  if (dataUrl && SAFE_PDF_DATA_URL_REGEX.test(dataUrl.trim())) {
+    return dataUrl.trim();
+  }
+
+  if (!storagePath || !storagePath.trim()) {
+    return null;
+  }
+
+  const client = getSupabaseClient();
+  if (!client) {
+    return null;
+  }
+
+  const signed = await getSignedCustodyMediaUrl(client, storagePath);
+  if (!signed.ok) {
+    return null;
+  }
+
+  return fetchSignedImageAsDataUrl(signed.url);
+}
+
+/**
+ * Detects real image dimensions and format ('PNG' | 'JPEG') for jsPDF rendering without distortion.
+ */
+export async function preparePdfImage(
+  dataUrl: string | null | undefined
+): Promise<PreparedPdfImage | null> {
+  if (!dataUrl || !SAFE_PDF_DATA_URL_REGEX.test(dataUrl.trim())) {
+    return null;
+  }
+  const safeDataUrl = dataUrl.trim();
+
+  const isJpeg = /^data:image\/jpeg;base64,/i.test(safeDataUrl);
+  const isPng = /^data:image\/png;base64,/i.test(safeDataUrl);
+
   return new Promise((resolve) => {
     const img = new Image();
     img.onload = () => {
-      const canvas = document.createElement('canvas');
-      canvas.width = img.width || 320;
-      canvas.height = img.height || 100;
-      const ctx = canvas.getContext('2d');
-      if (!ctx) {
+      try {
+        const naturalWidth = img.naturalWidth || img.width || 320;
+        const naturalHeight = img.naturalHeight || img.height || 100;
+
+        if (isJpeg || isPng) {
+          resolve({
+            dataUrl: safeDataUrl,
+            format: isJpeg ? 'JPEG' : 'PNG',
+            naturalWidth,
+            naturalHeight,
+          });
+          return;
+        }
+
+        const canvas = document.createElement('canvas');
+        canvas.width = naturalWidth;
+        canvas.height = naturalHeight;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          resolve(null);
+          return;
+        }
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        resolve({
+          dataUrl: canvas.toDataURL('image/png'),
+          format: 'PNG',
+          naturalWidth,
+          naturalHeight,
+        });
+      } catch {
         resolve(null);
-        return;
       }
-      ctx.fillStyle = '#FFFFFF';
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
-      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-      resolve(canvas.toDataURL('image/png'));
     };
     img.onerror = () => resolve(null);
-    img.src = dataUrl;
+    img.src = safeDataUrl;
   });
 }
 
@@ -51,25 +263,11 @@ function getHolderAssignment(eq: Equipment, assignments: Assignment[]): Assignme
 }
 
 function getSignatureExcelText(asg: Assignment | null): string {
-  if (!asg) return '—';
-  if (asg.signatureDataUrl) {
+  if (!asg) return 'Nenhum';
+  if (asg.signatureDataUrl || asg.signaturePath) {
     return `Assinado em ${formatDateTimeBR(asg.signatureTimestamp ?? asg.deliveredAt)}`;
   }
   return 'Pendente';
-}
-
-function sanitizeSheetName(raw: string, usedNames: Set<string>): string {
-  const cleaned = (raw || 'Sem Turma')
-    .replace(/[\\/*?:[\]]/g, '-')
-    .trim()
-    .slice(0, 28);
-  let candidate = cleaned || 'Sem Turma';
-  let idx = 2;
-  while (usedNames.has(candidate)) {
-    candidate = `${cleaned.slice(0, 24)} (${idx++})`;
-  }
-  usedNames.add(candidate);
-  return candidate;
 }
 
 function sortEquipments(list: Equipment[]): Equipment[] {
@@ -79,7 +277,7 @@ function sortEquipments(list: Equipment[]): Equipment[] {
   });
 }
 
-function addSchoolHeaderPdf(doc: jsPDF, title: string, subtitle: string) {
+function addSchoolHeaderPdf(doc: JsPDFType, title: string, subtitle: string) {
   const pageWidth = doc.internal.pageSize.getWidth();
   doc.setFillColor(15, 41, 74); // #0F294A
   doc.rect(0, 0, pageWidth, 24, 'F');
@@ -90,7 +288,7 @@ function addSchoolHeaderPdf(doc: jsPDF, title: string, subtitle: string) {
   doc.setTextColor(255, 255, 255);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(13);
-  doc.text('Colégio Anglo Emílio Ribas — Anglo Pindamonhangaba', 14, 10.5);
+  doc.text('Colégio Anglo Emílio Ribas | Anglo Pindamonhangaba', 14, 10.5);
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(9.5);
@@ -105,62 +303,114 @@ function addSchoolHeaderPdf(doc: jsPDF, title: string, subtitle: string) {
  * 1. RELATÓRIO GERAL (Excel .xlsx e PDF)
  * ============================================================================ */
 
-export function exportGeneralExcel({ equipments, assignments }: ReportContext): void {
+export async function exportGeneralExcel({
+  equipments,
+  assignments,
+}: ReportContext): Promise<void> {
+  const { default: writeXlsxFile } = await import('write-excel-file/browser');
   const sorted = sortEquipments(equipments);
-  const rows = sorted.map((eq) => {
+
+  const headerRow = [
+    'Código / Nº',
+    'Tipo',
+    'Status',
+    'Responsável',
+    'Turma ou Cargo/Setor',
+    'Vínculo (Aluno/Funcionário)',
+    'Assinatura',
+  ].map((label) => ({
+    value: sanitizeSpreadsheetCell(label),
+    type: String,
+    fontWeight: 'bold' as const,
+  }));
+
+  const dataRows = sorted.map((eq) => {
     const asg = getHolderAssignment(eq, assignments);
-    return {
-      'Código / Nº': eq.code,
-      Tipo: eq.type === 'chromebook' ? 'Chromebook' : 'Carregador',
-      Status: getStatusLabel(eq.status),
-      Responsável: asg ? asg.borrowerName : '—',
-      'Turma ou Cargo/Setor': asg ? asg.classOrSector || 'Não informado' : '—',
-      'Vínculo (Aluno/Funcionário)': asg ? getProfileLabel(asg.profile) : '—',
-      Assinatura: getSignatureExcelText(asg),
-    };
+    const cells = [
+      eq.code,
+      eq.type === 'chromebook' ? 'Chromebook' : 'Carregador',
+      getStatusLabel(eq.status),
+      asg ? asg.borrowerName : 'Nenhum',
+      asg ? asg.classOrSector || 'Não informado' : '',
+      asg ? getProfileLabel(asg.profile) : '',
+      getSignatureExcelText(asg),
+    ];
+    return cells.map((cell) => ({
+      value: sanitizeSpreadsheetCell(cell),
+      type: String,
+    }));
   });
 
-  const wb = XLSX.utils.book_new();
-  const ws = XLSX.utils.json_to_sheet(rows);
-  ws['!cols'] = [
-    { wch: 13 },
-    { wch: 14 },
-    { wch: 18 },
-    { wch: 28 },
-    { wch: 24 },
-    { wch: 22 },
-    { wch: 26 },
+  const columns = [
+    { width: 13 },
+    { width: 14 },
+    { width: 18 },
+    { width: 28 },
+    { width: 24 },
+    { width: 24 },
+    { width: 28 },
   ];
-  XLSX.utils.book_append_sheet(wb, ws, 'Inventário Geral');
-  const stamp = new Date().toISOString().slice(0, 10);
-  XLSX.writeFile(wb, `Anglo_Relatorio_Geral_${stamp}.xlsx`);
+
+  const stamp = formatLocalDateStamp();
+  await writeXlsxFile(
+    [headerRow, ...dataRows],
+    {
+      sheet: 'Inventário Geral',
+      columns,
+    },
+    { worker: false }
+  ).toFile(`Anglo_Relatorio_Geral_${stamp}.xlsx`);
 }
 
-export async function exportGeneralPdf({ equipments, assignments }: ReportContext): Promise<void> {
+export async function exportGeneralPdf({
+  equipments,
+  assignments,
+}: ReportContext): Promise<void> {
+  const [{ jsPDF }, { default: autoTable }] = await Promise.all([
+    import('jspdf'),
+    import('jspdf-autotable'),
+  ]);
+
   const sorted = sortEquipments(equipments);
   const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
   addSchoolHeaderPdf(
     doc,
-    'Relatório Geral de Chromebooks e Carregadores (001–500)',
+    'Relatório Geral de Chromebooks e Carregadores (001-500)',
     `Emitido em ${formatDateTimeBR(new Date().toISOString())}`
   );
 
-  const signatureCache = new Map<number, string>();
+  const signatureCache = new Map<number, PreparedPdfImage>();
   const bodyRows = await Promise.all(
     sorted.map(async (eq, index) => {
       const asg = getHolderAssignment(eq, assignments);
-      if (asg?.signatureDataUrl) {
-        const png = await ensurePngDataUrl(asg.signatureDataUrl);
-        if (png) signatureCache.set(index, png);
+      let sigStatus = 'Nenhum';
+      if (asg) {
+        const hasSig = Boolean(asg.signatureDataUrl || asg.signaturePath);
+        if (hasSig) {
+          const resolved = await resolveMediaForPdf(
+            asg.signatureDataUrl,
+            asg.signaturePath
+          );
+          const prepared = await preparePdfImage(resolved);
+          if (prepared) {
+            signatureCache.set(index, prepared);
+            sigStatus = '';
+          } else {
+            sigStatus = 'Assinado';
+          }
+        } else {
+          sigStatus = 'Pendente';
+        }
       }
+
       return [
         eq.code,
         eq.type === 'chromebook' ? 'Chromebook' : 'Carregador',
         getStatusLabel(eq.status),
-        asg ? asg.borrowerName : '—',
-        asg ? asg.classOrSector || 'Não informado' : '—',
-        asg ? getProfileLabel(asg.profile) : '—',
-        asg ? (asg.signatureDataUrl ? '' : 'Pendente') : '—',
+        asg ? asg.borrowerName : 'Nenhum',
+        asg ? asg.classOrSector || 'Não informado' : '',
+        asg ? getProfileLabel(asg.profile) : '',
+        sigStatus,
       ];
     })
   );
@@ -204,17 +454,30 @@ export async function exportGeneralPdf({ equipments, assignments }: ReportContex
         const img = signatureCache.get(data.row.index);
         if (img) {
           const pad = 1.5;
-          const w = Math.min(data.cell.width - pad * 2, 34);
-          const h = Math.min(data.cell.height - pad * 2, 8.5);
-          const x = data.cell.x + (data.cell.width - w) / 2;
-          const y = data.cell.y + (data.cell.height - h) / 2;
-          doc.addImage(img, 'PNG', x, y, w, h);
+          const maxW = Math.min(data.cell.width - pad * 2, 34);
+          const maxH = Math.min(data.cell.height - pad * 2, 8.5);
+          const fit = fitImageInBox(
+            img.naturalWidth,
+            img.naturalHeight,
+            maxW,
+            maxH
+          );
+          const baseX = data.cell.x + (data.cell.width - maxW) / 2;
+          const baseY = data.cell.y + (data.cell.height - maxH) / 2;
+          doc.addImage(
+            img.dataUrl,
+            img.format,
+            baseX + fit.xOffset,
+            baseY + fit.yOffset,
+            fit.width,
+            fit.height
+          );
         }
       }
     },
   });
 
-  const stamp = new Date().toISOString().slice(0, 10);
+  const stamp = formatLocalDateStamp();
   doc.save(`Anglo_Relatorio_Geral_${stamp}.pdf`);
 }
 
@@ -222,182 +485,326 @@ export async function exportGeneralPdf({ equipments, assignments }: ReportContex
  * 2. RELATÓRIO POR TURMA (Excel com abas por turma ou PDF)
  * ============================================================================ */
 
-interface ClassRowData {
-  indexNum: number;
-  borrowerName: string;
-  ra: string;
-  chromeCodes: string;
-  statusText: string;
-  chargerCode: string;
-  notes: string;
-  signatureDataUrl: string | null;
-  signatureTimestamp: string | null;
-  deliveredAt: string;
+function unionComponents(count: number, edges: Array<[number, number]>): number[][] {
+  const parent = Array.from({ length: count }, (_, idx) => idx);
+  const find = (x: number): number => {
+    let curr = x;
+    while (parent[curr] !== curr) {
+      parent[curr] = parent[parent[curr]];
+      curr = parent[curr];
+    }
+    return curr;
+  };
+  const union = (a: number, b: number) => {
+    const ra = find(a);
+    const rb = find(b);
+    if (ra !== rb) parent[rb] = ra;
+  };
+
+  for (const [a, b] of edges) {
+    union(a, b);
+  }
+
+  const buckets = new Map<number, number[]>();
+  for (let i = 0; i < count; i += 1) {
+    const root = find(i);
+    const list = buckets.get(root) ?? [];
+    list.push(i);
+    buckets.set(root, list);
+  }
+  return Array.from(buckets.values());
 }
 
-function buildClassGroups(
+/**
+ * Groups active assignments by class/sector without unsafe string concatenation.
+ */
+export function buildClassGroups(
   { equipments, assignments }: ReportContext,
   selectedClass?: string
 ): Map<string, ClassRowData[]> {
   const activeAssignments = assignments.filter((a) => a.active);
-  const groups = new Map<string, ClassRowData[]>();
-
-  // Agrupa por pessoa dentro de cada turma/setor para mostrar Fixo + Reserva juntos se houver
-  const byClassAndPerson = new Map<string, Assignment[]>();
+  const byClass = new Map<string, Assignment[]>();
 
   for (const asg of activeAssignments) {
     const className = asg.classOrSector.trim() || 'Sem Turma / Setor';
     if (selectedClass && selectedClass !== 'ALL' && className !== selectedClass) {
       continue;
     }
-    const personKey = `${className}::${asg.borrowerName.toLowerCase()}::${asg.ra}`;
-    const list = byClassAndPerson.get(personKey) ?? [];
+    const list = byClass.get(className) ?? [];
     list.push(asg);
-    byClassAndPerson.set(personKey, list);
+    byClass.set(className, list);
   }
 
-  for (const [key, personAsgs] of byClassAndPerson.entries()) {
-    const className = key.split('::')[0];
-    const primary = personAsgs.find((a) => a.mode === 'fixed') ?? personAsgs[0];
-    const fixedAsg = personAsgs.find((a) => a.mode === 'fixed');
-    const reserveAsg = personAsgs.find((a) => a.mode === 'reserve');
+  const groups = new Map<string, ClassRowData[]>();
 
-    const chromeParts: string[] = [];
-    const statusParts: string[] = [];
+  for (const [className, classAsgs] of byClass.entries()) {
+    const edges: Array<[number, number]> = [];
 
-    if (fixedAsg) {
-      const fxEq = equipments.find((e) => e.id === fixedAsg.equipmentId);
-      chromeParts.push(`Fixo ${formatCode3(fixedAsg.equipmentId)}`);
-      statusParts.push(fxEq ? getStatusLabel(fxEq.status) : 'Fixo');
+    // 1) Reserve linked via linkedFixedEquipmentId to an active fixed assignment in the same class
+    for (let i = 0; i < classAsgs.length; i += 1) {
+      const reserve = classAsgs[i];
+      if (reserve.mode !== 'reserve' || !reserve.linkedFixedEquipmentId) continue;
+      for (let j = 0; j < classAsgs.length; j += 1) {
+        if (i === j) continue;
+        const fixed = classAsgs[j];
+        if (
+          fixed.mode === 'fixed' &&
+          fixed.equipmentId === reserve.linkedFixedEquipmentId
+        ) {
+          edges.push([i, j]);
+        }
+      }
     }
-    if (reserveAsg) {
-      chromeParts.push(`Reserva ${formatCode3(reserveAsg.equipmentId)}`);
-      statusParts.push('Reserva em Uso');
+
+    // 2) Same non-empty RA AND same normalized borrowerName in the same class
+    const byRaAndName = new Map<string, number>();
+    for (let i = 0; i < classAsgs.length; i += 1) {
+      const ra = classAsgs[i].ra.trim();
+      const name = classAsgs[i].borrowerName.trim().toLowerCase();
+      if (!ra) continue;
+      let matchIdx: number | undefined;
+      for (const [seenIdx] of Array.from(byRaAndName.entries()).map(([, v]) => [v])) {
+        if (
+          classAsgs[seenIdx].ra.trim() === ra &&
+          classAsgs[seenIdx].borrowerName.trim().toLowerCase() === name
+        ) {
+          matchIdx = seenIdx;
+          break;
+        }
+      }
+      if (matchIdx !== undefined) {
+        edges.push([matchIdx, i]);
+      } else {
+        byRaAndName.set(classAsgs[i].id, i);
+      }
     }
 
-    const chargerIds = personAsgs
-      .map((a) => a.chargerId)
-      .filter((id): id is string => Boolean(id))
-      .map((id) => formatCode3(id));
+    const components = unionComponents(classAsgs.length, edges);
+    const rows: ClassRowData[] = [];
 
-    const sigAsg =
-      personAsgs.find((a) => Boolean(a.signatureDataUrl)) ?? primary;
+    for (const component of components) {
+      const personAsgs = component.map((idx) => classAsgs[idx]);
+      const primary = personAsgs.find((a) => a.mode === 'fixed') ?? personAsgs[0];
 
-    const list = groups.get(className) ?? [];
-    list.push({
-      indexNum: list.length + 1,
-      borrowerName: primary.borrowerName,
-      ra: primary.ra || '—',
-      chromeCodes: chromeParts.join(' / '),
-      statusText: statusParts.join(' + '),
-      chargerCode: chargerIds.length > 0 ? chargerIds.join(', ') : '—',
-      notes: personAsgs
-        .map((a) => a.notes)
-        .filter(Boolean)
-        .join(' | ') || '—',
-      signatureDataUrl: sigAsg.signatureDataUrl,
-      signatureTimestamp: sigAsg.signatureTimestamp,
-      deliveredAt: sigAsg.deliveredAt,
-    });
-    groups.set(className, list);
+      const chromeParts: string[] = [];
+      const statusParts: string[] = [];
+
+      for (const asg of personAsgs) {
+        const eq = equipments.find((e) => e.id === asg.equipmentId);
+        const codeLabel = formatCode3(asg.equipmentId) || asg.equipmentId;
+        if (asg.mode === 'fixed') {
+          chromeParts.push(`Fixo ${codeLabel}`);
+          statusParts.push(eq ? getStatusLabel(eq.status) : 'Fixo');
+        } else {
+          chromeParts.push(`Reserva ${codeLabel}`);
+          statusParts.push(eq ? getStatusLabel(eq.status) : 'Reserva em Uso');
+        }
+      }
+
+      const chargerIds = Array.from(
+        new Set(
+          personAsgs
+            .map((a) => a.chargerId)
+            .filter((id): id is string => Boolean(id))
+            .map((id) => formatCode3(id) || id)
+        )
+      );
+
+      const sigAsg =
+        personAsgs.find((a) => Boolean(a.signatureDataUrl || a.signaturePath)) ??
+        primary;
+      const hasSignature = Boolean(sigAsg.signatureDataUrl || sigAsg.signaturePath);
+
+      rows.push({
+        indexNum: rows.length + 1,
+        borrowerName: primary.borrowerName,
+        ra: primary.ra || 'Não informado',
+        chromeCodes: chromeParts.join(' / '),
+        statusText: statusParts.join(' + '),
+        chargerCode: chargerIds.length > 0 ? chargerIds.join(', ') : 'Nenhum',
+        notes:
+          personAsgs
+            .map((a) => a.notes)
+            .filter(Boolean)
+            .join(' | ') || 'Sem observações',
+        signatureDataUrl: sigAsg.signatureDataUrl,
+        signaturePath: sigAsg.signaturePath ?? null,
+        hasSignature,
+        signatureTimestamp: sigAsg.signatureTimestamp,
+        deliveredAt: sigAsg.deliveredAt,
+      });
+    }
+
+    groups.set(className, rows);
   }
 
   return groups;
 }
 
-export function exportByClassExcel(ctx: ReportContext, selectedClass?: string): void {
+export async function exportByClassExcel(
+  ctx: ReportContext,
+  selectedClass?: string
+): Promise<void> {
+  const { default: writeXlsxFile } = await import('write-excel-file/browser');
   const groups = buildClassGroups(ctx, selectedClass);
-  const wb = XLSX.utils.book_new();
   const usedNames = new Set<string>();
+  const stamp = formatLocalDateStamp();
 
   if (groups.size === 0) {
-    const ws = XLSX.utils.aoa_to_sheet([
-      ['Colégio Anglo Emílio Ribas — Anglo Pindamonhangaba'],
-      ['Nenhum registro ativo encontrado para o filtro selecionado.'],
-    ]);
-    XLSX.utils.book_append_sheet(wb, ws, 'Sem Dados');
-  } else {
-    for (const [className, rows] of groups.entries()) {
-      const sheetRows = [
-        ['Colégio Anglo Emílio Ribas — Anglo Pindamonhangaba', `Turma/Setor: ${className}`],
-        [],
-        [
-          'Nº',
-          'Nome do Aluno / Responsável',
-          'RA',
-          'Cód. Chrome (Fixo e Reserva)',
-          'Status',
-          'Nº Carregador',
-          'Observações',
-          'Assinatura',
-        ],
-        ...rows.map((r) => [
-          r.indexNum,
-          r.borrowerName,
-          r.ra,
-          r.chromeCodes,
-          r.statusText,
-          r.chargerCode,
-          r.notes,
-          r.signatureDataUrl
-            ? `Assinado em ${formatDateTimeBR(r.signatureTimestamp ?? r.deliveredAt)}`
-            : 'Pendente',
-        ]),
-      ];
-      const ws = XLSX.utils.aoa_to_sheet(sheetRows);
-      ws['!cols'] = [
-        { wch: 6 },
-        { wch: 28 },
-        { wch: 14 },
-        { wch: 24 },
-        { wch: 22 },
-        { wch: 15 },
-        { wch: 30 },
-        { wch: 26 },
-      ];
-      XLSX.utils.book_append_sheet(wb, ws, sanitizeSheetName(className, usedNames));
-    }
+    const emptyData = [
+      [
+        {
+          value: sanitizeSpreadsheetCell(
+            'Colégio Anglo Emílio Ribas | Anglo Pindamonhangaba'
+          ),
+          type: String,
+          fontWeight: 'bold' as const,
+        },
+      ],
+      [
+        {
+          value: sanitizeSpreadsheetCell(
+            'Nenhum registro ativo encontrado para o filtro selecionado.'
+          ),
+          type: String,
+        },
+      ],
+    ];
+    await writeXlsxFile(
+      emptyData,
+      {
+        sheet: sanitizeSheetName('Sem Dados', usedNames),
+        columns: [{ width: 55 }],
+      },
+      { worker: false }
+    ).toFile(`Anglo_Relatorio_Por_Turma_${stamp}.xlsx`);
+    return;
   }
 
-  const stamp = new Date().toISOString().slice(0, 10);
-  XLSX.writeFile(wb, `Anglo_Relatorio_Por_Turma_${stamp}.xlsx`);
+  const columns = [
+    { width: 6 },
+    { width: 28 },
+    { width: 14 },
+    { width: 26 },
+    { width: 22 },
+    { width: 15 },
+    { width: 30 },
+    { width: 26 },
+  ];
+
+  const sheets = Array.from(groups.entries()).map(([className, rows]) => {
+    const titleRow = [
+      {
+        value: sanitizeSpreadsheetCell(
+          'Colégio Anglo Emílio Ribas | Anglo Pindamonhangaba'
+        ),
+        type: String,
+        fontWeight: 'bold' as const,
+      },
+      {
+        value: sanitizeSpreadsheetCell(`Turma/Setor: ${className}`),
+        type: String,
+        fontWeight: 'bold' as const,
+      },
+    ];
+
+    const headerRow = [
+      'Nº',
+      'Nome do Aluno / Responsável',
+      'RA',
+      'Cód. Chrome (Fixo e Reserva)',
+      'Status',
+      'Nº Carregador',
+      'Observações',
+      'Assinatura',
+    ].map((label) => ({
+      value: sanitizeSpreadsheetCell(label),
+      type: String,
+      fontWeight: 'bold' as const,
+    }));
+
+    const dataRows = rows.map((r) => {
+      const cells = [
+        r.indexNum,
+        r.borrowerName,
+        r.ra,
+        r.chromeCodes,
+        r.statusText,
+        r.chargerCode,
+        r.notes,
+        r.hasSignature
+          ? `Assinado em ${formatDateTimeBR(r.signatureTimestamp ?? r.deliveredAt)}`
+          : 'Pendente',
+      ];
+      return cells.map((cell) => ({
+        value: sanitizeSpreadsheetCell(cell),
+        type: String,
+      }));
+    });
+
+    return {
+      sheet: sanitizeSheetName(className, usedNames),
+      data: [titleRow, [], headerRow, ...dataRows],
+      columns,
+    };
+  });
+
+  await writeXlsxFile(sheets, { worker: false }).toFile(
+    `Anglo_Relatorio_Por_Turma_${stamp}.xlsx`
+  );
 }
 
 export async function exportByClassPdf(
   ctx: ReportContext,
   selectedClass?: string
 ): Promise<void> {
+  const [{ jsPDF }, { default: autoTable }] = await Promise.all([
+    import('jspdf'),
+    import('jspdf-autotable'),
+  ]);
+
   const groups = buildClassGroups(ctx, selectedClass);
   const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
   const entries = Array.from(groups.entries());
+  const stamp = formatLocalDateStamp();
 
   if (entries.length === 0) {
     addSchoolHeaderPdf(
       doc,
-      'Relatório por Turma — Nenhum registro encontrado',
+      'Relatório por Turma | Nenhum registro encontrado',
       formatDateTimeBR(new Date().toISOString())
     );
     doc.setFontSize(11);
     doc.text('Não há registros ativos para a turma selecionada.', 14, 40);
-    doc.save(`Anglo_Relatorio_Por_Turma_${new Date().toISOString().slice(0, 10)}.pdf`);
+    doc.save(`Anglo_Relatorio_Por_Turma_${stamp}.pdf`);
     return;
   }
 
-  for (let i = 0; i < entries.length; i++) {
+  for (let i = 0; i < entries.length; i += 1) {
     const [className, rows] = entries[i];
     if (i > 0) doc.addPage();
     addSchoolHeaderPdf(
       doc,
-      `Relatório por Turma — ${className}`,
+      `Relatório por Turma | ${className}`,
       `Emitido em ${formatDateTimeBR(new Date().toISOString())}`
     );
 
-    const sigCache = new Map<number, string>();
+    const sigCache = new Map<number, PreparedPdfImage>();
     const body = await Promise.all(
       rows.map(async (r, rowIdx) => {
-        if (r.signatureDataUrl) {
-          const png = await ensurePngDataUrl(r.signatureDataUrl);
-          if (png) sigCache.set(rowIdx, png);
+        let sigText = 'Pendente';
+        if (r.hasSignature) {
+          const resolved = await resolveMediaForPdf(
+            r.signatureDataUrl,
+            r.signaturePath
+          );
+          const prepared = await preparePdfImage(resolved);
+          if (prepared) {
+            sigCache.set(rowIdx, prepared);
+            sigText = '';
+          } else {
+            sigText = 'Assinado';
+          }
         }
         return [
           String(r.indexNum),
@@ -407,7 +814,7 @@ export async function exportByClassPdf(
           r.statusText,
           r.chargerCode,
           r.notes,
-          r.signatureDataUrl ? '' : 'Pendente',
+          sigText,
         ];
       })
     );
@@ -453,18 +860,30 @@ export async function exportByClassPdf(
           const img = sigCache.get(data.row.index);
           if (img) {
             const pad = 1.5;
-            const w = Math.min(data.cell.width - pad * 2, 34);
-            const h = Math.min(data.cell.height - pad * 2, 8.5);
-            const x = data.cell.x + (data.cell.width - w) / 2;
-            const y = data.cell.y + (data.cell.height - h) / 2;
-            doc.addImage(img, 'PNG', x, y, w, h);
+            const maxW = Math.min(data.cell.width - pad * 2, 34);
+            const maxH = Math.min(data.cell.height - pad * 2, 8.5);
+            const fit = fitImageInBox(
+              img.naturalWidth,
+              img.naturalHeight,
+              maxW,
+              maxH
+            );
+            const baseX = data.cell.x + (data.cell.width - maxW) / 2;
+            const baseY = data.cell.y + (data.cell.height - maxH) / 2;
+            doc.addImage(
+              img.dataUrl,
+              img.format,
+              baseX + fit.xOffset,
+              baseY + fit.yOffset,
+              fit.width,
+              fit.height
+            );
           }
         }
       },
     });
   }
 
-  const stamp = new Date().toISOString().slice(0, 10);
   doc.save(`Anglo_Relatorio_Por_Turma_${stamp}.pdf`);
 }
 
@@ -476,6 +895,11 @@ export async function exportIndividualPdf(
   ctx: ReportContext,
   assignment: Assignment
 ): Promise<void> {
+  const [{ jsPDF }, { default: autoTable }] = await Promise.all([
+    import('jspdf'),
+    import('jspdf-autotable'),
+  ]);
+
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
   const pageWidth = doc.internal.pageSize.getWidth();
 
@@ -485,13 +909,38 @@ export async function exportIndividualPdf(
     `Emitido em ${formatDateTimeBR(new Date().toISOString())}`
   );
 
-  // Descobre se a pessoa possui Fixo e Reserva vinculados ao mesmo tempo
-  const personActive = ctx.assignments.filter(
-    (a) =>
-      a.active &&
-      a.borrowerName.toLowerCase() === assignment.borrowerName.toLowerCase() &&
-      a.ra === assignment.ra
-  );
+  // Pareamento seguro: linkedFixedEquipmentId OU (ra não-vazio idêntico + borrowerName idêntico)
+  const normalizedName = assignment.borrowerName.trim().toLowerCase();
+  const normalizedRa = assignment.ra.trim();
+
+  const personActive = ctx.assignments.filter((a) => {
+    if (!a.active) return false;
+    if (a.id === assignment.id) return true;
+    if (
+      assignment.mode === 'reserve' &&
+      assignment.linkedFixedEquipmentId &&
+      a.mode === 'fixed' &&
+      a.equipmentId === assignment.linkedFixedEquipmentId
+    ) {
+      return true;
+    }
+    if (
+      assignment.mode === 'fixed' &&
+      a.mode === 'reserve' &&
+      a.linkedFixedEquipmentId === assignment.equipmentId
+    ) {
+      return true;
+    }
+    if (
+      normalizedRa !== '' &&
+      a.ra.trim() === normalizedRa &&
+      a.borrowerName.trim().toLowerCase() === normalizedName
+    ) {
+      return true;
+    }
+    return false;
+  });
+
   const fixedAsg =
     personActive.find((a) => a.mode === 'fixed') ??
     (assignment.mode === 'fixed' ? assignment : null);
@@ -574,9 +1023,34 @@ export async function exportIndividualPdf(
   doc.text('FOTOGRAFIA NA ENTREGA', 18, boxY + 6.5);
   doc.text('ASSINATURA DIGITAL', 18 + colW + 6, boxY + 6.5);
 
-  const photoPng = await ensurePngDataUrl(assignment.photoDataUrl);
-  if (photoPng) {
-    doc.addImage(photoPng, 'JPEG', 20, boxY + 9.5, colW - 12, boxH - 14);
+  const [resolvedPhoto, resolvedSig] = await Promise.all([
+    resolveMediaForPdf(assignment.photoDataUrl, assignment.photoPath),
+    resolveMediaForPdf(assignment.signatureDataUrl, assignment.signaturePath),
+  ]);
+  const [photoPrepared, sigPrepared] = await Promise.all([
+    preparePdfImage(resolvedPhoto),
+    preparePdfImage(resolvedSig),
+  ]);
+
+  if (photoPrepared) {
+    const photoBoxX = 18;
+    const photoBoxY = boxY + 9.5;
+    const photoBoxW = colW - 8;
+    const photoBoxH = boxH - 13;
+    const fit = fitImageInBox(
+      photoPrepared.naturalWidth,
+      photoPrepared.naturalHeight,
+      photoBoxW,
+      photoBoxH
+    );
+    doc.addImage(
+      photoPrepared.dataUrl,
+      photoPrepared.format,
+      photoBoxX + fit.xOffset,
+      photoBoxY + fit.yOffset,
+      fit.width,
+      fit.height
+    );
   } else {
     doc.setFont('helvetica', 'italic');
     doc.setFontSize(9);
@@ -584,9 +1058,25 @@ export async function exportIndividualPdf(
     doc.text('Sem fotografia registrada', 14 + colW / 2, boxY + 32, { align: 'center' });
   }
 
-  const sigPng = await ensurePngDataUrl(assignment.signatureDataUrl);
-  if (sigPng) {
-    doc.addImage(sigPng, 'PNG', 18 + colW + 6, boxY + 11, colW - 8, 28);
+  if (sigPrepared) {
+    const sigBoxX = 18 + colW + 6;
+    const sigBoxY = boxY + 10;
+    const sigBoxW = colW - 8;
+    const sigBoxH = 32;
+    const fit = fitImageInBox(
+      sigPrepared.naturalWidth,
+      sigPrepared.naturalHeight,
+      sigBoxW,
+      sigBoxH
+    );
+    doc.addImage(
+      sigPrepared.dataUrl,
+      sigPrepared.format,
+      sigBoxX + fit.xOffset,
+      sigBoxY + fit.yOffset,
+      fit.width,
+      fit.height
+    );
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(8.2);
     doc.setTextColor(71, 85, 105);
@@ -635,7 +1125,7 @@ export async function exportIndividualPdf(
             h.details,
             h.operator,
           ])
-        : [['—', assignment.equipmentId, 'Sem movimentações adicionais', '—']],
+        : [['Sem data', assignment.equipmentId, 'Sem movimentações adicionais', 'Sistema']],
     styles: {
       fontSize: 8,
       cellPadding: 2,
@@ -653,8 +1143,10 @@ export async function exportIndividualPdf(
     margin: { left: 14, right: 14, bottom: 12 },
   });
 
-  const safeName = assignment.borrowerName
-    .replace(/[^a-zA-Z0-9À-ÿ]+/g, '_')
-    .slice(0, 30);
-  doc.save(`Anglo_Ficha_${safeName}.pdf`);
+  const safeName =
+    assignment.borrowerName
+      .replace(/[^a-zA-Z0-9À-ÿ]+/g, '_')
+      .replace(/^_+|_+$/g, '')
+      .slice(0, 30) || 'Cadastro';
+  doc.save(`Anglo_Ficha_${safeName}_${formatLocalDateStamp()}.pdf`);
 }
