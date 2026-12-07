@@ -5,6 +5,12 @@ Documentação dos controles aplicados na versão `1.0.0` do Anglo ChromeControl
 ## Autenticação e autorização
 
 - Autenticação via Supabase Auth com verificação no servidor (`getUser()`), cadastro público desativado e `LoginRateLimiter` com backoff exponencial após 3 falhas.
+- Recuperação de senha com resposta neutra anti-enumeração (`ok: true` mesmo em `429` / `over_email_send_rate_limit`), cooldown local de 60s na primeira solicitação (`anglo_reset_rate_limit`, `maxAttempts: 1`, `baseLockSeconds: 60`) e `redirectTo` canônico (`${origin}/`) validado por `isOriginAllowed()`.
+- Isolamento do fluxo `PASSWORD_RECOVERY` entre recarregamentos e abas: a flag `anglo_pending_recovery` em `sessionStorage` e a verificação do claim `amr` do JWT (`recovery` sem `password`) em `getVerifiedSessionUser` impedem a montagem de `AuthenticatedWorkspace` sem invalidar o token temporário antes de `updateUser()`, limpando o cache local (`clearAuthLocalCache()`) imediatamente; ao concluir, a sessão é encerrada para exigir novo login com validação de `profiles.active` no servidor.
+- Troca de senha e troca de e-mail em "Minha Conta" exigem reautenticação prévia via `signInWithPassword` com senha atual e rate limiter dedicado (`anglo_reauth_rate_limit`).
+- Leitura de parâmetros de callback de autenticação na URL usa mapeamento estrito por allowlist (`otp_expired`, `access_denied`), sem ecoar `error_description` não confiável; links com `type` não suportado (`isUnsupportedType`) ou `type=recovery` combinado com erro são rejeitados com encerramento da sessão e limpeza imediata via `history.replaceState`.
+- Encerramento de sessão (`signOutStaff`) executa fallback garantido para `signOut({ scope: 'local' })` quando o logout global retorna erro ou falha na rede, limpando sempre `anglo_pending_recovery` e o cache local.
+- Sincronização automática de e-mail confirmado via trigger `trg_auth_users_sync_profile_email` (`supabase/migrations/0004_sync_profile_email.sql`), preservando o bloqueio de atualização direta em `public.profiles` por operadores e registrando a alteração em `public.audit_logs`.
 - Perfis autorizados em `public.profiles` (`admin` e `operator`, campo `active = true`). Usuários inativos ou sem perfil são desconectados automaticamente.
 - Ações destrutivas (`soft_delete_equipments`, `soft_delete_assignment`), exportação completa em JSON, expurgo de mídias expiradas e anonimização LGPD são restritas a `admin` no frontend e no PostgreSQL.
 
