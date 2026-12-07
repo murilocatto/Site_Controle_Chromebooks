@@ -212,7 +212,8 @@ export const EditAssignmentModal: React.FC<EditAssignmentModalProps> = ({
         onClose={() => setScannerOpen(false)}
         onDetected={(raw) => {
           const parsed = parseScannedCode(raw);
-          setChargerCode(parsed.valid ? parsed.code : raw.replace(/\D/g, '').slice(0, 3));
+          if (!parsed.valid) return;
+          setChargerCode(parsed.code);
         }}
       />
     </div>

@@ -19,14 +19,22 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
   const regionId = useId().replace(/:/g, '_');
   const scannerRef = useRef<Html5Qrcode | null>(null);
   const handledRef = useRef(false);
+  const onDetectedRef = useRef(onDetected);
+  const onCloseRef = useRef(onClose);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [manualFallback, setManualFallback] = useState('');
+
+  useEffect(() => {
+    onDetectedRef.current = onDetected;
+    onCloseRef.current = onClose;
+  }, [onDetected, onClose]);
 
   useEffect(() => {
     if (!open) return;
     handledRef.current = false;
 
     let cancelled = false;
+    let started = false;
     queueMicrotask(() => {
       if (!cancelled) {
         setErrorMsg(null);
@@ -35,6 +43,25 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
     });
     const html5QrCode = new Html5Qrcode(regionId);
     scannerRef.current = html5QrCode;
+
+    const stopSafely = (instance: Html5Qrcode) => {
+      try {
+        if (instance.isScanning) {
+          void instance
+            .stop()
+            .then(() => {
+              try {
+                instance.clear();
+              } catch {
+                // Ignore clear error if DOM already unmounted
+              }
+            })
+            .catch(() => {});
+        }
+      } catch {
+        // Ignore stop error if scanner already halted
+      }
+    };
 
     html5QrCode
       .start(
@@ -47,14 +74,22 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
             .stop()
             .catch(() => {})
             .finally(() => {
-              onDetected(decodedText);
-              onClose();
+              if (!cancelled) {
+                onDetectedRef.current(decodedText);
+                onCloseRef.current();
+              }
             });
         },
         () => {
           // Quadro sem leitura válida; continua escaneando silenciosamente.
         }
       )
+      .then(() => {
+        started = true;
+        if (cancelled) {
+          stopSafely(html5QrCode);
+        }
+      })
       .catch((err) => {
         if (cancelled) return;
         const msg =
@@ -68,17 +103,11 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
       cancelled = true;
       const instance = scannerRef.current;
       scannerRef.current = null;
-      if (instance) {
-        try {
-          if (instance.isScanning) {
-            void instance.stop().catch(() => {});
-          }
-        } catch {
-          // Ignora erro ao encerrar leitor já parado.
-        }
+      if (instance && started) {
+        stopSafely(instance);
       }
     };
-  }, [open, regionId, onDetected, onClose]);
+  }, [open, regionId]);
 
   if (!open) return null;
 
@@ -90,12 +119,16 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
 
   const handleManualSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!manualFallback.trim()) return;
-    const parsed = parseScannedCode(manualFallback);
-    const detected = parsed.valid ? parsed.code : manualFallback.trim();
+    const trimmed = manualFallback.trim();
+    if (!trimmed) return;
+    const parsed = parseScannedCode(trimmed);
+    if (!parsed.valid) {
+      setErrorMsg('Etiqueta inválida. Use códigos de 001 a 500 ou CB-001 a CAR-500.');
+      return;
+    }
     setErrorMsg(null);
     setManualFallback('');
-    onDetected(detected);
+    onDetected(trimmed);
     onClose();
   };
 

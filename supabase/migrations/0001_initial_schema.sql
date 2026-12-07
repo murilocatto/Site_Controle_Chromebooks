@@ -120,7 +120,7 @@ stable
 security definer
 set search_path = public, pg_temp
 as $$
-  select public.current_user_role() = 'admin';
+  select coalesce(public.current_user_role() = 'admin', false);
 $$;
 
 -- 6. Version, updated_at and immutability triggers
