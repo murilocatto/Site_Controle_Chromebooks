@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowLeft,
@@ -12,9 +12,11 @@ import {
   Smartphone,
   Trash2,
   Upload,
+  UserCog,
   WifiOff,
   X,
 } from 'lucide-react';
+import { AccountSettingsModal } from './components/AccountSettingsModal';
 import { DashboardHome } from './components/DashboardHome';
 import { DeleteAssignmentModal } from './components/DeleteAssignmentModal';
 import { DeliveryFormView } from './components/DeliveryFormView';
@@ -24,6 +26,7 @@ import { InventoryView } from './components/InventoryView';
 import { LoginView } from './components/LoginView';
 import { ReportsView } from './components/ReportsView';
 import { SyncConflictModal } from './components/SyncConflictModal';
+import type { AuthActionResult } from './features/auth/authService';
 import { useAuth } from './features/auth/useAuth';
 import type { AuthenticatedStaffUser } from './shared/schemas/auth';
 import { useAppStore } from './store/useAppStore';
@@ -50,8 +53,20 @@ export function App() {
     );
   }
 
-  if (!auth.user) {
-    return <LoginView isConfigured={auth.isConfigured} onLogin={auth.login} />;
+  if (auth.recoveryMode || !auth.user) {
+    return (
+      <LoginView
+        isConfigured={auth.isConfigured}
+        onLogin={auth.login}
+        recoveryMode={auth.recoveryMode}
+        initialNotice={auth.authNotice}
+        initialError={auth.authError}
+        onClearInitialMessages={auth.clearAuthMessages}
+        onRequestPasswordReset={auth.requestPasswordReset}
+        onCompletePasswordRecovery={auth.completePasswordRecovery}
+        onCancelRecovery={auth.cancelPasswordRecovery}
+      />
+    );
   }
 
   return (
@@ -59,6 +74,8 @@ export function App() {
       key={auth.user.id}
       user={auth.user}
       onLogout={auth.logout}
+      onChangePassword={auth.changePassword}
+      onChangeEmail={auth.changeEmail}
     />
   );
 }
@@ -66,20 +83,34 @@ export function App() {
 interface AuthenticatedWorkspaceProps {
   user: AuthenticatedStaffUser;
   onLogout: () => Promise<void>;
+  onChangePassword: (
+    currentPassword: string,
+    newPassword: string,
+    confirmPassword: string
+  ) => Promise<AuthActionResult>;
+  onChangeEmail: (currentPassword: string, newEmail: string) => Promise<AuthActionResult>;
 }
 
-function AuthenticatedWorkspace({ user, onLogout }: AuthenticatedWorkspaceProps) {
+function AuthenticatedWorkspace({
+  user,
+  onLogout,
+  onChangePassword,
+  onChangeEmail,
+}: AuthenticatedWorkspaceProps) {
   const store = useAppStore(user);
   const [view, setView] = useState<ActiveView>('dashboard');
   const [inventoryPresetFilter, setInventoryPresetFilter] = useState<string>('all');
   const [selectedEquipmentId, setSelectedEquipmentId] = useState<string | null>(null);
   const [editingAssignment, setEditingAssignment] = useState<Assignment | null>(null);
   const [deletingAssignment, setDeletingAssignment] = useState<Assignment | null>(null);
+  const [accountModalOpen, setAccountModalOpen] = useState(false);
   const [backupModalOpen, setBackupModalOpen] = useState(false);
   const [syncModalOpen, setSyncModalOpen] = useState(false);
   const [purgingMedia, setPurgingMedia] = useState(false);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
+
+  const handleCloseAccountModal = useCallback(() => setAccountModalOpen(false), []);
 
   const conflictCount = store.syncQueue.filter((item) => item.status === 'conflict').length;
   const failedCount = store.syncQueue.filter((item) => item.status === 'failed').length;
@@ -227,23 +258,23 @@ function AuthenticatedWorkspace({ user, onLogout }: AuthenticatedWorkspaceProps)
       {/* Cabeçalho Institucional */}
       <header className="sticky top-0 z-30 border-b border-slate-800/10 bg-anglo-navy text-white shadow-md">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
-          <div className="flex items-center gap-3">
+          <div className="flex min-w-0 items-center gap-3">
             {view !== 'dashboard' ? (
               <button
                 type="button"
                 onClick={() => handleNavigate('dashboard')}
                 aria-label="Voltar ao Início"
-                className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl bg-white/10 text-white transition hover:bg-white/20"
+                className="flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-xl bg-white/10 text-white transition hover:bg-white/20 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
                 title="Voltar ao Início"
               >
                 <ArrowLeft className="h-5 w-5" aria-hidden="true" />
               </button>
             ) : (
-              <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-anglo-red text-white shadow">
+              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-anglo-red text-white shadow">
                 <Laptop className="h-5 w-5" aria-hidden="true" />
               </div>
             )}
-            <div>
+            <div className="min-w-0">
               <div className="flex items-center gap-2">
                 <h1 className="text-sm font-extrabold tracking-tight sm:text-base">
                   Colégio Anglo Emílio Ribas
@@ -252,7 +283,7 @@ function AuthenticatedWorkspace({ user, onLogout }: AuthenticatedWorkspaceProps)
                   TI Pindamonhangaba
                 </span>
               </div>
-              <p className="text-[11px] text-blue-200">
+              <p className="truncate text-[11px] text-blue-200">
                 Operador: {user.email}
               </p>
             </div>
@@ -325,7 +356,7 @@ function AuthenticatedWorkspace({ user, onLogout }: AuthenticatedWorkspaceProps)
                 type="button"
                 onClick={() => setBackupModalOpen(true)}
                 aria-label={store.isRemote ? 'Backup e LGPD' : 'Backup e Configurações'}
-                className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 rounded-xl border border-white/20 bg-white/10 px-3 py-2 text-xs font-bold text-white transition hover:bg-white/20"
+                className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 rounded-xl border border-white/20 bg-white/10 px-3 py-2 text-xs font-bold text-white transition hover:bg-white/20 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
                 title={store.isRemote ? 'Persistência e LGPD' : 'Backup e Configurações'}
               >
                 <Database className="h-4 w-4" aria-hidden="true" />
@@ -337,9 +368,20 @@ function AuthenticatedWorkspace({ user, onLogout }: AuthenticatedWorkspaceProps)
 
             <button
               type="button"
+              onClick={() => setAccountModalOpen(true)}
+              aria-label="Minha Conta"
+              title="Minha Conta"
+              className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 rounded-xl border border-white/20 bg-white/10 px-3 py-2 text-xs font-bold text-white transition hover:bg-white/20 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+            >
+              <UserCog className="h-4 w-4" aria-hidden="true" />
+              <span className="hidden md:inline">Minha Conta</span>
+            </button>
+
+            <button
+              type="button"
               onClick={() => void onLogout()}
               aria-label="Sair"
-              className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 rounded-xl bg-anglo-red px-3 py-2 text-xs font-bold text-white transition hover:bg-anglo-redHover"
+              className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 rounded-xl bg-anglo-red px-3 py-2 text-xs font-bold text-white transition hover:bg-anglo-redHover focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
             >
               <LogOut className="h-4 w-4" aria-hidden="true" />
               <span className="hidden sm:inline">Sair</span>
@@ -579,6 +621,15 @@ function AuthenticatedWorkspace({ user, onLogout }: AuthenticatedWorkspaceProps)
           }
           return res;
         }}
+      />
+
+      {/* Modal Minha Conta */}
+      <AccountSettingsModal
+        open={accountModalOpen}
+        user={user}
+        onClose={handleCloseAccountModal}
+        onChangePassword={onChangePassword}
+        onChangeEmail={onChangeEmail}
       />
 
       {/* Modal Backup / Dados */}
