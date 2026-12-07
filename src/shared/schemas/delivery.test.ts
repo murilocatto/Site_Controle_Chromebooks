@@ -1,0 +1,153 @@
+import { describe, expect, it } from 'vitest';
+import {
+  custodyMediaPathSchema,
+  deliverEquipmentInputSchema,
+  maintenanceNoteSchema,
+  updateAssignmentInputSchema,
+  uuidSchema,
+} from './delivery';
+
+const VALID_UUID = '11111111-1111-4111-8111-111111111111';
+
+describe('delivery Zod schemas', () => {
+  it('validates custodyMediaPathSchema and rejects path traversal and external URLs', () => {
+    expect(
+      custodyMediaPathSchema.safeParse(`assignments/${VALID_UUID}/photo.jpg`).success
+    ).toBe(true);
+    expect(
+      custodyMediaPathSchema.safeParse(`assignments/${VALID_UUID}/signature.png`).success
+    ).toBe(true);
+    expect(
+      custodyMediaPathSchema.safeParse(`assignments/${VALID_UUID}/photo.webp`).success
+    ).toBe(true);
+
+    expect(custodyMediaPathSchema.safeParse('../secret.png').success).toBe(false);
+    expect(
+      custodyMediaPathSchema.safeParse(`assignments/${VALID_UUID}/../secret.png`).success
+    ).toBe(false);
+    expect(
+      custodyMediaPathSchema.safeParse('https://evil.example.com/photo.png').success
+    ).toBe(false);
+    expect(
+      custodyMediaPathSchema.safeParse(`assignments/${VALID_UUID}/photo.svg`).success
+    ).toBe(false);
+    expect(
+      custodyMediaPathSchema.safeParse('assignments/not-a-uuid/photo.png').success
+    ).toBe(false);
+  });
+
+  it('rejects equipment codes outside 001..500 and borrowerName shorter than 2 chars', () => {
+    expect(
+      deliverEquipmentInputSchema.safeParse({
+        mode: 'reserve',
+        equipmentCode: '000',
+        borrowerName: 'Ana Clara',
+      }).success
+    ).toBe(false);
+
+    expect(
+      deliverEquipmentInputSchema.safeParse({
+        mode: 'reserve',
+        equipmentCode: '501',
+        borrowerName: 'Ana Clara',
+      }).success
+    ).toBe(false);
+
+    expect(
+      deliverEquipmentInputSchema.safeParse({
+        mode: 'reserve',
+        equipmentCode: '015',
+        chargerCode: '501',
+        borrowerName: 'Ana Clara',
+      }).success
+    ).toBe(false);
+
+    expect(
+      deliverEquipmentInputSchema.safeParse({
+        mode: 'fixed',
+        equipmentCode: '015',
+        borrowerName: 'A',
+      }).success
+    ).toBe(false);
+
+    expect(
+      deliverEquipmentInputSchema.safeParse({
+        mode: 'fixed',
+        equipmentCode: '015',
+        borrowerName: '   ',
+      }).success
+    ).toBe(false);
+  });
+
+  it('rejects external URLs and path traversal in photoPath / signaturePath', () => {
+    const extRes = deliverEquipmentInputSchema.safeParse({
+      mode: 'reserve',
+      equipmentCode: '010',
+      borrowerName: 'Carlos Eduardo',
+      photoPath: 'https://cdn.example.com/photo.jpg',
+    });
+    expect(extRes.success).toBe(false);
+
+    const traversalRes = deliverEquipmentInputSchema.safeParse({
+      mode: 'reserve',
+      equipmentCode: '010',
+      borrowerName: 'Carlos Eduardo',
+      signaturePath: '../secret.png',
+    });
+    expect(traversalRes.success).toBe(false);
+  });
+
+  it('enforces linkedFixedCode when mode is reserve and reason is fixed_broken', () => {
+    const missingFixed = deliverEquipmentInputSchema.safeParse({
+      mode: 'reserve',
+      equipmentCode: '020',
+      borrowerName: 'João Pedro',
+      reason: 'fixed_broken',
+    });
+    expect(missingFixed.success).toBe(false);
+
+    const sameAsReserve = deliverEquipmentInputSchema.safeParse({
+      mode: 'reserve',
+      equipmentCode: '020',
+      borrowerName: 'João Pedro',
+      reason: 'fixed_broken',
+      linkedFixedCode: '020',
+    });
+    expect(sameAsReserve.success).toBe(false);
+
+    const validSwap = deliverEquipmentInputSchema.safeParse({
+      mode: 'reserve',
+      equipmentCode: '020',
+      borrowerName: 'João Pedro',
+      reason: 'fixed_broken',
+      linkedFixedCode: '005',
+      photoPath: `assignments/${VALID_UUID}/photo.webp`,
+    });
+    expect(validSwap.success).toBe(true);
+  });
+
+  it('validates updateAssignmentInputSchema, uuidSchema and maintenanceNoteSchema', () => {
+    expect(uuidSchema.safeParse('invalid-uuid').success).toBe(false);
+    expect(uuidSchema.safeParse(VALID_UUID).success).toBe(true);
+
+    expect(
+      updateAssignmentInputSchema.safeParse({
+        assignmentId: VALID_UUID,
+        borrowerName: 'Mariana Souza',
+        chargerCode: '045',
+        photoPath: `assignments/${VALID_UUID}/photo.png`,
+      }).success
+    ).toBe(true);
+
+    expect(
+      updateAssignmentInputSchema.safeParse({
+        assignmentId: VALID_UUID,
+        borrowerName: 'Mariana Souza',
+        photoPath: '../evil.png',
+      }).success
+    ).toBe(false);
+
+    expect(maintenanceNoteSchema.safeParse('Tela com linha vertical').success).toBe(true);
+    expect(maintenanceNoteSchema.safeParse('x'.repeat(501)).success).toBe(false);
+  });
+});

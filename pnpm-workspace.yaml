@@ -1,0 +1,5 @@
+allowBuilds:
+  esbuild: true
+  core-js: false
+minimumReleaseAgeExclude:
+  - write-excel-file@4.1.8

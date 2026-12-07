@@ -1,0 +1,358 @@
+-- RLS, RPC & Audit Smoke Test (executes inside a transaction that always rolls back)
+-- Verifies:
+-- 1. anon denied on profiles, equipments, assignments, audit_logs and inventory/delivery RPCs
+-- 2. strict 001..500 code constraint on equipments
+-- 3. inactive authenticated user AND user with NO profile denied on tables and SECURITY DEFINER RPCs
+-- 4. operator cannot self-promote in profiles, cannot soft-delete via UPDATE or RPC, cannot read profiles audit_logs
+-- 5. operator can execute delivery, return, maintenance & update RPCs with 40001 optimistic locking and path validation
+-- 6. operator is blocked (42501) from soft_delete_assignment, purge_expired_custody_media and anonymize_returned_assignment
+-- 7. admin soft_delete_equipments, soft_delete_assignment, anonymize_returned_assignment and purge_expired_custody_media succeed
+
+begin;
+
+-- 1. Unauthenticated (anon) denied everywhere
+set local role anon;
+do $$
+begin
+  begin perform * from public.profiles limit 1; raise exception 'FAIL: anon read profiles'; exception when insufficient_privilege then end;
+  begin perform * from public.equipments limit 1; raise exception 'FAIL: anon read equipments'; exception when insufficient_privilege then end;
+  begin perform * from public.assignments limit 1; raise exception 'FAIL: anon read assignments'; exception when insufficient_privilege then end;
+  begin perform * from public.audit_logs limit 1; raise exception 'FAIL: anon read audit_logs'; exception when insufficient_privilege then end;
+  begin perform public.soft_delete_equipments(array[gen_random_uuid()]); raise exception 'FAIL: anon called soft_delete_equipments'; exception when insufficient_privilege then end;
+  begin perform * from public.batch_create_equipments('chromebook', 1, 1, ''); raise exception 'FAIL: anon called batch_create_equipments'; exception when insufficient_privilege then end;
+  begin perform public.deliver_equipment('reserve', '001', null, 'Anon Teste'); raise exception 'FAIL: anon called deliver_equipment'; exception when insufficient_privilege then end;
+  begin perform public.return_equipment(gen_random_uuid(), true, null); raise exception 'FAIL: anon called return_equipment'; exception when insufficient_privilege then end;
+  begin perform public.send_to_maintenance(gen_random_uuid(), 'Teste', null); raise exception 'FAIL: anon called send_to_maintenance'; exception when insufficient_privilege then end;
+  begin perform public.finish_maintenance(gen_random_uuid(), true, null); raise exception 'FAIL: anon called finish_maintenance'; exception when insufficient_privilege then end;
+  begin perform * from public.update_assignment_details(gen_random_uuid(), 'Anon Teste'); raise exception 'FAIL: anon called update_assignment_details'; exception when insufficient_privilege then end;
+  begin perform public.soft_delete_assignment(gen_random_uuid()); raise exception 'FAIL: anon called soft_delete_assignment'; exception when insufficient_privilege then end;
+  begin perform public.purge_expired_custody_media(); raise exception 'FAIL: anon called purge_expired_custody_media'; exception when insufficient_privilege then end;
+  begin perform public.anonymize_returned_assignment(gen_random_uuid()); raise exception 'FAIL: anon called anonymize_returned_assignment'; exception when insufficient_privilege then end;
+end $$;
+reset role;
+
+-- 2. Strict 001..500 check constraint
+do $$
+begin
+  begin
+    insert into public.equipments (type, code) values ('chromebook', '000');
+    raise exception 'FAIL: code 000 accepted';
+  exception when check_violation then end;
+
+  begin
+    insert into public.equipments (type, code) values ('chromebook', '501');
+    raise exception 'FAIL: code 501 accepted';
+  exception when check_violation then end;
+end $$;
+
+-- 3. Authenticated role checks (requires test auth.users rows when run on Supabase Postgres)
+do $$
+declare
+  v_admin_id      uuid := '00000000-0000-4000-8000-000000000001';
+  v_oper_id       uuid := '00000000-0000-4000-8000-000000000002';
+  v_inact_id      uuid := '00000000-0000-4000-8000-000000000003';
+  v_noprof_id     uuid := '00000000-0000-4000-8000-000000000004';
+  v_eq_id         uuid;
+  v_fixed_eq_id   uuid;
+  v_res_eq_id     uuid;
+  v_charger_id    uuid;
+  v_fixed_asg_id  uuid;
+  v_res_asg_id    uuid;
+  v_extra_asg_id  uuid;
+  v_status        text;
+  v_version       integer;
+  v_borrower      text;
+  v_paths         text[];
+  v_cnt           integer;
+begin
+  insert into auth.users (id, email) values
+    (v_admin_id,  'rls-admin@test.local'),
+    (v_oper_id,   'rls-oper@test.local'),
+    (v_inact_id,  'rls-inact@test.local'),
+    (v_noprof_id, 'rls-noprof@test.local')
+  on conflict (id) do nothing;
+
+  insert into public.profiles (id, email, full_name, role, active) values
+    (v_admin_id, 'rls-admin@test.local', 'RLS Admin', 'admin', true),
+    (v_oper_id,  'rls-oper@test.local',  'RLS Operator', 'operator', true),
+    (v_inact_id, 'rls-inact@test.local', 'RLS Inactive', 'operator', false);
+
+  insert into public.equipments (type, code) values ('chromebook', '499') returning id into v_eq_id;
+
+  select count(*) into v_cnt from public.audit_logs where entity in ('profiles', 'equipments');
+  if v_cnt < 4 then
+    raise exception 'FAIL: expected audit_logs entries for profiles and equipments';
+  end if;
+
+  -- Inactive user sees 0 equipments and is blocked from inventory & delivery RPCs (tests 3-valued NULL logic!)
+  perform set_config('request.jwt.claims', json_build_object('sub', v_inact_id::text, 'role', 'authenticated')::text, true);
+  execute 'set local role authenticated';
+  select count(*) into v_cnt from public.equipments where id = v_eq_id;
+  if v_cnt <> 0 then raise exception 'FAIL: inactive user read equipment'; end if;
+
+  begin
+    perform public.soft_delete_equipments(array[v_eq_id]);
+    raise exception 'FAIL: inactive user executed soft_delete_equipments';
+  exception when insufficient_privilege then end;
+
+  begin
+    perform * from public.batch_create_equipments('chromebook', 498, 498, '');
+    raise exception 'FAIL: inactive user executed batch_create_equipments';
+  exception when insufficient_privilege then end;
+
+  begin
+    perform public.deliver_equipment('reserve', '490', null, 'Aluno Inativo');
+    raise exception 'FAIL: inactive user executed deliver_equipment';
+  exception when insufficient_privilege then end;
+
+  -- Authenticated user with NO profile row is blocked from SELECT and RPCs
+  perform set_config('request.jwt.claims', json_build_object('sub', v_noprof_id::text, 'role', 'authenticated')::text, true);
+  select count(*) into v_cnt from public.equipments where id = v_eq_id;
+  if v_cnt <> 0 then raise exception 'FAIL: user without profile read equipment'; end if;
+
+  begin
+    perform public.soft_delete_equipments(array[v_eq_id]);
+    raise exception 'FAIL: user without profile executed soft_delete_equipments';
+  exception when insufficient_privilege then end;
+
+  begin
+    perform * from public.batch_create_equipments('chromebook', 498, 498, '');
+    raise exception 'FAIL: user without profile executed batch_create_equipments';
+  exception when insufficient_privilege then end;
+
+  begin
+    perform public.deliver_equipment('reserve', '490', null, 'Sem Perfil');
+    raise exception 'FAIL: user without profile executed deliver_equipment';
+  exception when insufficient_privilege then end;
+
+  -- Operator cannot promote self, cannot soft-delete (UPDATE or RPC), cannot read profiles audit_logs
+  perform set_config('request.jwt.claims', json_build_object('sub', v_oper_id::text, 'role', 'authenticated')::text, true);
+  update public.profiles set role = 'admin' where id = v_oper_id;
+  if found then raise exception 'FAIL: operator self-promoted'; end if;
+
+  select count(*) into v_cnt from public.audit_logs where entity = 'profiles';
+  if v_cnt <> 0 then raise exception 'FAIL: operator read profiles audit_logs'; end if;
+
+  begin
+    perform public.soft_delete_equipments(array[v_eq_id]);
+    raise exception 'FAIL: operator executed soft_delete_equipments';
+  exception when insufficient_privilege then end;
+
+  begin
+    delete from public.audit_logs;
+    raise exception 'FAIL: operator deleted audit_logs';
+  exception when insufficient_privilege then end;
+
+  begin
+    truncate public.audit_logs;
+    raise exception 'FAIL: operator truncated audit_logs';
+  exception when insufficient_privilege then end;
+
+  -- Operator cannot INSERT directly into assignments or UPDATE directly on equipments
+  begin
+    insert into public.assignments (equipment_id, borrower_name, mode, delivered_by)
+    values (v_eq_id, 'Insercao Direta', 'reserve', v_oper_id);
+    raise exception 'FAIL: operator inserted directly into assignments';
+  exception when insufficient_privilege then end;
+
+  begin
+    update public.equipments set status = 'maintenance' where id = v_eq_id;
+    raise exception 'FAIL: operator updated equipments directly';
+  exception when insufficient_privilege then end;
+
+  -- Operator cannot pass path traversal or external URL to deliver_equipment
+  begin
+    perform public.deliver_equipment('fixed', '497', null, 'Maria Silva', '1234', '9A', 'student', 'fixed_kit', null, '', '../secret.png');
+    raise exception 'FAIL: operator delivered with traversal path';
+  exception when invalid_parameter_value then end;
+
+  begin
+    perform public.deliver_equipment('fixed', '497', null, 'Maria Silva', '1234', '9A', 'student', 'fixed_kit', null, '', 'https://evil.test/photo.png');
+    raise exception 'FAIL: operator delivered with external URL';
+  exception when invalid_parameter_value then end;
+
+  -- Operator delivers fixed kit (CB-497 + CAR-496) with valid media path
+  v_fixed_asg_id := public.deliver_equipment(
+    'fixed',
+    '497',
+    '496',
+    'Maria Silva',
+    '2026001',
+    '9A',
+    'student',
+    'fixed_kit',
+    null,
+    'Kit entregue',
+    'assignments/11111111-1111-4111-8111-111111111111/photo.png',
+    'assignments/11111111-1111-4111-8111-111111111111/signature.png',
+    now(),
+    '22222222-2222-4222-8222-222222222222'
+  );
+
+  -- Idempotency check: same client_mutation_id returns existing assignment id
+  if public.deliver_equipment('fixed', '497', '496', 'Maria Silva', '2026001', '9A', 'student', 'fixed_kit', null, 'Kit entregue', null, null, null, '22222222-2222-4222-8222-222222222222') <> v_fixed_asg_id then
+    raise exception 'FAIL: idempotent deliver_equipment did not return same id';
+  end if;
+
+  select id, status, version into v_fixed_eq_id, v_status, v_version
+  from public.equipments where type = 'chromebook' and code = '497' and deleted_at is null;
+  if v_status <> 'fixed_in_use' then raise exception 'FAIL: CB-497 expected fixed_in_use'; end if;
+
+  -- Operator delivers reserve (CB-495) replacing broken fixed (CB-497 -> maintenance)
+  v_res_asg_id := public.deliver_equipment(
+    'reserve',
+    '495',
+    '494',
+    'Maria Silva',
+    '2026001',
+    '9A',
+    'student',
+    'fixed_broken',
+    '497',
+    'Tela quebrada'
+  );
+
+  select status into v_status from public.equipments where id = v_fixed_eq_id;
+  if v_status <> 'maintenance' then raise exception 'FAIL: CB-497 expected maintenance after fixed_broken'; end if;
+
+  select id, version into v_res_eq_id, v_version
+  from public.equipments where type = 'chromebook' and code = '495' and deleted_at is null;
+
+  -- Stale version on return_equipment triggers 40001 (serialization_failure)
+  begin
+    perform public.return_equipment(v_res_eq_id, true, v_version - 1);
+    raise exception 'FAIL: stale expected version did not raise 40001 on return_equipment';
+  exception when serialization_failure then end;
+
+  -- Valid return_equipment closes reserve assignment, frees charger 494, restores CB-497 to fixed_in_use
+  if public.return_equipment(v_res_eq_id, true, v_version) <> v_res_asg_id then
+    raise exception 'FAIL: return_equipment returned unexpected id';
+  end if;
+
+  select status into v_status from public.equipments where id = v_res_eq_id;
+  if v_status <> 'available' then raise exception 'FAIL: CB-495 expected available after return'; end if;
+
+  select id, status into v_charger_id, v_status from public.equipments where type = 'charger' and code = '494' and deleted_at is null;
+  if v_status <> 'available' then raise exception 'FAIL: CAR-494 expected available after return'; end if;
+
+  select status, version into v_status, v_version from public.equipments where id = v_fixed_eq_id;
+  if v_status <> 'fixed_in_use' then raise exception 'FAIL: CB-497 expected fixed_in_use after restore'; end if;
+
+  -- Stale version on send_to_maintenance triggers 40001
+  begin
+    perform public.send_to_maintenance(v_fixed_eq_id, 'Teclado', v_version + 99);
+    raise exception 'FAIL: stale version did not raise 40001 on send_to_maintenance';
+  exception when serialization_failure then end;
+
+  -- Operator sends CB-497 to maintenance (preserving active fixed assignment) and finishes maintenance
+  perform public.send_to_maintenance(v_fixed_eq_id, 'Teclado falhando', v_version);
+  select status, version into v_status, v_version from public.equipments where id = v_fixed_eq_id;
+  if v_status <> 'maintenance' then raise exception 'FAIL: CB-497 expected maintenance'; end if;
+
+  perform public.finish_maintenance(v_fixed_eq_id, true, v_version);
+  select status into v_status from public.equipments where id = v_fixed_eq_id;
+  if v_status <> 'fixed_in_use' then raise exception 'FAIL: CB-497 expected fixed_in_use after finish_maintenance'; end if;
+
+  -- Operator cannot UPDATE directly on assignments
+  begin
+    update public.assignments set borrower_name = 'Update Direto' where id = v_fixed_asg_id;
+    raise exception 'FAIL: operator updated assignments directly';
+  exception when insufficient_privilege then end;
+
+  -- Operator is BLOCKED from admin-only RPCs: soft_delete_assignment, purge_expired_custody_media, anonymize_returned_assignment
+  begin
+    perform public.soft_delete_assignment(v_fixed_asg_id);
+    raise exception 'FAIL: operator executed soft_delete_assignment';
+  exception when insufficient_privilege then end;
+
+  begin
+    perform public.purge_expired_custody_media();
+    raise exception 'FAIL: operator executed purge_expired_custody_media';
+  exception when insufficient_privilege then end;
+
+  begin
+    perform public.anonymize_returned_assignment(v_res_asg_id);
+    raise exception 'FAIL: operator executed anonymize_returned_assignment';
+  exception when insufficient_privilege then end;
+
+  -- Admin batch_create_equipments, soft_delete_equipments, soft_delete_assignment, anonymize & purge succeed
+  perform set_config('request.jwt.claims', json_build_object('sub', v_admin_id::text, 'role', 'authenticated')::text, true);
+  select created_count into v_cnt from public.batch_create_equipments('chromebook', 498, 498, 'Teste');
+  if v_cnt <> 1 then raise exception 'FAIL: admin batch_create_equipments expected 1'; end if;
+
+  select public.soft_delete_equipments(array[v_eq_id, null]) into v_cnt;
+  if v_cnt <> 1 then raise exception 'FAIL: admin soft_delete_equipments expected 1'; end if;
+
+  -- Admin cannot anonymize an active assignment (40001)
+  begin
+    perform public.anonymize_returned_assignment(v_fixed_asg_id);
+    raise exception 'FAIL: anonymize_returned_assignment accepted active assignment';
+  exception when serialization_failure then end;
+
+  -- Admin delivers and returns an extra assignment with media, then anonymizes it
+  v_extra_asg_id := public.deliver_equipment(
+    'reserve',
+    '493',
+    null,
+    'Aluno LGPD',
+    '9999',
+    '8B',
+    'student',
+    'forgot_home',
+    null,
+    'Obs sensível',
+    'assignments/33333333-3333-4333-8333-333333333333/photo.jpg',
+    null,
+    null
+  );
+  perform public.return_equipment((select id from public.equipments where type = 'chromebook' and code = '493' and deleted_at is null), true, null);
+  v_paths := public.anonymize_returned_assignment(v_extra_asg_id);
+  if array_length(v_paths, 1) <> 1 or v_paths[1] <> 'assignments/33333333-3333-4333-8333-333333333333/photo.jpg' then
+    raise exception 'FAIL: anonymize_returned_assignment did not return expected media path';
+  end if;
+  select borrower_name into v_borrower from public.assignments where id = v_extra_asg_id;
+  if v_borrower <> 'TITULAR ANONIMIZADO' then raise exception 'FAIL: expected TITULAR ANONIMIZADO'; end if;
+
+  select count(*) into v_cnt
+  from public.audit_logs
+  where entity = 'assignments'
+    and entity_id = v_extra_asg_id
+    and (
+      coalesce(before_data->>'borrower_name', '') like '%Aluno LGPD%'
+      or coalesce(after_data->>'borrower_name', '') like '%Aluno LGPD%'
+      or coalesce(before_data->>'ra', '') = '9999'
+      or coalesce(after_data->>'ra', '') = '9999'
+    );
+  if v_cnt <> 0 then
+    raise exception 'FAIL: audit_logs retained original personal data after anonymize_returned_assignment';
+  end if;
+
+  select count(*) into v_cnt
+  from public.audit_logs
+  where entity = 'assignments'
+    and entity_id = v_extra_asg_id
+    and after_data->>'borrower_name' = 'TITULAR ANONIMIZADO';
+  if v_cnt < 1 then
+    raise exception 'FAIL: expected masked audit_logs entries for anonymized assignment';
+  end if;
+
+  -- Admin soft_delete_assignment releases CB-497 back to available
+  perform public.soft_delete_assignment(v_fixed_asg_id);
+  select status into v_status from public.equipments where id = v_fixed_eq_id;
+  if v_status <> 'available' then raise exception 'FAIL: CB-497 expected available after soft_delete_assignment'; end if;
+
+  -- Admin purge_expired_custody_media clears expired media paths and returns them
+  reset role;
+  update public.assignments
+  set retention_expires_at = now() - interval '1 day'
+  where id = v_fixed_asg_id;
+
+  perform set_config('request.jwt.claims', json_build_object('sub', v_admin_id::text, 'role', 'authenticated')::text, true);
+  execute 'set local role authenticated';
+  v_paths := public.purge_expired_custody_media();
+  if array_length(v_paths, 1) <> 2 then
+    raise exception 'FAIL: purge_expired_custody_media expected 2 paths, got %', coalesce(array_length(v_paths, 1), 0);
+  end if;
+end $$;
+
+rollback;

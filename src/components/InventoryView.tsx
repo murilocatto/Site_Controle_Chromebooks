@@ -12,7 +12,9 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { Assignment, Equipment, EquipmentStatus, EquipmentType } from '../types';
+import { Assignment, Equipment, EquipmentType } from '../types';
+import { buildInventoryViewData } from '../features/inventory/inventoryDomain';
+import { parseStrictTagNumber } from '../shared/schemas/inventory';
 import {
   formatCode3,
   getEquipmentLabel,
@@ -34,15 +36,18 @@ interface InventoryViewProps {
     startNum: number,
     endNum: number,
     model: string
-  ) => { created: number; skipped: number; error?: string };
+  ) =>
+    | { created: number; skipped: number; error?: string }
+    | Promise<{ created: number; skipped: number; error?: string }>;
   onCreateSingle: (
     type: EquipmentType,
     code: string,
     model: string,
     serialNumber: string,
     notes: string
-  ) => { ok: boolean; error?: string };
-  onDeleteEquipments: (equipmentIds: string[]) => void;
+  ) => { ok: boolean; error?: string } | Promise<{ ok: boolean; error?: string }>;
+  onDeleteEquipments: (equipmentIds: string[]) => void | Promise<void>;
+  canDelete?: boolean;
 }
 
 export const InventoryView: React.FC<InventoryViewProps> = ({
@@ -53,6 +58,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
   onBatchCreate,
   onCreateSingle,
   onDeleteEquipments,
+  canDelete = false,
 }) => {
   const [typeFilter, setTypeFilter] = useState<'all' | EquipmentType>('all');
   const [statusFilter, setStatusFilter] = useState<string>(initialFilter);
@@ -79,39 +85,17 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
 
   const [scannerOpen, setScannerOpen] = useState(false);
 
-  const filteredList = useMemo(() => {
-    return [...equipments]
-      .sort((a, b) => {
-        if (a.type !== b.type) return a.type === 'chromebook' ? -1 : 1;
-        return Number(a.code) - Number(b.code);
-      })
-      .filter((eq) => {
-        if (typeFilter !== 'all' && eq.type !== typeFilter) return false;
-
-        const asgId = eq.currentAssignmentId ?? eq.fixedOwnerAssignmentId;
-        const asg = asgId ? assignments.find((a) => a.id === asgId) : undefined;
-
-        if (statusFilter === 'incomplete') {
-          if (!asg || getIncompleteTags(asg).length === 0) return false;
-        } else if (
-          statusFilter !== 'all' &&
-          eq.status !== (statusFilter as EquipmentStatus)
-        ) {
-          return false;
-        }
-
-        if (!search.trim()) return true;
-        const q = search.toLowerCase();
-        return (
-          eq.code.includes(q) ||
-          eq.id.toLowerCase().includes(q) ||
-          eq.model.toLowerCase().includes(q) ||
-          (asg?.borrowerName.toLowerCase().includes(q) ?? false) ||
-          (asg?.ra.toLowerCase().includes(q) ?? false) ||
-          (asg?.classOrSector.toLowerCase().includes(q) ?? false)
-        );
-      });
-  }, [equipments, assignments, typeFilter, statusFilter, search]);
+  const { assignmentById, filteredList, counts } = useMemo(
+    () =>
+      buildInventoryViewData({
+        equipments,
+        assignments,
+        typeFilter,
+        statusFilter,
+        search,
+      }),
+    [equipments, assignments, typeFilter, statusFilter, search]
+  );
 
   const filteredChromebooks = useMemo(
     () => filteredList.filter((eq) => eq.type === 'chromebook'),
@@ -133,7 +117,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
 
   const renderEquipmentCard = (eq: Equipment) => {
     const asgId = eq.currentAssignmentId ?? eq.fixedOwnerAssignmentId;
-    const asg = asgId ? assignments.find((a) => a.id === asgId) : undefined;
+    const asg = asgId ? assignmentById.get(asgId) : undefined;
     const tags = getIncompleteTags(asg);
     const isSelected = selectedIds.has(eq.id);
 
@@ -168,7 +152,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
         <div className="w-full space-y-2">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              {selectionMode && (
+              {canDelete && selectionMode && (
                 <span className="text-anglo-red">
                   {isSelected ? (
                     <CheckSquare className="h-5 w-5" />
@@ -206,7 +190,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
               >
                 {getStatusLabel(eq.status)}
               </span>
-              {!selectionMode && (
+              {canDelete && !selectionMode && (
                 <button
                   type="button"
                   title={`Excluir ${getEquipmentLabel(eq)}`}
@@ -257,18 +241,22 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
               )}
             </div>
           ) : (
-            <p className="text-xs text-slate-400">Sem vínculo ativo</p>
+            <p className="text-xs font-medium text-slate-600">Sem vínculo ativo</p>
           )}
         </div>
       </div>
     );
   };
 
-  const handleBatchSubmit = (e: React.FormEvent) => {
+  const handleBatchSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const s = parseInt(batchStart.replace(/\D/g, ''), 10);
-    const end = parseInt(batchEnd.replace(/\D/g, ''), 10);
-    const res = onBatchCreate(batchType, s, end, batchModel);
+    const s = parseStrictTagNumber(batchStart);
+    const end = parseStrictTagNumber(batchEnd);
+    if (s === null || end === null) {
+      setBatchMsg('Informe códigos inteiros válidos estritamente entre 001 e 500.');
+      return;
+    }
+    const res = await onBatchCreate(batchType, s, end, batchModel);
     if (res.error) {
       setBatchMsg(res.error);
       return;
@@ -278,10 +266,10 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
     );
   };
 
-  const handleSingleSubmit = (e: React.FormEvent) => {
+  const handleSingleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setSingleErr(null);
-    const res = onCreateSingle(
+    const res = await onCreateSingle(
       singleType,
       singleCode,
       singleModel,
@@ -313,21 +301,23 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
         </div>
 
         <div className="flex flex-wrap gap-2">
-          <button
-            type="button"
-            onClick={() => {
-              setSelectionMode((v) => !v);
-              setSelectedIds(new Set());
-            }}
-            className={`inline-flex items-center gap-1.5 rounded-xl border px-4 py-2.5 text-xs font-bold transition ${
-              selectionMode
-                ? 'border-rose-300 bg-rose-50 text-rose-700'
-                : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
-            }`}
-          >
-            <Trash2 className="h-4 w-4" />
-            {selectionMode ? 'Cancelar Seleção' : 'Excluir Vários'}
-          </button>
+          {canDelete && (
+            <button
+              type="button"
+              onClick={() => {
+                setSelectionMode((v) => !v);
+                setSelectedIds(new Set());
+              }}
+              className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border px-4 py-2.5 text-xs font-bold transition ${
+                selectionMode
+                  ? 'border-rose-300 bg-rose-50 text-rose-800'
+                  : 'border-slate-300 bg-white text-slate-800 hover:bg-slate-50'
+              }`}
+            >
+              <Trash2 className="h-4 w-4" aria-hidden="true" />
+              {selectionMode ? 'Cancelar Seleção' : 'Excluir Vários'}
+            </button>
+          )}
 
           <button
             type="button"
@@ -335,9 +325,9 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
               setBatchMsg(null);
               setBatchOpen(true);
             }}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-anglo-navy bg-white px-4 py-2.5 text-xs font-bold text-anglo-navy transition hover:bg-blue-50"
+            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-anglo-navy bg-white px-4 py-2.5 text-xs font-bold text-anglo-navy transition hover:bg-blue-50"
           >
-            <Layers className="h-4 w-4" />
+            <Layers className="h-4 w-4" aria-hidden="true" />
             Cadastrar em Lote (001–500)
           </button>
 
@@ -347,15 +337,15 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
               setSingleErr(null);
               setSingleOpen(true);
             }}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-anglo-navy px-4 py-2.5 text-xs font-bold text-white transition hover:bg-anglo-blue"
+            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-anglo-navy px-4 py-2.5 text-xs font-bold text-white transition hover:bg-anglo-blue"
           >
-            <Plus className="h-4 w-4" />
+            <Plus className="h-4 w-4" aria-hidden="true" />
             Novo Equipamento
           </button>
         </div>
       </div>
 
-      {selectionMode && (
+      {canDelete && selectionMode && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs">
           <div className="flex flex-wrap items-center gap-2">
             <span className="font-bold text-rose-900">
@@ -407,19 +397,19 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
         <div className="flex flex-wrap gap-2">
           {(
             [
-              ['all', `Todos (${filteredList.length})`],
-              ['chromebook', `Chromebooks (${filteredChromebooks.length})`],
-              ['charger', `Carregadores (${filteredChargers.length})`],
+              ['all', `Todos (${counts.all})`],
+              ['chromebook', `Chromebooks (${counts.chromebook})`],
+              ['charger', `Carregadores (${counts.charger})`],
             ] as Array<['all' | EquipmentType, string]>
           ).map(([val, label]) => (
             <button
               key={val}
               type="button"
               onClick={() => setTypeFilter(val)}
-              className={`rounded-xl px-3 py-1.5 text-xs font-bold transition ${
+              className={`inline-flex min-h-[44px] items-center rounded-xl px-3.5 py-2 text-xs font-bold transition ${
                 typeFilter === val
                   ? 'bg-anglo-navy text-white'
-                  : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                  : 'bg-slate-100 text-slate-800 hover:bg-slate-200'
               }`}
             >
               {label}
@@ -427,11 +417,14 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
           ))}
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-center">
           <select
+            id="inventory-status-filter"
+            name="statusFilter"
+            aria-label="Filtrar por status do equipamento"
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
-            className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 focus:border-anglo-blue focus:outline-none"
+            className="min-h-[44px] rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-900 focus:border-anglo-blue focus:outline-none"
           >
             <option value="all">Todos os Status</option>
             <option value="available">Disponível</option>
@@ -441,14 +434,20 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
             <option value="incomplete">Cadastros Incompletos</option>
           </select>
 
-          <div className="relative">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+          <div className="relative w-full sm:w-64">
+            <Search
+              className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500"
+              aria-hidden="true"
+            />
             <input
+              id="inventory-search"
+              name="inventorySearch"
               type="text"
+              aria-label="Buscar por código, aluno ou RA"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Buscar código, aluno, RA..."
-              className="w-56 rounded-xl border border-slate-300 py-2 pl-9 pr-3 text-xs focus:border-anglo-blue focus:outline-none"
+              className="min-h-[44px] w-full rounded-xl border border-slate-300 py-2 pl-9 pr-3 text-xs text-slate-900 placeholder:text-slate-500 focus:border-anglo-blue focus:outline-none"
             />
           </div>
         </div>
@@ -483,7 +482,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
           </div>
 
           {filteredChromebooks.length === 0 ? (
-            <div className="rounded-2xl border border-dashed border-slate-200 bg-white py-8 text-center text-xs text-slate-400">
+            <div className="rounded-2xl border border-dashed border-slate-300 bg-white py-8 text-center text-xs font-medium text-slate-600">
               Nenhum Chromebook encontrado com os filtros atuais.
             </div>
           ) : (
@@ -522,7 +521,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
           </div>
 
           {filteredChargers.length === 0 ? (
-            <div className="rounded-2xl border border-dashed border-slate-200 bg-white py-8 text-center text-xs text-slate-400">
+            <div className="rounded-2xl border border-dashed border-slate-300 bg-white py-8 text-center text-xs font-medium text-slate-600">
               Nenhum carregador encontrado com os filtros atuais.
             </div>
           ) : (
@@ -535,7 +534,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
 
       {/* Modal Cadastro em Lote */}
       {batchOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/70 p-4 backdrop-blur-sm">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/70 p-4">
           <div className="w-full max-w-md overflow-hidden rounded-3xl bg-white shadow-2xl">
             <div className="flex items-center justify-between bg-anglo-navy px-5 py-4 text-white">
               <h3 className="text-base font-extrabold">Cadastro em Lote (001–500)</h3>
@@ -548,7 +547,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
               </button>
             </div>
 
-            <form onSubmit={handleBatchSubmit} className="space-y-4 p-5">
+            <form onSubmit={handleBatchSubmit} noValidate className="space-y-4 p-5">
               <div>
                 <label className="mb-1 block text-xs font-bold text-slate-700">
                   Tipo de Equipamento
@@ -639,7 +638,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
 
       {/* Modal Cadastro Unitário */}
       {singleOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/70 p-4 backdrop-blur-sm">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/70 p-4">
           <div className="w-full max-w-md overflow-hidden rounded-3xl bg-white shadow-2xl">
             <div className="flex items-center justify-between bg-anglo-navy px-5 py-4 text-white">
               <h3 className="text-base font-extrabold">Cadastrar Equipamento</h3>
@@ -759,8 +758,13 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
         onClose={() => setScannerOpen(false)}
         onDetected={(raw) => {
           const parsed = parseScannedCode(raw);
+          if (!parsed.valid) {
+            setSingleErr('QR Code inválido: use uma etiqueta entre 001 e 500.');
+            return;
+          }
+          setSingleErr(null);
           if (parsed.detectedType) setSingleType(parsed.detectedType);
-          setSingleCode(parsed.valid ? parsed.code : raw.replace(/\D/g, '').slice(0, 3));
+          setSingleCode(parsed.code);
         }}
       />
     </div>

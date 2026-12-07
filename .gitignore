@@ -1,4 +1,33 @@
-﻿node_modules
-dist
+# Dependencies
+node_modules/
+.pnpm-store/
+
+# Build and caches
+dist/
+build/
+.vite/
+.cache/
+*.tsbuildinfo
+
+# Tests and coverage
+coverage/
+test-results/
+playwright-report/
+blob-report/
+playwright/.cache/
+
+# Environment and secrets
 .env
-.env.local
+.env.*
+!.env.example
+*.key
+*.pem
+*.pfx
+*.p12
+
+# Logs and OS
+*.log
+npm-debug.log*
+pnpm-debug.log*
+.DS_Store
+Thumbs.db

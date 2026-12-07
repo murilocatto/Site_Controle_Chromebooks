@@ -1,32 +1,47 @@
-# Anglo ChromeControl — Setor de TI (Colégio Anglo Emílio Ribas)
+# Anglo ChromeControl
 
-Aplicação web responsiva (PWA) para gerenciamento de Chromebooks e carregadores (etiquetas numeradas de **001 a 500**) do **Colégio Anglo Emílio Ribas — Anglo Pindamonhangaba**.
+Sistema web PWA para controle de Chromebooks e carregadores do Colégio Anglo Emílio Ribas (Anglo Pindamonhangaba), com etiquetas de `001` a `500`, uso exclusivo pela equipe de TI (`admin` e `operator`), fila offline com resolução explícita de conflitos e relatórios em Excel (`.xlsx`) e PDF.
 
-## Acesso Inicial da TI
-- **E-mail:** `ti@anglopinda.com.br`
-- **Senha:** `AngloTI@2026`
+## Setup em 3 passos
 
-## Como Instalar e Executar
+### 1. Instalar dependências
 
-1. Acesse a pasta do projeto:
-```bash
-cd C:\Users\Interno\.gemini\antigravity\scratch\anglo-chromecontrol
+```powershell
+pnpm install --frozen-lockfile
 ```
 
-2. Instale as dependências:
-```bash
-npm install
+### 2. Configurar ambiente e banco Supabase
+
+1. Copie `.env.example` para `.env` e preencha `VITE_SUPABASE_URL` e `VITE_SUPABASE_ANON_KEY` (use apenas a **Publishable key** `sb_publishable_...`, nunca a Secret key).
+2. No **SQL Editor** do Supabase, execute as migrations em ordem:
+   - [0001_initial_schema.sql](supabase/migrations/0001_initial_schema.sql)
+   - [0002_inventory_rpcs.sql](supabase/migrations/0002_inventory_rpcs.sql)
+   - [0003_delivery_rpcs.sql](supabase/migrations/0003_delivery_rpcs.sql)
+3. Em **Authentication > Sign In / Providers**, desative **Allow new users to sign up**.
+4. Em **Authentication > Users**, crie o primeiro usuário de TI e cadastre seu perfil `admin` em `public.profiles`.
+
+### 3. Executar localmente
+
+```powershell
+pnpm dev
 ```
 
-3. Inicie o servidor de desenvolvimento:
-```bash
-npm run dev
-```
+O servidor local sobe apenas em `http://127.0.0.1:5173`.
 
-4. Para gerar a versão de produção PWA e testar:
-```bash
-npm run build
-npm run preview
-```
+## Scripts
 
-> **Dica para celular (PWA):** Ao iniciar com `npm run dev` (que já usa `--host`), acesse pelo celular o endereço `Network` exibido no terminal (ou publique em HTTPS) para instalar na tela inicial. Para usar a câmera de QR Code no celular via rede local, o navegador exige HTTPS ou `localhost`.
+| Comando | Ação |
+| --- | --- |
+| `pnpm dev` | Inicia o servidor Vite em `127.0.0.1:5173` |
+| `pnpm lint` | Executa ESLint em todo o projeto |
+| `pnpm typecheck` | Valida tipos TypeScript (`tsc -b --noEmit`) |
+| `pnpm test` | Executa a suíte unitária e de integração (Vitest) |
+| `pnpm test:e2e` | Executa testes E2E no Chrome (`1280x720` e `390x844`) |
+| `pnpm build` | Compila produção e gera Service Worker PWA |
+| `pnpm preview` | Pré-visualiza o build de produção em `127.0.0.1` |
+
+## Arquitetura e segurança
+
+- Arquitetura alvo: [docs/adr/0001-target-architecture.md](docs/adr/0001-target-architecture.md)
+- Controles de segurança e LGPD: [docs/SECURITY.md](docs/SECURITY.md)
+- Histórico de mudanças: [CHANGELOG.md](CHANGELOG.md)
