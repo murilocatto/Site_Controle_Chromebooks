@@ -1,15 +1,18 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   ArrowLeft,
   Database,
   Download,
   Laptop,
   LogOut,
+  RefreshCw,
   RotateCcw,
   ShieldCheck,
   Smartphone,
   Trash2,
   Upload,
+  WifiOff,
   X,
 } from 'lucide-react';
 import { DashboardHome } from './components/DashboardHome';
@@ -20,6 +23,7 @@ import { EquipmentDetailModal } from './components/EquipmentDetailModal';
 import { InventoryView } from './components/InventoryView';
 import { LoginView } from './components/LoginView';
 import { ReportsView } from './components/ReportsView';
+import { SyncConflictModal } from './components/SyncConflictModal';
 import { useAuth } from './features/auth/useAuth';
 import type { AuthenticatedStaffUser } from './shared/schemas/auth';
 import { useAppStore } from './store/useAppStore';
@@ -72,9 +76,23 @@ function AuthenticatedWorkspace({ user, onLogout }: AuthenticatedWorkspaceProps)
   const [editingAssignment, setEditingAssignment] = useState<Assignment | null>(null);
   const [deletingAssignment, setDeletingAssignment] = useState<Assignment | null>(null);
   const [backupModalOpen, setBackupModalOpen] = useState(false);
+  const [syncModalOpen, setSyncModalOpen] = useState(false);
   const [purgingMedia, setPurgingMedia] = useState(false);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
+
+  const conflictCount = store.syncQueue.filter((item) => item.status === 'conflict').length;
+  const failedCount = store.syncQueue.filter((item) => item.status === 'failed').length;
+  const pendingCount = store.syncQueue.filter((item) => item.status === 'pending').length;
+  const prevConflictCountRef = useRef(0);
+  const backupCloseBtnRef = useRef<HTMLButtonElement | null>(null);
+
+  useEffect(() => {
+    if (conflictCount > prevConflictCountRef.current) {
+      setSyncModalOpen(true);
+    }
+    prevConflictCountRef.current = conflictCount;
+  }, [conflictCount]);
 
   useEffect(() => {
     const handler = (e: Event) => {
@@ -84,6 +102,18 @@ function AuthenticatedWorkspace({ user, onLogout }: AuthenticatedWorkspaceProps)
     window.addEventListener('beforeinstallprompt', handler);
     return () => window.removeEventListener('beforeinstallprompt', handler);
   }, []);
+
+  useEffect(() => {
+    if (!backupModalOpen) return;
+    backupCloseBtnRef.current?.focus();
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setBackupModalOpen(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [backupModalOpen]);
 
   const showToast = (msg: string) => {
     setToastMsg(msg);
@@ -137,9 +167,11 @@ function AuthenticatedWorkspace({ user, onLogout }: AuthenticatedWorkspaceProps)
     const res = await store.returnReserveAndRestoreFixed(equipmentId, restoreFixed);
     if (res.ok) {
       showToast(
-        restoreFixed
-          ? 'Reserva devolvida e Chrome Fixo retornado para o titular!'
-          : 'Devolução registrada com sucesso.'
+        res.queued
+          ? 'Sem conexão: devolução salva na fila offline para envio automático.'
+          : restoreFixed
+            ? 'Reserva devolvida e Chrome Fixo retornado para o titular!'
+            : 'Devolução registrada com sucesso.'
       );
     } else if (res.error) {
       showToast(res.error);
@@ -200,14 +232,15 @@ function AuthenticatedWorkspace({ user, onLogout }: AuthenticatedWorkspaceProps)
               <button
                 type="button"
                 onClick={() => handleNavigate('dashboard')}
-                className="flex h-10 w-10 items-center justify-center rounded-xl bg-white/10 text-white transition hover:bg-white/20"
+                aria-label="Voltar ao Início"
+                className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl bg-white/10 text-white transition hover:bg-white/20"
                 title="Voltar ao Início"
               >
-                <ArrowLeft className="h-5 w-5" />
+                <ArrowLeft className="h-5 w-5" aria-hidden="true" />
               </button>
             ) : (
-              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-anglo-red text-white shadow">
-                <Laptop className="h-5 w-5" />
+              <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-anglo-red text-white shadow">
+                <Laptop className="h-5 w-5" aria-hidden="true" />
               </div>
             )}
             <div>
@@ -226,13 +259,45 @@ function AuthenticatedWorkspace({ user, onLogout }: AuthenticatedWorkspaceProps)
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            {store.isRemote && !store.isOnline && (
+              <span
+                role="status"
+                className="inline-flex items-center gap-1 rounded-full border border-amber-300 bg-amber-100 px-2.5 py-1 text-[11px] font-extrabold text-amber-950"
+              >
+                <WifiOff className="h-3.5 w-3.5" aria-hidden="true" />
+                Offline
+              </span>
+            )}
+
+            {store.isRemote && store.syncQueue.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setSyncModalOpen(true)}
+                className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-extrabold transition ${
+                  conflictCount > 0 || failedCount > 0
+                    ? 'border-rose-300 bg-rose-100 text-rose-950 hover:bg-rose-200'
+                    : 'border-amber-300 bg-amber-100 text-amber-950 hover:bg-amber-200'
+                }`}
+              >
+                <RefreshCw
+                  className={`h-3.5 w-3.5 ${store.syncing ? 'animate-spin' : ''}`}
+                  aria-hidden="true"
+                />
+                {conflictCount > 0
+                  ? `${conflictCount} conflito(s)`
+                  : failedCount > 0
+                    ? `${failedCount} falha(s)`
+                    : `${pendingCount} pendente(s)`}
+              </button>
+            )}
+
             {installPrompt && (
               <button
                 type="button"
                 onClick={handleInstallPwa}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 px-3 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-emerald-600"
+                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-emerald-700 px-3.5 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-emerald-800"
               >
-                <Smartphone className="h-3.5 w-3.5" />
+                <Smartphone className="h-3.5 w-3.5" aria-hidden="true" />
                 Instalar App
               </button>
             )}
@@ -247,9 +312,9 @@ function AuthenticatedWorkspace({ user, onLogout }: AuthenticatedWorkspaceProps)
                     ? `Desfazer: ${store.undoStack[0].description}`
                     : 'Nenhuma ação recente para desfazer'
                 }
-                className="inline-flex items-center gap-1.5 rounded-xl border border-white/20 bg-white/10 px-3 py-2 text-xs font-bold text-white transition hover:bg-white/20 disabled:cursor-not-allowed disabled:opacity-40"
+                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-white/20 bg-white/10 px-3 py-2 text-xs font-bold text-white transition hover:bg-white/20 disabled:cursor-not-allowed disabled:opacity-40"
               >
-                <RotateCcw className="h-3.5 w-3.5" />
+                <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
                 <span className="hidden sm:inline">Desfazer último lançamento</span>
                 <span className="sm:hidden">Desfazer</span>
               </button>
@@ -259,10 +324,11 @@ function AuthenticatedWorkspace({ user, onLogout }: AuthenticatedWorkspaceProps)
               <button
                 type="button"
                 onClick={() => setBackupModalOpen(true)}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-white/20 bg-white/10 px-3 py-2 text-xs font-bold text-white transition hover:bg-white/20"
+                aria-label={store.isRemote ? 'Backup e LGPD' : 'Backup e Configurações'}
+                className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 rounded-xl border border-white/20 bg-white/10 px-3 py-2 text-xs font-bold text-white transition hover:bg-white/20"
                 title={store.isRemote ? 'Persistência e LGPD' : 'Backup e Configurações'}
               >
-                <Database className="h-3.5 w-3.5" />
+                <Database className="h-4 w-4" aria-hidden="true" />
                 <span className="hidden md:inline">
                   {store.isRemote ? 'Backup / LGPD' : 'Backup'}
                 </span>
@@ -272,17 +338,18 @@ function AuthenticatedWorkspace({ user, onLogout }: AuthenticatedWorkspaceProps)
             <button
               type="button"
               onClick={() => void onLogout()}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-anglo-red px-3 py-2 text-xs font-bold text-white transition hover:bg-anglo-redHover"
+              aria-label="Sair"
+              className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 rounded-xl bg-anglo-red px-3 py-2 text-xs font-bold text-white transition hover:bg-anglo-redHover"
             >
-              <LogOut className="h-3.5 w-3.5" />
+              <LogOut className="h-4 w-4" aria-hidden="true" />
               <span className="hidden sm:inline">Sair</span>
             </button>
           </div>
         </div>
 
         {/* Barra de navegação rápida */}
-        <nav className="border-t border-white/10 bg-anglo-blue/50">
-          <div className="mx-auto flex max-w-7xl gap-1 overflow-x-auto px-4 py-2 sm:px-6">
+        <nav aria-label="Navegação principal" className="relative border-t border-white/10 bg-anglo-blue/50">
+          <div className="mx-auto flex max-w-7xl gap-1.5 overflow-x-auto px-4 py-1.5 sm:px-6">
             {(
               [
                 ['dashboard', 'Painel Inicial'],
@@ -295,8 +362,9 @@ function AuthenticatedWorkspace({ user, onLogout }: AuthenticatedWorkspaceProps)
               <button
                 key={id}
                 type="button"
+                aria-current={view === id ? 'page' : undefined}
                 onClick={() => handleNavigate(id)}
-                className={`shrink-0 rounded-xl px-3.5 py-1.5 text-xs font-bold transition ${
+                className={`inline-flex min-h-[44px] shrink-0 items-center rounded-xl px-3.5 py-2 text-xs font-bold transition ${
                   view === id
                     ? 'bg-white text-anglo-navy shadow-sm'
                     : 'text-blue-100 hover:bg-white/10 hover:text-white'
@@ -311,6 +379,32 @@ function AuthenticatedWorkspace({ user, onLogout }: AuthenticatedWorkspaceProps)
 
       {/* Conteúdo Principal */}
       <main className="mx-auto max-w-7xl px-4 pt-6 sm:px-6">
+        {store.loadError && (
+          <div
+            role="alert"
+            className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-rose-300 bg-rose-50 px-4 py-3.5 text-sm text-rose-950"
+          >
+            <div className="flex items-start gap-2.5">
+              <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-rose-700" aria-hidden="true" />
+              <div>
+                <p className="font-extrabold">Falha ao sincronizar com o servidor</p>
+                <p className="text-xs font-medium text-rose-900">{store.loadError}</p>
+              </div>
+            </div>
+            <button
+              type="button"
+              disabled={store.reloadingRemote}
+              onClick={() => void store.retryLoadRemote()}
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-rose-800 px-4 py-2 text-xs font-bold text-white transition hover:bg-rose-900 disabled:opacity-50"
+            >
+              <RefreshCw
+                className={`h-4 w-4 ${store.reloadingRemote ? 'animate-spin' : ''}`}
+                aria-hidden="true"
+              />
+              {store.reloadingRemote ? 'Recarregando...' : 'Recarregar dados'}
+            </button>
+          </div>
+        )}
         {view === 'dashboard' && (
           <DashboardHome
             kpis={store.kpis}
@@ -394,11 +488,23 @@ function AuthenticatedWorkspace({ user, onLogout }: AuthenticatedWorkspaceProps)
         onReturn={handleReturn}
         onSendMaintenance={async (eqId, note) => {
           const res = await store.sendToMaintenance(eqId, note);
-          showToast(res.ok ? 'Enviado para manutenção.' : res.error ?? 'Erro.');
+          showToast(
+            res.ok
+              ? res.queued
+                ? 'Sem conexão: envio para manutenção salvo na fila offline.'
+                : 'Enviado para manutenção.'
+              : res.error ?? 'Erro.'
+          );
         }}
         onFinishMaintenance={async (eqId, returnOwner) => {
           const res = await store.finishMaintenance(eqId, returnOwner);
-          showToast(res.ok ? 'Manutenção finalizada.' : res.error ?? 'Erro.');
+          showToast(
+            res.ok
+              ? res.queued
+                ? 'Sem conexão: conclusão de manutenção salva na fila offline.'
+                : 'Manutenção finalizada.'
+              : res.error ?? 'Erro.'
+          );
         }}
         onEditAssignment={(asg) => setEditingAssignment(asg)}
         onDeleteEquipment={async (eqId) => {
@@ -459,7 +565,11 @@ function AuthenticatedWorkspace({ user, onLogout }: AuthenticatedWorkspaceProps)
         onSave={async (payload) => {
           const res = await store.updateAssignmentDetails(payload);
           if (res.ok) {
-            showToast('Cadastro atualizado com sucesso!');
+            showToast(
+              res.queued
+                ? 'Sem conexão: alteração salva na fila offline para envio automático.'
+                : 'Cadastro atualizado com sucesso!'
+            );
           } else if (res.conflict) {
             setEditingAssignment(null);
             showToast(
@@ -473,25 +583,32 @@ function AuthenticatedWorkspace({ user, onLogout }: AuthenticatedWorkspaceProps)
 
       {/* Modal Backup / Dados */}
       {backupModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/70 p-4 backdrop-blur-sm">
-          <div className="w-full max-w-md overflow-hidden rounded-3xl bg-white shadow-2xl">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/75 p-4">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="backup-lgpd-modal-title"
+            className="w-full max-w-md overflow-hidden rounded-3xl bg-white shadow-2xl"
+          >
             <div className="flex items-center justify-between bg-anglo-navy px-5 py-4 text-white">
-              <h3 className="text-base font-extrabold">
+              <h3 id="backup-lgpd-modal-title" className="text-base font-extrabold">
                 {store.isRemote ? 'Backup / LGPD' : 'Backup e Dados Locais'}
               </h3>
               <button
+                ref={backupCloseBtnRef}
                 type="button"
                 onClick={() => setBackupModalOpen(false)}
-                className="rounded-lg p-1 text-slate-300 hover:bg-white/10 hover:text-white"
+                aria-label="Fechar modal de backup"
+                className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl text-blue-100 hover:bg-white/15 hover:text-white"
               >
-                <X className="h-5 w-5" />
+                <X className="h-5 w-5" aria-hidden="true" />
               </button>
             </div>
             <div className="space-y-4 p-5 text-xs text-slate-600">
               {store.isRemote ? (
                 <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-3.5 text-emerald-900">
                   <p className="flex items-center gap-1.5 font-extrabold">
-                    <ShieldCheck className="h-4 w-4 text-emerald-700" />
+                    <ShieldCheck className="h-4 w-4 text-emerald-700" aria-hidden="true" />
                     Persistência segura ativa no Supabase
                   </p>
                   <p className="mt-1 text-[11px] leading-relaxed text-emerald-800">
@@ -513,16 +630,16 @@ function AuthenticatedWorkspace({ user, onLogout }: AuthenticatedWorkspaceProps)
                   <button
                     type="button"
                     onClick={handleExportBackup}
-                    className="inline-flex items-center justify-center gap-2 rounded-xl bg-anglo-navy px-4 py-2.5 text-xs font-bold text-white hover:bg-anglo-blue"
+                    className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-anglo-navy px-4 py-2.5 text-xs font-bold text-white hover:bg-anglo-blue"
                   >
-                    <Download className="h-4 w-4" />
+                    <Download className="h-4 w-4" aria-hidden="true" />
                     Baixar Backup Completo (.json)
                   </button>
                 )}
 
                 {!store.isRemote && user.role === 'admin' && (
-                  <label className="inline-flex cursor-pointer items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-xs font-bold text-slate-700 hover:bg-slate-50">
-                    <Upload className="h-4 w-4" />
+                  <label className="inline-flex min-h-[44px] cursor-pointer items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-xs font-bold text-slate-800 hover:bg-slate-50">
+                    <Upload className="h-4 w-4" aria-hidden="true" />
                     Restaurar Backup (.json)
                     <input
                       type="file"
@@ -567,9 +684,9 @@ function AuthenticatedWorkspace({ user, onLogout }: AuthenticatedWorkspaceProps)
                         setPurgingMedia(false);
                       }
                     }}
-                    className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-amber-300 bg-amber-50 px-4 py-2.5 text-xs font-bold text-amber-900 hover:bg-amber-100 disabled:opacity-50"
+                    className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-amber-300 bg-amber-50 px-4 py-2.5 text-xs font-bold text-amber-950 hover:bg-amber-100 disabled:opacity-50"
                   >
-                    <Trash2 className="h-4 w-4" />
+                    <Trash2 className="h-4 w-4" aria-hidden="true" />
                     {purgingMedia
                       ? 'Expurgando mídias...'
                       : 'Expurgar Mídias Expiradas (LGPD 180 dias)'}
@@ -594,7 +711,7 @@ function AuthenticatedWorkspace({ user, onLogout }: AuthenticatedWorkspaceProps)
                           showToast('Dados de demonstração restaurados.');
                         }
                       }}
-                      className="flex-1 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-[11px] font-bold text-amber-900 hover:bg-amber-100"
+                      className="inline-flex min-h-[44px] flex-1 items-center justify-center rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-bold text-amber-950 hover:bg-amber-100"
                     >
                       Restaurar Demo
                     </button>
@@ -611,7 +728,7 @@ function AuthenticatedWorkspace({ user, onLogout }: AuthenticatedWorkspaceProps)
                           showToast('Banco local zerado.');
                         }
                       }}
-                      className="flex-1 rounded-xl border border-rose-300 bg-rose-50 px-3 py-2 text-[11px] font-bold text-rose-800 hover:bg-rose-100"
+                      className="inline-flex min-h-[44px] flex-1 items-center justify-center rounded-xl border border-rose-300 bg-rose-50 px-3 py-2 text-xs font-bold text-rose-900 hover:bg-rose-100"
                     >
                       Zerar Tudo
                     </button>
@@ -622,6 +739,42 @@ function AuthenticatedWorkspace({ user, onLogout }: AuthenticatedWorkspaceProps)
           </div>
         </div>
       )}
+
+      {/* Modal de Sincronização Offline e Resolução de Conflitos */}
+      <SyncConflictModal
+        open={syncModalOpen}
+        items={store.syncQueue}
+        isOnline={store.isOnline}
+        syncing={store.syncing}
+        onClose={() => setSyncModalOpen(false)}
+        onDiscard={async (id) => {
+          await store.discardSyncItem(id);
+          showToast('Alteração local descartada. Versão do servidor mantida.');
+        }}
+        onRetryWithLatest={async (id) => {
+          const res = await store.retrySyncItemWithLatestVersion(id);
+          if (!res) {
+            showToast('Não foi possível reenviar agora. Verifique a conexão e tente novamente.');
+          } else if (res.conflicts > 0) {
+            showToast('Novo conflito detectado ao reenviar. Revise os detalhes na fila.');
+          } else if (res.failed > 0) {
+            showToast('O reenvio falhou no servidor. Revise o motivo exibido na fila.');
+          } else if (res.synced > 0) {
+            showToast('Alteração reenviada e sincronizada com o servidor.');
+          }
+        }}
+        onSyncNow={async () => {
+          const res = await store.syncNow();
+          if (res.conflicts > 0) {
+            setSyncModalOpen(true);
+            showToast(`${res.conflicts} conflito(s) detectado(s). Revise antes de prosseguir.`);
+          } else if (res.synced > 0) {
+            showToast(`${res.synced} operação(ões) sincronizada(s) com o servidor.`);
+          } else if (res.failed > 0) {
+            showToast(`${res.failed} operação(ões) falhou(aram) na sincronização.`);
+          }
+        }}
+      />
 
       {/* Toast de feedback */}
       {toastMsg && (

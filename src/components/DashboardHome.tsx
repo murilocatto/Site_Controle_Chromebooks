@@ -203,7 +203,7 @@ export const DashboardHome: React.FC<DashboardHomeProps> = ({
               <ClipboardList className="h-6 w-6" />
             </div>
             <div>
-              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-600">
                 Botão 3 • Etiquetas 001–500
               </span>
               <h2 className="mt-0.5 text-lg font-extrabold text-slate-900">
@@ -258,7 +258,7 @@ export const DashboardHome: React.FC<DashboardHomeProps> = ({
           </div>
 
           {activeLinkedSwaps.length === 0 ? (
-            <p className="py-6 text-center text-xs text-slate-400">
+            <p className="py-6 text-center text-xs font-medium text-slate-600">
               Nenhuma substituição Fixo ↔ Reserva em andamento no momento.
             </p>
           ) : (
@@ -356,14 +356,14 @@ export const DashboardHome: React.FC<DashboardHomeProps> = ({
             <button
               type="button"
               onClick={() => onNavigate('inventory', 'incomplete')}
-              className="rounded-lg bg-amber-50 px-2.5 py-1 text-xs font-bold text-amber-800 hover:bg-amber-100"
+              className="inline-flex min-h-[44px] items-center rounded-xl bg-amber-100 px-3.5 py-2 text-xs font-bold text-amber-950 hover:bg-amber-200"
             >
               Ver todos ({incompleteAssignments.length})
             </button>
           </div>
 
           {incompleteAssignments.length === 0 ? (
-            <p className="py-6 text-center text-xs text-slate-400">
+            <p className="py-6 text-center text-xs font-medium text-slate-600">
               Todos os cadastros ativos estão completos!
             </p>
           ) : (

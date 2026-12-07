@@ -250,7 +250,7 @@ export const EquipmentDetailModal: React.FC<EquipmentDetailModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/75 p-3 backdrop-blur-sm sm:p-5">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/75 p-3 sm:p-5">
       <div className="max-h-[92vh] w-full max-w-4xl overflow-y-auto rounded-3xl bg-white shadow-2xl">
         {/* Cabeçalho */}
         <div className="sticky top-0 z-10 flex items-center justify-between bg-anglo-navy px-5 py-4 text-white">
@@ -364,9 +364,9 @@ export const EquipmentDetailModal: React.FC<EquipmentDetailModalProps> = ({
                   onClick={() =>
                     void runBusy(() => onFinishMaintenance(equipment.id, true), true)
                   }
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-50"
+                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-emerald-700 px-3.5 py-2 text-xs font-bold text-white hover:bg-emerald-800 disabled:opacity-50"
                 >
-                  <CheckCircle2 className="h-3.5 w-3.5" />
+                  <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
                   Finalizar Manutenção
                 </button>
               ) : (
@@ -471,31 +471,31 @@ export const EquipmentDetailModal: React.FC<EquipmentDetailModalProps> = ({
 
                   <div className="grid grid-cols-1 gap-3 text-xs sm:grid-cols-2">
                     <div>
-                      <span className="text-slate-400">Nome</span>
+                      <span className="text-slate-600">Nome</span>
                       <p className="font-bold text-slate-900">
                         {activeAssignment.borrowerName}
                       </p>
                     </div>
                     <div>
-                      <span className="text-slate-400">Perfil</span>
+                      <span className="text-slate-600">Perfil</span>
                       <p className="font-semibold text-slate-800">
                         {getProfileLabel(activeAssignment.profile)}
                       </p>
                     </div>
                     <div>
-                      <span className="text-slate-400">RA</span>
+                      <span className="text-slate-600">RA</span>
                       <p className="font-semibold text-slate-800">
                         {activeAssignment.ra || 'Não informado'}
                       </p>
                     </div>
                     <div>
-                      <span className="text-slate-400">Turma / Setor</span>
+                      <span className="text-slate-600">Turma / Setor</span>
                       <p className="font-semibold text-slate-800">
                         {activeAssignment.classOrSector || 'Não informado'}
                       </p>
                     </div>
                     <div>
-                      <span className="text-slate-400">Carregador Vinculado</span>
+                      <span className="text-slate-600">Carregador Vinculado</span>
                       <p className="font-mono font-bold text-anglo-navy">
                         {activeAssignment.chargerId
                           ? `Carregador ${formatCode3(activeAssignment.chargerId)}`
@@ -503,7 +503,7 @@ export const EquipmentDetailModal: React.FC<EquipmentDetailModalProps> = ({
                       </p>
                     </div>
                     <div>
-                      <span className="text-slate-400">Data / Hora da Entrega</span>
+                      <span className="text-slate-600">Data / Hora da Entrega</span>
                       <p className="font-semibold text-slate-800">
                         {formatDateTimeBR(activeAssignment.deliveredAt)}
                       </p>
@@ -566,7 +566,7 @@ export const EquipmentDetailModal: React.FC<EquipmentDetailModalProps> = ({
                         Foto armazenada com acesso restrito.
                       </div>
                     ) : (
-                      <div className="flex h-36 items-center justify-center rounded-xl bg-slate-100 text-xs text-slate-400">
+                      <div className="flex h-36 items-center justify-center rounded-xl bg-slate-100 text-xs text-slate-600">
                         Sem foto cadastrada
                       </div>
                     )}
@@ -604,7 +604,7 @@ export const EquipmentDetailModal: React.FC<EquipmentDetailModalProps> = ({
                         Assinatura armazenada com acesso restrito.
                       </div>
                     ) : (
-                      <div className="flex h-36 items-center justify-center rounded-xl bg-slate-100 text-xs text-slate-400">
+                      <div className="flex h-36 items-center justify-center rounded-xl bg-slate-100 text-xs text-slate-600">
                         Assinatura pendente
                       </div>
                     )}
@@ -680,7 +680,7 @@ export const EquipmentDetailModal: React.FC<EquipmentDetailModalProps> = ({
               Histórico de Movimentações
             </h4>
             {itemHistory.length === 0 ? (
-              <p className="rounded-xl border border-slate-200 py-4 text-center text-xs text-slate-400">
+              <p className="rounded-xl border border-slate-200 py-4 text-center text-xs text-slate-600">
                 Nenhuma movimentação registrada ainda.
               </p>
             ) : (

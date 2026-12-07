@@ -241,7 +241,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
               )}
             </div>
           ) : (
-            <p className="text-xs text-slate-400">Sem vínculo ativo</p>
+            <p className="text-xs font-medium text-slate-600">Sem vínculo ativo</p>
           )}
         </div>
       </div>
@@ -308,13 +308,13 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                 setSelectionMode((v) => !v);
                 setSelectedIds(new Set());
               }}
-              className={`inline-flex items-center gap-1.5 rounded-xl border px-4 py-2.5 text-xs font-bold transition ${
+              className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border px-4 py-2.5 text-xs font-bold transition ${
                 selectionMode
-                  ? 'border-rose-300 bg-rose-50 text-rose-700'
-                  : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+                  ? 'border-rose-300 bg-rose-50 text-rose-800'
+                  : 'border-slate-300 bg-white text-slate-800 hover:bg-slate-50'
               }`}
             >
-              <Trash2 className="h-4 w-4" />
+              <Trash2 className="h-4 w-4" aria-hidden="true" />
               {selectionMode ? 'Cancelar Seleção' : 'Excluir Vários'}
             </button>
           )}
@@ -325,9 +325,9 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
               setBatchMsg(null);
               setBatchOpen(true);
             }}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-anglo-navy bg-white px-4 py-2.5 text-xs font-bold text-anglo-navy transition hover:bg-blue-50"
+            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-anglo-navy bg-white px-4 py-2.5 text-xs font-bold text-anglo-navy transition hover:bg-blue-50"
           >
-            <Layers className="h-4 w-4" />
+            <Layers className="h-4 w-4" aria-hidden="true" />
             Cadastrar em Lote (001–500)
           </button>
 
@@ -337,9 +337,9 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
               setSingleErr(null);
               setSingleOpen(true);
             }}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-anglo-navy px-4 py-2.5 text-xs font-bold text-white transition hover:bg-anglo-blue"
+            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-anglo-navy px-4 py-2.5 text-xs font-bold text-white transition hover:bg-anglo-blue"
           >
-            <Plus className="h-4 w-4" />
+            <Plus className="h-4 w-4" aria-hidden="true" />
             Novo Equipamento
           </button>
         </div>
@@ -406,10 +406,10 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
               key={val}
               type="button"
               onClick={() => setTypeFilter(val)}
-              className={`rounded-xl px-3 py-1.5 text-xs font-bold transition ${
+              className={`inline-flex min-h-[44px] items-center rounded-xl px-3.5 py-2 text-xs font-bold transition ${
                 typeFilter === val
                   ? 'bg-anglo-navy text-white'
-                  : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                  : 'bg-slate-100 text-slate-800 hover:bg-slate-200'
               }`}
             >
               {label}
@@ -417,11 +417,14 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
           ))}
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-center">
           <select
+            id="inventory-status-filter"
+            name="statusFilter"
+            aria-label="Filtrar por status do equipamento"
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
-            className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 focus:border-anglo-blue focus:outline-none"
+            className="min-h-[44px] rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-900 focus:border-anglo-blue focus:outline-none"
           >
             <option value="all">Todos os Status</option>
             <option value="available">Disponível</option>
@@ -431,14 +434,20 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
             <option value="incomplete">Cadastros Incompletos</option>
           </select>
 
-          <div className="relative">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+          <div className="relative w-full sm:w-64">
+            <Search
+              className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500"
+              aria-hidden="true"
+            />
             <input
+              id="inventory-search"
+              name="inventorySearch"
               type="text"
+              aria-label="Buscar por código, aluno ou RA"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Buscar código, aluno, RA..."
-              className="w-56 rounded-xl border border-slate-300 py-2 pl-9 pr-3 text-xs focus:border-anglo-blue focus:outline-none"
+              className="min-h-[44px] w-full rounded-xl border border-slate-300 py-2 pl-9 pr-3 text-xs text-slate-900 placeholder:text-slate-500 focus:border-anglo-blue focus:outline-none"
             />
           </div>
         </div>
@@ -473,7 +482,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
           </div>
 
           {filteredChromebooks.length === 0 ? (
-            <div className="rounded-2xl border border-dashed border-slate-200 bg-white py-8 text-center text-xs text-slate-400">
+            <div className="rounded-2xl border border-dashed border-slate-300 bg-white py-8 text-center text-xs font-medium text-slate-600">
               Nenhum Chromebook encontrado com os filtros atuais.
             </div>
           ) : (
@@ -512,7 +521,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
           </div>
 
           {filteredChargers.length === 0 ? (
-            <div className="rounded-2xl border border-dashed border-slate-200 bg-white py-8 text-center text-xs text-slate-400">
+            <div className="rounded-2xl border border-dashed border-slate-300 bg-white py-8 text-center text-xs font-medium text-slate-600">
               Nenhum carregador encontrado com os filtros atuais.
             </div>
           ) : (
@@ -525,7 +534,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
 
       {/* Modal Cadastro em Lote */}
       {batchOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/70 p-4 backdrop-blur-sm">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/70 p-4">
           <div className="w-full max-w-md overflow-hidden rounded-3xl bg-white shadow-2xl">
             <div className="flex items-center justify-between bg-anglo-navy px-5 py-4 text-white">
               <h3 className="text-base font-extrabold">Cadastro em Lote (001–500)</h3>
@@ -629,7 +638,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
 
       {/* Modal Cadastro Unitário */}
       {singleOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/70 p-4 backdrop-blur-sm">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/70 p-4">
           <div className="w-full max-w-md overflow-hidden rounded-3xl bg-white shadow-2xl">
             <div className="flex items-center justify-between bg-anglo-navy px-5 py-4 text-white">
               <h3 className="text-base font-extrabold">Cadastrar Equipamento</h3>

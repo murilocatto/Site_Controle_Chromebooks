@@ -42,7 +42,9 @@ interface DeliveryFormViewProps {
   canDelete?: boolean;
   onDeliver: (
     payload: DeliveryPayload
-  ) => Promise<{ ok: boolean; error?: string }> | { ok: boolean; error?: string };
+  ) =>
+    | Promise<{ ok: boolean; error?: string; queued?: boolean }>
+    | { ok: boolean; error?: string; queued?: boolean };
   onReturnEquipment: (equipmentId: string, restoreFixed: boolean) => Promise<void> | void;
   onOpenEquipment: (eq: Equipment) => void;
   onEditAssignment: (asg: Assignment) => void;
@@ -195,8 +197,9 @@ export const DeliveryFormView: React.FC<DeliveryFormViewProps> = ({
       } else {
         setFeedback({
           type: 'success',
-          text:
-            mode === 'fixed'
+          text: res.queued
+            ? 'Sem conexão: entrega salva na fila offline para envio automático ao reconectar.'
+            : mode === 'fixed'
               ? `Kit Fixo ${formatCode3(equipmentCode)} entregue para ${borrowerName.trim()}!`
               : reason === 'fixed_broken'
                 ? `Reserva ${formatCode3(equipmentCode)} entregue para ${borrowerName.trim()} e Fixo ${formatCode3(linkedFixedCode)} movido para Manutenção!`
@@ -259,9 +262,9 @@ export const DeliveryFormView: React.FC<DeliveryFormViewProps> = ({
               }`}
             >
               {mode === 'fixed' ? (
-                <Laptop className="h-5 w-5" />
+                <Laptop className="h-5 w-5" aria-hidden="true" />
               ) : (
-                <ArrowLeftRight className="h-5 w-5" />
+                <ArrowLeftRight className="h-5 w-5" aria-hidden="true" />
               )}
             </div>
             <div>
@@ -285,7 +288,7 @@ export const DeliveryFormView: React.FC<DeliveryFormViewProps> = ({
                   key={c.id}
                   type="button"
                   onClick={() => setEquipmentCode(c.code)}
-                  className="rounded-lg border border-emerald-200 bg-emerald-50 px-2 py-0.5 font-mono text-[11px] font-bold text-emerald-700 hover:bg-emerald-100"
+                  className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg border border-emerald-300 bg-emerald-50 px-2.5 py-1 font-mono text-xs font-bold text-emerald-900 hover:bg-emerald-100"
                 >
                   {c.code}
                 </button>
@@ -303,9 +306,9 @@ export const DeliveryFormView: React.FC<DeliveryFormViewProps> = ({
             }`}
           >
             {feedback.type === 'success' ? (
-              <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-emerald-600" />
+              <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-emerald-700" aria-hidden="true" />
             ) : (
-              <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-rose-600" />
+              <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-rose-700" aria-hidden="true" />
             )}
             <span>{feedback.text}</span>
           </div>
@@ -330,10 +333,10 @@ export const DeliveryFormView: React.FC<DeliveryFormViewProps> = ({
                     key={val}
                     type="button"
                     onClick={() => setReason(val)}
-                    className={`rounded-xl border px-3 py-2.5 text-left text-xs font-bold transition ${
+                    className={`min-h-[44px] rounded-xl border px-3.5 py-2.5 text-left text-xs font-bold transition ${
                       reason === val
                         ? 'border-anglo-red bg-anglo-red text-white shadow-sm'
-                        : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-100'
+                        : 'border-slate-300 bg-white text-slate-800 hover:bg-slate-100'
                     }`}
                   >
                     {label}
@@ -344,14 +347,19 @@ export const DeliveryFormView: React.FC<DeliveryFormViewProps> = ({
               {reason === 'fixed_broken' && (
                 <div className="mt-3 grid grid-cols-1 gap-3 rounded-xl border border-amber-200 bg-amber-50/70 p-3.5 sm:grid-cols-2">
                   <div>
-                    <label className="mb-1 block text-xs font-semibold text-amber-950">
+                    <label
+                      htmlFor="delivery-fixed-owner"
+                      className="mb-1 block text-xs font-semibold text-amber-950"
+                    >
                       Selecionar titular com Kit Fixo (preenche automático)
                     </label>
                     <select
+                      id="delivery-fixed-owner"
+                      name="selectedFixedOwnerId"
                       aria-label="Selecionar titular com Kit Fixo"
                       value={selectedFixedOwnerId}
                       onChange={(e) => handleSelectFixedOwner(e.target.value)}
-                      className="w-full rounded-xl border border-amber-300 bg-white px-3 py-2 text-xs text-slate-800 focus:border-anglo-blue focus:outline-none"
+                      className="min-h-[44px] w-full rounded-xl border border-amber-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-anglo-blue focus:outline-none"
                     >
                       <option value="">-- Escolha um aluno/funcionário --</option>
                       {fixedOwners.map((owner) => (
@@ -364,24 +372,29 @@ export const DeliveryFormView: React.FC<DeliveryFormViewProps> = ({
                   </div>
 
                   <div>
-                    <label className="mb-1 block text-xs font-semibold text-amber-950">
+                    <label
+                      htmlFor="delivery-linked-fixed-code"
+                      className="mb-1 block text-xs font-semibold text-amber-950"
+                    >
                       Cód. do Chrome Fixo que vai para Manutenção *
                     </label>
                     <div className="flex gap-2">
                       <input
+                        id="delivery-linked-fixed-code"
+                        name="linkedFixedCode"
                         type="text"
                         value={linkedFixedCode}
                         onChange={(e) => setLinkedFixedCode(e.target.value)}
                         placeholder="Ex: 004"
-                        className="w-full rounded-xl border border-amber-300 bg-white px-3 py-2 font-mono text-sm focus:border-anglo-blue focus:outline-none"
+                        className="min-h-[44px] w-full rounded-xl border border-amber-300 bg-white px-3 py-2 font-mono text-sm text-slate-900 placeholder:text-slate-500 focus:border-anglo-blue focus:outline-none"
                       />
                       <button
                         type="button"
                         onClick={() => setScannerTarget('linkedFixed')}
-                        className="inline-flex shrink-0 items-center gap-1 rounded-xl bg-anglo-navy px-3 py-2 text-xs font-bold text-white hover:bg-anglo-blue"
+                        className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center gap-1 rounded-xl bg-anglo-navy px-3 py-2 text-xs font-bold text-white hover:bg-anglo-blue"
                         title="Ler QR Code do Chrome Fixo"
                       >
-                        <QrCode className="h-4 w-4" />
+                        <QrCode className="h-4 w-4" aria-hidden="true" />
                         QR
                       </button>
                     </div>
@@ -394,29 +407,34 @@ export const DeliveryFormView: React.FC<DeliveryFormViewProps> = ({
           {/* Campos Obrigatórios mínimos */}
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
             <div>
-              <label className="mb-1.5 block text-xs font-bold text-slate-700">
+              <label
+                htmlFor="delivery-equipment-code"
+                className="mb-1.5 block text-xs font-bold text-slate-800"
+              >
                 Código do Chromebook (001–500) <span className="text-anglo-red">*</span>
               </label>
               <div className="flex gap-2">
                 <input
+                  id="delivery-equipment-code"
+                  name="equipmentCode"
                   type="text"
                   required
                   value={equipmentCode}
                   onChange={(e) => setEquipmentCode(e.target.value)}
                   placeholder="Ex: 012"
-                  className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 font-mono text-sm font-bold text-anglo-navy focus:border-anglo-blue focus:outline-none focus:ring-2 focus:ring-anglo-blue/20"
+                  className="min-h-[44px] w-full rounded-xl border border-slate-300 px-3.5 py-2.5 font-mono text-sm font-bold text-anglo-navy placeholder:text-slate-500 focus:border-anglo-blue focus:outline-none focus:ring-2 focus:ring-anglo-blue/20"
                 />
                 <button
                   type="button"
                   onClick={() => setScannerTarget('chrome')}
-                  className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-anglo-navy px-3.5 py-2.5 text-xs font-bold text-white transition hover:bg-anglo-blue"
+                  className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-xl bg-anglo-navy px-3.5 py-2.5 text-xs font-bold text-white transition hover:bg-anglo-blue"
                 >
-                  <QrCode className="h-4 w-4" />
+                  <QrCode className="h-4 w-4" aria-hidden="true" />
                   Ler QR
                 </button>
               </div>
               {chromeConflict && (
-                <div className="mt-1.5 rounded-xl border border-rose-300 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700">
+                <div className="mt-1.5 rounded-xl border border-rose-300 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-800">
                   Alerta: Chrome {chromeConflict.eq.code} já está{' '}
                   {getStatusLabel(chromeConflict.eq.status)}
                   {chromeConflict.holder
@@ -428,28 +446,33 @@ export const DeliveryFormView: React.FC<DeliveryFormViewProps> = ({
             </div>
 
             <div>
-              <label className="mb-1.5 block text-xs font-bold text-slate-700">
-                Nº do Carregador (001–500) <span className="text-slate-400">(opcional)</span>
+              <label
+                htmlFor="delivery-charger-code"
+                className="mb-1.5 block text-xs font-bold text-slate-800"
+              >
+                Nº do Carregador (001–500) <span className="font-normal text-slate-600">(opcional)</span>
               </label>
               <div className="flex gap-2">
                 <input
+                  id="delivery-charger-code"
+                  name="chargerCode"
                   type="text"
                   value={chargerCode}
                   onChange={(e) => setChargerCode(e.target.value)}
                   placeholder="Ex: 012"
-                  className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 font-mono text-sm focus:border-anglo-blue focus:outline-none focus:ring-2 focus:ring-anglo-blue/20"
+                  className="min-h-[44px] w-full rounded-xl border border-slate-300 px-3.5 py-2.5 font-mono text-sm text-slate-900 placeholder:text-slate-500 focus:border-anglo-blue focus:outline-none focus:ring-2 focus:ring-anglo-blue/20"
                 />
                 <button
                   type="button"
                   onClick={() => setScannerTarget('charger')}
-                  className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-slate-300 bg-slate-50 px-3 py-2.5 text-xs font-bold text-slate-700 transition hover:bg-slate-100"
+                  className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-slate-50 px-3 py-2.5 text-xs font-bold text-slate-800 transition hover:bg-slate-100"
                 >
-                  <QrCode className="h-4 w-4" />
+                  <QrCode className="h-4 w-4" aria-hidden="true" />
                   QR
                 </button>
               </div>
               {chargerConflict && (
-                <div className="mt-1.5 rounded-xl border border-rose-300 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700">
+                <div className="mt-1.5 rounded-xl border border-rose-300 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-800">
                   Alerta: Carregador {chargerConflict.eq.code} já está em uso
                   {chargerConflict.holder
                     ? ` (${chargerConflict.holder.borrowerName})`
@@ -460,16 +483,21 @@ export const DeliveryFormView: React.FC<DeliveryFormViewProps> = ({
             </div>
 
             <div>
-              <label className="mb-1.5 block text-xs font-bold text-slate-700">
+              <label
+                htmlFor="delivery-borrower-name"
+                className="mb-1.5 block text-xs font-bold text-slate-800"
+              >
                 Nome da Pessoa <span className="text-anglo-red">*</span>
               </label>
               <input
+                id="delivery-borrower-name"
+                name="borrowerName"
                 type="text"
                 required
                 value={borrowerName}
                 onChange={(e) => setBorrowerName(e.target.value)}
                 placeholder="Nome completo do aluno ou servidor"
-                className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:border-anglo-blue focus:outline-none focus:ring-2 focus:ring-anglo-blue/20"
+                className="min-h-[44px] w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-500 focus:border-anglo-blue focus:outline-none focus:ring-2 focus:ring-anglo-blue/20"
               />
             </div>
           </div>
@@ -477,13 +505,18 @@ export const DeliveryFormView: React.FC<DeliveryFormViewProps> = ({
           {/* Campos Opcionais */}
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
             <div>
-              <label className="mb-1.5 block text-xs font-semibold text-slate-600">
+              <label
+                htmlFor="delivery-profile"
+                className="mb-1.5 block text-xs font-semibold text-slate-700"
+              >
                 Perfil (opcional)
               </label>
               <select
+                id="delivery-profile"
+                name="profile"
                 value={profile}
                 onChange={(e) => setProfile(e.target.value as ProfileType)}
-                className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm focus:border-anglo-blue focus:outline-none"
+                className="min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:border-anglo-blue focus:outline-none"
               >
                 <option value="">Informar depois...</option>
                 <option value="student">Aluno</option>
@@ -492,42 +525,57 @@ export const DeliveryFormView: React.FC<DeliveryFormViewProps> = ({
             </div>
 
             <div>
-              <label className="mb-1.5 block text-xs font-semibold text-slate-600">
+              <label
+                htmlFor="delivery-ra"
+                className="mb-1.5 block text-xs font-semibold text-slate-700"
+              >
                 RA (opcional)
               </label>
               <input
+                id="delivery-ra"
+                name="ra"
                 type="text"
                 value={ra}
                 onChange={(e) => setRa(e.target.value)}
                 placeholder="Ex: 20260142"
-                className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:border-anglo-blue focus:outline-none"
+                className="min-h-[44px] w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-500 focus:border-anglo-blue focus:outline-none"
               />
             </div>
 
             <div>
-              <label className="mb-1.5 block text-xs font-semibold text-slate-600">
+              <label
+                htmlFor="delivery-class-sector"
+                className="mb-1.5 block text-xs font-semibold text-slate-700"
+              >
                 Turma ou Cargo/Setor (opcional)
               </label>
               <input
+                id="delivery-class-sector"
+                name="classOrSector"
                 type="text"
                 value={classOrSector}
                 onChange={(e) => setClassOrSector(e.target.value)}
                 placeholder="Ex: 9º Ano B ou Coordenação"
-                className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:border-anglo-blue focus:outline-none"
+                className="min-h-[44px] w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-500 focus:border-anglo-blue focus:outline-none"
               />
             </div>
           </div>
 
           <div>
-            <label className="mb-1.5 block text-xs font-semibold text-slate-600">
+            <label
+              htmlFor="delivery-notes"
+              className="mb-1.5 block text-xs font-semibold text-slate-700"
+            >
               Observações (opcional)
             </label>
             <textarea
+              id="delivery-notes"
+              name="notes"
               rows={2}
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
               placeholder="Avarias prévias, detalhes da entrega, capa protetora, etc."
-              className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm focus:border-anglo-blue focus:outline-none"
+              className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-500 focus:border-anglo-blue focus:outline-none"
             />
           </div>
 
@@ -550,7 +598,7 @@ export const DeliveryFormView: React.FC<DeliveryFormViewProps> = ({
                   : 'bg-anglo-red hover:bg-anglo-redHover'
               }`}
             >
-              <UserCheck className="h-4 w-4" />
+              <UserCheck className="h-4 w-4" aria-hidden="true" />
               {submitting
                 ? 'Salvando...'
                 : mode === 'fixed'
@@ -575,25 +623,31 @@ export const DeliveryFormView: React.FC<DeliveryFormViewProps> = ({
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="relative">
-              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+          <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-center">
+            <div className="relative w-full sm:w-72">
+              <Search
+                className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500"
+                aria-hidden="true"
+              />
               <input
+                id="delivery-search-active"
+                name="searchTerm"
                 type="text"
+                aria-label="Buscar nome, RA, turma ou código"
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
                 placeholder="Buscar nome, RA, turma ou código..."
-                className="w-56 rounded-xl border border-slate-300 py-2 pl-9 pr-3 text-xs focus:border-anglo-blue focus:outline-none sm:w-64"
+                className="min-h-[44px] w-full rounded-xl border border-slate-300 py-2.5 pl-9 pr-3 text-xs text-slate-900 placeholder:text-slate-500 focus:border-anglo-blue focus:outline-none"
               />
             </div>
 
             <button
               type="button"
               onClick={() => setOnlyIncomplete((v) => !v)}
-              className={`rounded-xl border px-3 py-2 text-xs font-bold transition ${
+              className={`inline-flex min-h-[44px] items-center justify-center rounded-xl border px-3.5 py-2 text-xs font-bold transition ${
                 onlyIncomplete
-                  ? 'border-amber-400 bg-amber-100 text-amber-900'
-                  : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+                  ? 'border-amber-400 bg-amber-100 text-amber-950'
+                  : 'border-slate-300 bg-white text-slate-800 hover:bg-slate-50'
               }`}
             >
               Cadastros Incompletos
@@ -602,7 +656,7 @@ export const DeliveryFormView: React.FC<DeliveryFormViewProps> = ({
         </div>
 
         {activeList.length === 0 ? (
-          <div className="rounded-2xl border border-dashed border-slate-200 py-10 text-center text-sm text-slate-400">
+          <div className="rounded-2xl border border-dashed border-slate-300 py-10 text-center text-sm font-medium text-slate-600">
             Nenhum registro encontrado para os filtros selecionados.
           </div>
         ) : (
@@ -628,7 +682,7 @@ export const DeliveryFormView: React.FC<DeliveryFormViewProps> = ({
                         <button
                           type="button"
                           onClick={() => eq && onOpenEquipment(eq)}
-                          className="rounded-lg bg-anglo-navy px-2.5 py-0.5 font-mono text-xs font-bold text-white hover:bg-anglo-blue"
+                          className="inline-flex min-h-[44px] items-center rounded-xl bg-anglo-navy px-3 py-2 font-mono text-xs font-bold text-white hover:bg-anglo-blue"
                         >
                           Chrome {formatCode3(asg.equipmentId)}
                         </button>
@@ -681,9 +735,9 @@ export const DeliveryFormView: React.FC<DeliveryFormViewProps> = ({
                       <button
                         type="button"
                         onClick={() => onEditAssignment(asg)}
-                        className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 transition hover:bg-slate-50"
+                        className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-bold text-slate-800 transition hover:bg-slate-50"
                       >
-                        <Edit3 className="h-3.5 w-3.5" />
+                        <Edit3 className="h-3.5 w-3.5" aria-hidden="true" />
                         Editar / Completar
                       </button>
 
@@ -692,9 +746,9 @@ export const DeliveryFormView: React.FC<DeliveryFormViewProps> = ({
                           type="button"
                           disabled={returningId !== null}
                           onClick={() => void handleReturnClick(asg.equipmentId, true)}
-                          className="inline-flex items-center gap-1.5 rounded-xl bg-anglo-navy px-3 py-1.5 text-xs font-bold text-white transition hover:bg-anglo-blue disabled:opacity-50"
+                          className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-anglo-navy px-3.5 py-2 text-xs font-bold text-white transition hover:bg-anglo-blue disabled:opacity-50"
                         >
-                          <RotateCcw className="h-3.5 w-3.5" />
+                          <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
                           Devolver Reserva / Retornar Fixo
                         </button>
                       ) : linkedReserveEq ? (
@@ -702,9 +756,9 @@ export const DeliveryFormView: React.FC<DeliveryFormViewProps> = ({
                           type="button"
                           disabled={returningId !== null}
                           onClick={() => void handleReturnClick(linkedReserveEq.id, true)}
-                          className="inline-flex items-center gap-1.5 rounded-xl bg-anglo-navy px-3 py-1.5 text-xs font-bold text-white transition hover:bg-anglo-blue disabled:opacity-50"
+                          className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-anglo-navy px-3.5 py-2 text-xs font-bold text-white transition hover:bg-anglo-blue disabled:opacity-50"
                         >
-                          <RotateCcw className="h-3.5 w-3.5" />
+                          <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
                           Devolver Reserva / Retornar Fixo
                         </button>
                       ) : (
@@ -712,9 +766,9 @@ export const DeliveryFormView: React.FC<DeliveryFormViewProps> = ({
                           type="button"
                           disabled={returningId !== null}
                           onClick={() => void handleReturnClick(asg.equipmentId, false)}
-                          className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50 px-3 py-1.5 text-xs font-bold text-emerald-800 transition hover:bg-emerald-100 disabled:opacity-50"
+                          className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50 px-3.5 py-2 text-xs font-bold text-emerald-900 transition hover:bg-emerald-100 disabled:opacity-50"
                         >
-                          <RotateCcw className="h-3.5 w-3.5" />
+                          <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
                           Devolver
                         </button>
                       )}
@@ -723,9 +777,9 @@ export const DeliveryFormView: React.FC<DeliveryFormViewProps> = ({
                         <button
                           type="button"
                           onClick={() => onDeleteAssignmentPrompt(asg)}
-                          className="inline-flex items-center gap-1.5 rounded-xl border border-rose-300 bg-white px-3 py-1.5 text-xs font-bold text-rose-700 transition hover:bg-rose-50"
+                          className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-rose-300 bg-white px-3.5 py-2 text-xs font-bold text-rose-800 transition hover:bg-rose-50"
                         >
-                          <Trash2 className="h-3.5 w-3.5" />
+                          <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                           Excluir
                         </button>
                       )}

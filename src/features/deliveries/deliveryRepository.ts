@@ -97,12 +97,32 @@ interface SupabaseLikeError {
   message?: string;
 }
 
+const NETWORK_ERROR_REGEX =
+  /(failed to fetch|networkerror|network request failed|load failed|offline)/i;
+
+function extractNetworkErrorMessage(err: unknown): string | null {
+  const msg =
+    typeof err === 'string'
+      ? err
+      : err instanceof Error
+        ? err.message
+        : err && typeof err === 'object' && 'message' in err && typeof (err as { message?: unknown }).message === 'string'
+          ? (err as { message: string }).message
+          : '';
+  return msg && NETWORK_ERROR_REGEX.test(msg) ? msg : null;
+}
+
 function mapRpcError<T>(
   error: SupabaseLikeError | null | undefined,
   fallbackMessage: string
 ): DeliveryMutationResult<T> {
   if (!error) {
     return { ok: false, error: fallbackMessage };
+  }
+
+  const networkMsg = extractNetworkErrorMessage(error);
+  if (networkMsg) {
+    return { ok: false, error: networkMsg };
   }
 
   if (error.code === '40001') {
@@ -540,9 +560,13 @@ export async function deliverRemoteEquipment(
     }
 
     return { ok: true, data: assignmentId };
-  } catch {
+  } catch (err) {
     if (uploadedPaths.length > 0) {
       await deleteCustodyMediaPaths(client, uploadedPaths);
+    }
+    const networkMsg = extractNetworkErrorMessage(err);
+    if (networkMsg) {
+      return { ok: false, error: networkMsg };
     }
     return { ok: false, error: 'Erro inesperado ao registrar entrega no servidor.' };
   }
@@ -749,9 +773,13 @@ export async function updateRemoteAssignmentDetails(
     }
 
     return { ok: true, data: parsedResult.assignmentId };
-  } catch {
+  } catch (err) {
     if (uploadedPaths.length > 0) {
       await deleteCustodyMediaPaths(client, uploadedPaths);
+    }
+    const networkMsg = extractNetworkErrorMessage(err);
+    if (networkMsg) {
+      return { ok: false, error: networkMsg };
     }
     return { ok: false, error: 'Erro inesperado ao atualizar registro no servidor.' };
   }
