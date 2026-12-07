@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { z } from 'zod';
 import {
   clearAllData,
   loadAppState,
@@ -6,7 +7,71 @@ import {
   resetToSeedData,
   saveAppState,
 } from '../db/storage';
+import { removeEquipmentsReleasingLinks } from '../features/inventory/inventoryDomain';
+import {
+  batchCreateRemoteEquipments,
+  createRemoteEquipment,
+  listRemoteEquipments,
+  mapRemoteRowToEquipment,
+  softDeleteRemoteEquipments,
+} from '../features/inventory/inventoryRepository';
+import { getSupabaseClient } from '../shared/lib/supabase';
 import type { AuthenticatedStaffUser } from '../shared/schemas/auth';
+import {
+  batchCreateEquipmentsInputSchema,
+  createEquipmentInputSchema,
+  equipmentCodeSchema,
+  equipmentStatusSchema,
+  equipmentTypeSchema,
+  formatStrictCode3,
+} from '../shared/schemas/inventory';
+
+const safeDataImageUrlSchema = z
+  .string()
+  .max(2_000_000)
+  .regex(/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/)
+  .nullable();
+
+const backupEquipmentSchema = z.object({
+  id: z.string().regex(/^(CB|CAR)-(00[1-9]|0[1-9]\d|[1-4]\d{2}|500)$/),
+  code: equipmentCodeSchema,
+  type: equipmentTypeSchema,
+  status: equipmentStatusSchema,
+  model: z.string().max(100),
+  serialNumber: z.string().max(80),
+  currentAssignmentId: z.string().max(100).nullable(),
+  fixedOwnerAssignmentId: z.string().max(100).nullable(),
+  linkedReserveEquipmentId: z.string().max(100).nullable(),
+  notes: z.string().max(500),
+  createdAt: z.string().max(50),
+  updatedAt: z.string().max(50),
+});
+
+const backupAssignmentSchema = z.object({
+  id: z.string().min(1).max(100),
+  equipmentId: z.string().min(1).max(100),
+  mode: z.enum(['fixed', 'reserve']),
+  reason: z.enum(['fixed_kit', 'fixed_broken', 'forgot_home', 'class_single']),
+  borrowerName: z.string().min(1).max(120),
+  ra: z.string().max(40),
+  classOrSector: z.string().max(80),
+  profile: z.enum(['student', 'staff', '']),
+  chargerId: z.string().max(100).nullable(),
+  linkedFixedEquipmentId: z.string().max(100).nullable(),
+  photoDataUrl: safeDataImageUrlSchema,
+  signatureDataUrl: safeDataImageUrlSchema,
+  signatureTimestamp: z.string().max(50).nullable(),
+  notes: z.string().max(500),
+  deliveredAt: z.string().max(50),
+  returnedAt: z.string().max(50).nullable(),
+  deliveredBy: z.string().max(120),
+  active: z.boolean(),
+});
+
+const backupPayloadSchema = z.object({
+  equipments: z.array(backupEquipmentSchema),
+  assignments: z.array(backupAssignmentSchema),
+});
 import {
   Assignment,
   AssignmentMode,
@@ -72,6 +137,7 @@ function cloneStateForUndo(
 
 export function useAppStore(user: AuthenticatedStaffUser) {
   const userId = user.id;
+  const remoteIdByTagRef = useRef<Map<string, string>>(new Map());
   const [loadedUserId, setLoadedUserId] = useState<string | null>(null);
   const [state, setState] = useState<PersistedAppState>({
     equipments: [],
@@ -83,18 +149,46 @@ export function useAppStore(user: AuthenticatedStaffUser) {
 
   useEffect(() => {
     let active = true;
-    loadAppState()
-      .then((loaded) => {
+    const syncInitial = async () => {
+      try {
+        const client = getSupabaseClient();
+        if (client) {
+          // Server is source of truth: never seed fake demo data when connected to Supabase
+          const remote = await listRemoteEquipments(client);
+          if (remote.ok && active) {
+            const idMap = new Map<string, string>();
+            const remoteEquipments = remote.data.map((row) => {
+              idMap.set(row.tag, row.id);
+              return mapRemoteRowToEquipment(row);
+            });
+            remoteIdByTagRef.current = idMap;
+            setState({
+              equipments: remoteEquipments,
+              assignments: [],
+              history: [],
+              undoStack: [],
+            });
+            setLoadedUserId(userId);
+            return;
+          }
+          if (active) {
+            setState({ equipments: [], assignments: [], history: [], undoStack: [] });
+            setLoadedUserId(userId);
+          }
+          return;
+        }
+        const loaded = await loadAppState();
         if (active) {
           setState(loaded);
           setLoadedUserId(userId);
         }
-      })
-      .catch(() => {
+      } catch {
         if (active) {
           setLoadedUserId(userId);
         }
-      });
+      }
+    };
+    void syncInitial();
     return () => {
       active = false;
     };
@@ -133,49 +227,79 @@ export function useAppStore(user: AuthenticatedStaffUser) {
   );
 
   const undoLastAction = useCallback((): { ok: boolean; description?: string } => {
-    if (state.undoStack.length === 0) {
+    if (getSupabaseClient() || state.undoStack.length === 0) {
       return { ok: false };
     }
     const [latest, ...rest] = state.undoStack;
+    // History is append-only: keep existing audit trail and record compensating undo entry
+    const compensatingEntry: HistoryEntry = {
+      id: createId('hist'),
+      timestamp: new Date().toISOString(),
+      action: 'edited',
+      equipmentId: latest.equipments[0]?.id ?? 'SYSTEM',
+      details: `Ação desfeita pelo operador: ${latest.description}`,
+      operator: operatorEmail,
+    };
     const next: PersistedAppState = {
       equipments: latest.equipments,
       assignments: latest.assignments,
-      history: latest.history,
+      history: [compensatingEntry, ...state.history],
       undoStack: rest,
     };
     persistNext(next);
     return { ok: true, description: latest.description };
-  }, [state.undoStack, persistNext]);
+  }, [state.undoStack, state.history, operatorEmail, persistNext]);
 
   const batchCreateEquipments = useCallback(
-    (
+    async (
       type: EquipmentType,
       startNum: number,
       endNum: number,
       model: string
-    ): { created: number; skipped: number; error?: string } => {
-      if (Number.isNaN(startNum) || Number.isNaN(endNum) || startNum < 1 || startNum > endNum) {
+    ): Promise<{ created: number; skipped: number; error?: string }> => {
+      const parsed = batchCreateEquipmentsInputSchema.safeParse({
+        type,
+        startNum,
+        endNum,
+        model,
+      });
+      if (!parsed.success) {
         return {
           created: 0,
           skipped: 0,
-          error: 'Informe um intervalo válido a partir de 001 (inicial menor ou igual ao final).',
+          error:
+            parsed.error.issues[0]?.message ??
+            'Informe um intervalo válido estritamente entre 001 e 500.',
         };
       }
-      if (endNum - startNum + 1 > 5000) {
-        return {
-          created: 0,
-          skipped: 0,
-          error: 'Para manter o navegador rápido, gere no máximo 5.000 itens por lote.',
-        };
+
+      const client = getSupabaseClient();
+      if (client) {
+        const remoteRes = await batchCreateRemoteEquipments(client, parsed.data);
+        if (!remoteRes.ok) {
+          return { created: 0, skipped: 0, error: remoteRes.error };
+        }
+        const refreshed = await listRemoteEquipments(client);
+        if (refreshed.ok) {
+          const idMap = new Map<string, string>();
+          const remoteEquipments = refreshed.data.map((row) => {
+            idMap.set(row.tag, row.id);
+            return mapRemoteRowToEquipment(row);
+          });
+          remoteIdByTagRef.current = idMap;
+          setState((prev) => ({ ...prev, equipments: remoteEquipments }));
+        }
+        return { created: remoteRes.created, skipped: remoteRes.skipped };
       }
+
       const existingIds = new Set(state.equipments.map((e) => e.id));
       const now = new Date().toISOString();
       const newItems: Equipment[] = [];
       let skipped = 0;
 
-      for (let n = startNum; n <= endNum; n++) {
-        const code = formatCode3(n);
-        const id = makeEquipmentId(type, code);
+      for (let n = parsed.data.startNum; n <= parsed.data.endNum; n++) {
+        const code = formatStrictCode3(n);
+        const id = makeEquipmentId(parsed.data.type, code);
         if (existingIds.has(id)) {
           skipped++;
           continue;
@@ -183,11 +307,11 @@ export function useAppStore(user: AuthenticatedStaffUser) {
         newItems.push({
           id,
           code,
-          type,
+          type: parsed.data.type,
           status: 'available',
           model:
-            model.trim() ||
-            (type === 'chromebook' ? 'Chromebook Escolar' : 'Carregador USB-C'),
+            parsed.data.model ||
+            (parsed.data.type === 'chromebook' ? 'Chromebook Escolar' : 'Carregador USB-C'),
           serialNumber: `ANGLO-${id}`,
           currentAssignmentId: null,
           fixedOwnerAssignmentId: null,
@@ -224,22 +348,50 @@ export function useAppStore(user: AuthenticatedStaffUser) {
   );
 
   const createSingleEquipment = useCallback(
-    (
+    async (
       type: EquipmentType,
       rawCode: string,
       model: string,
       serialNumber: string,
       notes: string
-    ): { ok: boolean; equipment?: Equipment; error?: string } => {
-      const code = formatCode3(rawCode);
-      const num = parseInt(code, 10);
-      if (!code || Number.isNaN(num) || num < 1) {
-        return { ok: false, error: 'Informe um código numérico válido (a partir de 001).' };
+    ): Promise<{ ok: boolean; equipment?: Equipment; error?: string }> => {
+      const normalizedCode = formatCode3(rawCode);
+      const parsed = createEquipmentInputSchema.safeParse({
+        type,
+        code: normalizedCode,
+        model,
+        serialNumber,
+        notes,
+      });
+      if (!parsed.success) {
+        return {
+          ok: false,
+          error:
+            parsed.error.issues[0]?.message ??
+            'Informe um código numérico válido estritamente entre 001 e 500.',
+        };
       }
-      const id = makeEquipmentId(type, code);
+      const code = parsed.data.code;
+      const id = makeEquipmentId(parsed.data.type, code);
       if (state.equipments.some((e) => e.id === id)) {
         return { ok: false, error: `O item ${id} já está cadastrado no inventário.` };
       }
+
+      const client = getSupabaseClient();
+      if (client) {
+        const remoteRes = await createRemoteEquipment(client, parsed.data);
+        if (!remoteRes.ok) {
+          return { ok: false, error: remoteRes.error };
+        }
+        remoteIdByTagRef.current.set(remoteRes.data.tag, remoteRes.data.id);
+        const mapped = mapRemoteRowToEquipment(remoteRes.data);
+        setState((prev) => ({
+          ...prev,
+          equipments: [...prev.equipments, mapped],
+        }));
+        return { ok: true, equipment: mapped };
+      }
+
       const now = new Date().toISOString();
       const created: Equipment = {
         id,
@@ -278,9 +430,8 @@ export function useAppStore(user: AuthenticatedStaffUser) {
   const deliverEquipment = useCallback(
     (payload: DeliveryPayload): { ok: boolean; error?: string; assignmentId?: string } => {
       const code = formatCode3(payload.equipmentCode);
-      const num = parseInt(code, 10);
-      if (!code || Number.isNaN(num) || num < 1) {
-        return { ok: false, error: 'Informe um código de Chromebook válido.' };
+      if (!code) {
+        return { ok: false, error: 'Informe um código de Chromebook válido entre 001 e 500.' };
       }
       if (!payload.borrowerName.trim()) {
         return { ok: false, error: 'Informe o nome da pessoa que está retirando o equipamento.' };
@@ -288,6 +439,13 @@ export function useAppStore(user: AuthenticatedStaffUser) {
 
       const eqId = makeEquipmentId('chromebook', code);
       const existingEq = state.equipments.find((e) => e.id === eqId);
+
+      if (!existingEq && payload.autoCreateIfMissing === false) {
+        return {
+          ok: false,
+          error: `Chromebook ${code} não está cadastrado no inventário.`,
+        };
+      }
 
       if (existingEq && existingEq.status !== 'available') {
         const holder = state.assignments.find((a) => a.id === existingEq.currentAssignmentId);
@@ -301,12 +459,17 @@ export function useAppStore(user: AuthenticatedStaffUser) {
       let chargerId: string | null = null;
       if (payload.chargerCode && payload.chargerCode.trim()) {
         const chCode = formatCode3(payload.chargerCode);
-        const chNum = parseInt(chCode, 10);
-        if (!chCode || Number.isNaN(chNum) || chNum < 1) {
-          return { ok: false, error: 'Código do carregador inválido.' };
+        if (!chCode) {
+          return { ok: false, error: 'Código do carregador inválido (use 001 a 500).' };
         }
         chargerId = makeEquipmentId('charger', chCode);
         const existingCharger = state.equipments.find((e) => e.id === chargerId);
+        if (!existingCharger && payload.autoCreateIfMissing === false) {
+          return {
+            ok: false,
+            error: `Carregador ${chCode} não está cadastrado no inventário.`,
+          };
+        }
         if (existingCharger && existingCharger.status !== 'available') {
           const chHolder = state.assignments.find(
             (a) => a.id === existingCharger.currentAssignmentId
@@ -773,6 +936,9 @@ export function useAppStore(user: AuthenticatedStaffUser) {
 
   const deleteAssignment = useCallback(
     (assignmentId: string): { ok: boolean; error?: string } => {
+      if (user.role !== 'admin') {
+        return { ok: false, error: 'Apenas administradores podem excluir registros.' };
+      }
       const target = state.assignments.find((a) => a.id === assignmentId);
       if (!target) {
         return { ok: false, error: 'Registro de entrega não encontrado.' };
@@ -782,7 +948,12 @@ export function useAppStore(user: AuthenticatedStaffUser) {
       commitWithUndo(
         `Exclusão do registro de ${target.borrowerName} (${formatCode3(target.equipmentId)})`,
         (draft) => {
-          draft.assignments = draft.assignments.filter((a) => a.id !== assignmentId);
+          // Soft-close assignment instead of erasing custody history
+          draft.assignments = draft.assignments.map((a) =>
+            a.id === assignmentId
+              ? { ...a, active: false, returnedAt: a.returnedAt ?? now }
+              : a
+          );
 
           const eq = draft.equipments.find((e) => e.id === target.equipmentId);
           if (eq && (eq.currentAssignmentId === assignmentId || eq.fixedOwnerAssignmentId === assignmentId)) {
@@ -829,25 +1000,15 @@ export function useAppStore(user: AuthenticatedStaffUser) {
 
       return { ok: true };
     },
-    [state.assignments, commitWithUndo, operatorEmail]
-  );
-
-  const deleteHistoryEntry = useCallback(
-    (historyId: string): { ok: boolean } => {
-      const target = state.history.find((h) => h.id === historyId);
-      if (!target) return { ok: false };
-
-      commitWithUndo(`Exclusão de linha do histórico (${target.equipmentId})`, (draft) => {
-        draft.history = draft.history.filter((h) => h.id !== historyId);
-      });
-
-      return { ok: true };
-    },
-    [state.history, commitWithUndo]
+    [state.assignments, commitWithUndo, operatorEmail, user.role]
   );
 
   const deleteEquipments = useCallback(
-    (equipmentIds: string[]): { deleted: number; error?: string } => {
+    async (equipmentIds: string[]): Promise<{ deleted: number; error?: string }> => {
+      if (user.role !== 'admin') {
+        return { deleted: 0, error: 'Apenas administradores podem excluir equipamentos.' };
+      }
+
       const idSet = new Set(equipmentIds);
       const targets = state.equipments.filter((e) => idSet.has(e.id));
       if (targets.length === 0) {
@@ -855,35 +1016,60 @@ export function useAppStore(user: AuthenticatedStaffUser) {
       }
 
       const now = new Date().toISOString();
+      const client = getSupabaseClient();
+      if (client) {
+        let missing = equipmentIds.some((tag) => !remoteIdByTagRef.current.has(tag));
+        if (missing) {
+          const refreshed = await listRemoteEquipments(client);
+          if (refreshed.ok) {
+            const idMap = new Map<string, string>();
+            refreshed.data.forEach((row) => idMap.set(row.tag, row.id));
+            remoteIdByTagRef.current = idMap;
+            missing = equipmentIds.some((tag) => !remoteIdByTagRef.current.has(tag));
+          }
+        }
+        const remoteIds = equipmentIds
+          .map((tag) => remoteIdByTagRef.current.get(tag))
+          .filter((id): id is string => Boolean(id));
+
+        if (missing || remoteIds.length === 0) {
+          return {
+            deleted: 0,
+            error: 'Não foi possível localizar todos os equipamentos no servidor para exclusão.',
+          };
+        }
+
+        const remoteRes = await softDeleteRemoteEquipments(client, remoteIds);
+        if (!remoteRes.ok) {
+          return { deleted: 0, error: remoteRes.error };
+        }
+        equipmentIds.forEach((tag) => remoteIdByTagRef.current.delete(tag));
+        setState((prev) => {
+          const result = removeEquipmentsReleasingLinks(
+            prev.equipments,
+            prev.assignments,
+            equipmentIds,
+            now
+          );
+          return { ...prev, equipments: result.equipments, assignments: result.assignments };
+        });
+        return { deleted: remoteRes.deleted };
+      }
+
       const summary =
         targets.length === 1
           ? `Exclusão de ${getEquipmentLabel(targets[0])}`
           : `Exclusão em lote de ${targets.length} equipamento(s)`;
 
       commitWithUndo(summary, (draft) => {
-        draft.equipments = draft.equipments.filter((e) => !idSet.has(e.id));
-
-        // Limpa referências cruzadas nos equipamentos restantes
-        for (const eq of draft.equipments) {
-          if (eq.linkedReserveEquipmentId && idSet.has(eq.linkedReserveEquipmentId)) {
-            eq.linkedReserveEquipmentId = null;
-            eq.updatedAt = now;
-          }
-        }
-
-        // Remove vínculos cujo Chromebook principal foi excluído e desvincula carregadores excluídos
-        draft.assignments = draft.assignments
-          .filter((a) => !idSet.has(a.equipmentId))
-          .map((a) => {
-            const next = { ...a };
-            if (next.chargerId && idSet.has(next.chargerId)) {
-              next.chargerId = null;
-            }
-            if (next.linkedFixedEquipmentId && idSet.has(next.linkedFixedEquipmentId)) {
-              next.linkedFixedEquipmentId = null;
-            }
-            return next;
-          });
+        const result = removeEquipmentsReleasingLinks(
+          draft.equipments,
+          draft.assignments,
+          equipmentIds,
+          now
+        );
+        draft.equipments = result.equipments;
+        draft.assignments = result.assignments;
 
         draft.history.unshift({
           id: createId('hist'),
@@ -903,20 +1089,42 @@ export function useAppStore(user: AuthenticatedStaffUser) {
 
       return { deleted: targets.length };
     },
-    [state.equipments, commitWithUndo, operatorEmail]
+    [state.equipments, commitWithUndo, operatorEmail, user.role]
   );
 
   const importBackupJson = useCallback(
     (jsonText: string): { ok: boolean; error?: string } => {
+      if (getSupabaseClient()) {
+        return {
+          ok: false,
+          error: 'Restauração local bloqueada quando conectado ao Supabase.',
+        };
+      }
+      if (user.role !== 'admin') {
+        return { ok: false, error: 'Apenas administradores podem restaurar backups.' };
+      }
       try {
-        const parsed = JSON.parse(jsonText) as Partial<PersistedAppState>;
-        if (!Array.isArray(parsed.equipments) || !Array.isArray(parsed.assignments)) {
-          return { ok: false, error: 'Arquivo de backup inválido.' };
+        const raw: unknown = JSON.parse(jsonText);
+        const validated = backupPayloadSchema.safeParse(raw);
+        if (!validated.success) {
+          return {
+            ok: false,
+            error: 'Arquivo de backup inválido ou corrompido (falha na validação de schema).',
+          };
         }
+        const now = new Date().toISOString();
+        const importAudit: HistoryEntry = {
+          id: createId('hist'),
+          timestamp: now,
+          action: 'edited',
+          equipmentId: 'SYSTEM',
+          details: `Backup JSON restaurado (${validated.data.equipments.length} equipamentos).`,
+          operator: operatorEmail,
+        };
         persistNext({
-          equipments: parsed.equipments,
-          assignments: parsed.assignments,
-          history: Array.isArray(parsed.history) ? parsed.history : [],
+          equipments: validated.data.equipments,
+          assignments: validated.data.assignments,
+          history: [importAudit, ...state.history],
           undoStack: [],
         });
         return { ok: true };
@@ -924,18 +1132,20 @@ export function useAppStore(user: AuthenticatedStaffUser) {
         return { ok: false, error: 'Não foi possível ler o arquivo JSON.' };
       }
     },
-    [persistNext]
+    [persistNext, user.role, operatorEmail, state.history]
   );
 
   const resetDemo = useCallback(async () => {
+    if (getSupabaseClient() || user.role !== 'admin') return;
     const next = await resetToSeedData();
     setState(next);
-  }, []);
+  }, [user.role]);
 
   const clearDatabase = useCallback(async () => {
+    if (getSupabaseClient() || user.role !== 'admin') return;
     const next = await clearAllData();
     setState(next);
-  }, []);
+  }, [user.role]);
 
   const kpis = useMemo(() => {
     const chromebooks = state.equipments.filter((e) => e.type === 'chromebook');
@@ -965,7 +1175,6 @@ export function useAppStore(user: AuthenticatedStaffUser) {
     finishMaintenance,
     updateAssignmentDetails,
     deleteAssignment,
-    deleteHistoryEntry,
     deleteEquipments,
     importBackupJson,
     resetDemo,

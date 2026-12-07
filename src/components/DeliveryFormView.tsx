@@ -123,7 +123,8 @@ export const DeliveryFormView: React.FC<DeliveryFormViewProps> = ({
 
   const handleQrDetected = (raw: string) => {
     const parsed = parseScannedCode(raw);
-    const val = parsed.valid ? parsed.code : raw.replace(/\D/g, '').slice(0, 3);
+    if (!parsed.valid) return;
+    const val = parsed.code;
     if (scannerTarget === 'chrome') {
       setEquipmentCode(val);
     } else if (scannerTarget === 'charger') {

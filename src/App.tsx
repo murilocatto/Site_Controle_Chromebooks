@@ -348,12 +348,11 @@ function AuthenticatedWorkspace({ user, onLogout }: AuthenticatedWorkspaceProps)
             onOpenEquipment={(eq) => setSelectedEquipmentId(eq.id)}
             onBatchCreate={store.batchCreateEquipments}
             onCreateSingle={store.createSingleEquipment}
-            onDeleteEquipments={(ids) => {
-              const res = store.deleteEquipments(ids);
+            canDelete={user.role === 'admin'}
+            onDeleteEquipments={async (ids) => {
+              const res = await store.deleteEquipments(ids);
               if (res.deleted > 0) {
-                showToast(
-                  `${res.deleted} equipamento(s) excluído(s). Use "Desfazer" se precisar recuperar.`
-                );
+                showToast(`${res.deleted} equipamento(s) excluído(s).`);
               } else if (res.error) {
                 showToast(res.error);
               }
@@ -388,8 +387,8 @@ function AuthenticatedWorkspace({ user, onLogout }: AuthenticatedWorkspaceProps)
           showToast(res.ok ? 'Manutenção finalizada.' : res.error ?? 'Erro.');
         }}
         onEditAssignment={(asg) => setEditingAssignment(asg)}
-        onDeleteEquipment={(eqId) => {
-          const res = store.deleteEquipments([eqId]);
+        onDeleteEquipment={async (eqId) => {
+          const res = await store.deleteEquipments([eqId]);
           if (res.deleted > 0) {
             showToast('Equipamento excluído do inventário.');
           } else if (res.error) {
@@ -404,15 +403,13 @@ function AuthenticatedWorkspace({ user, onLogout }: AuthenticatedWorkspaceProps)
               : res.error ?? 'Erro ao excluir registro.'
           );
         }}
-        onDeleteHistoryEntry={(histId) => {
-          const res = store.deleteHistoryEntry(histId);
-          if (res.ok) showToast('Linha do histórico excluída.');
-        }}
+        canDelete={user.role === 'admin'}
       />
 
       {/* Modal Escolher o que Excluir (registro, Chromebook e/ou carregador) */}
       <DeleteAssignmentModal
         assignment={deletingAssignment}
+        canDelete={user.role === 'admin'}
         onClose={() => setDeletingAssignment(null)}
         onDeleteRecordOnly={(asgId) => {
           const res = store.deleteAssignment(asgId);
@@ -422,12 +419,10 @@ function AuthenticatedWorkspace({ user, onLogout }: AuthenticatedWorkspaceProps)
               : res.error ?? 'Erro ao excluir.'
           );
         }}
-        onDeleteEquipments={(ids) => {
-          const res = store.deleteEquipments(ids);
+        onDeleteEquipments={async (ids) => {
+          const res = await store.deleteEquipments(ids);
           if (res.deleted > 0) {
-            showToast(
-              `${res.deleted} item(ns) excluído(s) do inventário. Use "Desfazer" se precisar recuperar.`
-            );
+            showToast(`${res.deleted} item(ns) excluído(s) do inventário.`);
           } else if (res.error) {
             showToast(res.error);
           }
@@ -477,57 +472,61 @@ function AuthenticatedWorkspace({ user, onLogout }: AuthenticatedWorkspaceProps)
                   Baixar Backup Completo (.json)
                 </button>
 
-                <label className="inline-flex cursor-pointer items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-xs font-bold text-slate-700 hover:bg-slate-50">
-                  <Upload className="h-4 w-4" />
-                  Restaurar Backup (.json)
-                  <input
-                    type="file"
-                    accept="application/json"
-                    onChange={handleImportBackup}
-                    className="hidden"
-                  />
-                </label>
+                {user.role === 'admin' && (
+                  <label className="inline-flex cursor-pointer items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-xs font-bold text-slate-700 hover:bg-slate-50">
+                    <Upload className="h-4 w-4" />
+                    Restaurar Backup (.json)
+                    <input
+                      type="file"
+                      accept="application/json"
+                      onChange={handleImportBackup}
+                      className="hidden"
+                    />
+                  </label>
+                )}
               </div>
 
-              <div className="border-t border-slate-100 pt-3">
-                <p className="mb-2 font-bold text-slate-700">Ambiente de Testes / Início Limpo</p>
-                <div className="flex gap-2">
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      if (
-                        window.confirm(
-                          'Restaurar os 20 Chromebooks e 20 carregadores de demonstração?'
-                        )
-                      ) {
-                        await store.resetDemo();
-                        setBackupModalOpen(false);
-                        showToast('Dados de demonstração restaurados.');
-                      }
-                    }}
-                    className="flex-1 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-[11px] font-bold text-amber-900 hover:bg-amber-100"
-                  >
-                    Restaurar Demo
-                  </button>
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      if (
-                        window.confirm(
-                          'ATENÇÃO: Isso apagará todos os registros locais para começar do zero. Confirmar?'
-                        )
-                      ) {
-                        await store.clearDatabase();
-                        setBackupModalOpen(false);
-                        showToast('Banco local zerado.');
-                      }
-                    }}
-                    className="flex-1 rounded-xl border border-rose-300 bg-rose-50 px-3 py-2 text-[11px] font-bold text-rose-800 hover:bg-rose-100"
-                  >
-                    Zerar Tudo
-                  </button>
+              {user.role === 'admin' && (
+                <div className="border-t border-slate-100 pt-3">
+                  <p className="mb-2 font-bold text-slate-700">Ambiente de Testes / Início Limpo</p>
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        if (
+                          window.confirm(
+                            'Restaurar os 20 Chromebooks e 20 carregadores de demonstração?'
+                          )
+                        ) {
+                          await store.resetDemo();
+                          setBackupModalOpen(false);
+                          showToast('Dados de demonstração restaurados.');
+                        }
+                      }}
+                      className="flex-1 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-[11px] font-bold text-amber-900 hover:bg-amber-100"
+                    >
+                      Restaurar Demo
+                    </button>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        if (
+                          window.confirm(
+                            'ATENÇÃO: Isso apagará todos os registros locais para começar do zero. Confirmar?'
+                          )
+                        ) {
+                          await store.clearDatabase();
+                          setBackupModalOpen(false);
+                          showToast('Banco local zerado.');
+                        }
+                      }}
+                      className="flex-1 rounded-xl border border-rose-300 bg-rose-50 px-3 py-2 text-[11px] font-bold text-rose-800 hover:bg-rose-100"
+                    >
+                      Zerar Tudo
+                    </button>
+                  </div>
                 </div>
-              </div>
+              )}
             </div>
           </div>
         </div>

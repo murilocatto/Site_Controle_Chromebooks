@@ -35,7 +35,7 @@ interface EquipmentDetailModalProps {
   onEditAssignment: (asg: Assignment) => void;
   onDeleteEquipment: (equipmentId: string) => void;
   onDeleteAssignment: (assignmentId: string) => void;
-  onDeleteHistoryEntry: (historyId: string) => void;
+  canDelete?: boolean;
 }
 
 export const EquipmentDetailModal: React.FC<EquipmentDetailModalProps> = ({
@@ -50,7 +50,7 @@ export const EquipmentDetailModal: React.FC<EquipmentDetailModalProps> = ({
   onEditAssignment,
   onDeleteEquipment,
   onDeleteAssignment,
-  onDeleteHistoryEntry,
+  canDelete = false,
 }) => {
   const [maintPrompt, setMaintPrompt] = useState(false);
   const [maintNote, setMaintNote] = useState('');
@@ -235,27 +235,29 @@ export const EquipmentDetailModal: React.FC<EquipmentDetailModalProps> = ({
                 </button>
               )}
 
-              <button
-                type="button"
-                onClick={() => {
-                  const warn =
-                    equipment.status !== 'available'
-                      ? '\n\nAtenção: este item possui um vínculo/status ativo que também será removido.'
-                      : '';
-                  if (
-                    window.confirm(
-                      `Excluir ${getEquipmentLabel(equipment)} (${equipment.id}) do inventário?${warn}`
-                    )
-                  ) {
-                    onDeleteEquipment(equipment.id);
-                    onClose();
-                  }
-                }}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-rose-300 bg-white px-3.5 py-2 text-xs font-bold text-rose-700 hover:bg-rose-50"
-              >
-                <Trash2 className="h-3.5 w-3.5" />
-                Excluir
-              </button>
+              {canDelete && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const warn =
+                      equipment.status !== 'available'
+                        ? '\n\nAtenção: este item possui um vínculo/status ativo que também será encerrado (o carregador vinculado será liberado).'
+                        : '';
+                    if (
+                      window.confirm(
+                        `Excluir ${getEquipmentLabel(equipment)} (${equipment.id}) do inventário?${warn}`
+                      )
+                    ) {
+                      onDeleteEquipment(equipment.id);
+                      onClose();
+                    }
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-rose-300 bg-white px-3.5 py-2 text-xs font-bold text-rose-700 hover:bg-rose-50"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  Excluir
+                </button>
+              )}
             </div>
           </div>
 
@@ -299,22 +301,24 @@ export const EquipmentDetailModal: React.FC<EquipmentDetailModalProps> = ({
                       </h4>
                       <IncompleteTags tags={tags} />
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (
-                          window.confirm(
-                            `Excluir apenas o registro/empréstimo de ${activeAssignment.borrowerName}?\nO equipamento ficará Disponível no inventário.`
-                          )
-                        ) {
-                          onDeleteAssignment(activeAssignment.id);
-                        }
-                      }}
-                      className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1 text-[11px] font-bold text-rose-700 hover:bg-rose-100"
-                    >
-                      <Trash2 className="h-3 w-3" />
-                      Excluir registro
-                    </button>
+                    {canDelete && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (
+                            window.confirm(
+                              `Excluir apenas o registro/empréstimo de ${activeAssignment.borrowerName}?\nO equipamento ficará Disponível no inventário.`
+                            )
+                          ) {
+                            onDeleteAssignment(activeAssignment.id);
+                          }
+                        }}
+                        className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1 text-[11px] font-bold text-rose-700 hover:bg-rose-100"
+                      >
+                        <Trash2 className="h-3 w-3" />
+                        Excluir registro
+                      </button>
+                    )}
                   </div>
 
                   <div className="grid grid-cols-1 gap-3 text-xs sm:grid-cols-2">
@@ -465,14 +469,6 @@ export const EquipmentDetailModal: React.FC<EquipmentDetailModalProps> = ({
                       <span className="font-mono text-[11px] text-slate-500">
                         {formatDateTimeBR(h.timestamp)}
                       </span>
-                      <button
-                        type="button"
-                        title="Excluir linha do histórico"
-                        onClick={() => onDeleteHistoryEntry(h.id)}
-                        className="rounded-lg p-1 text-slate-400 transition hover:bg-rose-50 hover:text-rose-600"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
                     </div>
                   </div>
                 ))}

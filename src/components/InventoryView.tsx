@@ -12,7 +12,9 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { Assignment, Equipment, EquipmentStatus, EquipmentType } from '../types';
+import { Assignment, Equipment, EquipmentType } from '../types';
+import { buildInventoryViewData } from '../features/inventory/inventoryDomain';
+import { parseStrictTagNumber } from '../shared/schemas/inventory';
 import {
   formatCode3,
   getEquipmentLabel,
@@ -34,15 +36,18 @@ interface InventoryViewProps {
     startNum: number,
     endNum: number,
     model: string
-  ) => { created: number; skipped: number; error?: string };
+  ) =>
+    | { created: number; skipped: number; error?: string }
+    | Promise<{ created: number; skipped: number; error?: string }>;
   onCreateSingle: (
     type: EquipmentType,
     code: string,
     model: string,
     serialNumber: string,
     notes: string
-  ) => { ok: boolean; error?: string };
-  onDeleteEquipments: (equipmentIds: string[]) => void;
+  ) => { ok: boolean; error?: string } | Promise<{ ok: boolean; error?: string }>;
+  onDeleteEquipments: (equipmentIds: string[]) => void | Promise<void>;
+  canDelete?: boolean;
 }
 
 export const InventoryView: React.FC<InventoryViewProps> = ({
@@ -53,6 +58,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
   onBatchCreate,
   onCreateSingle,
   onDeleteEquipments,
+  canDelete = false,
 }) => {
   const [typeFilter, setTypeFilter] = useState<'all' | EquipmentType>('all');
   const [statusFilter, setStatusFilter] = useState<string>(initialFilter);
@@ -79,39 +85,17 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
 
   const [scannerOpen, setScannerOpen] = useState(false);
 
-  const filteredList = useMemo(() => {
-    return [...equipments]
-      .sort((a, b) => {
-        if (a.type !== b.type) return a.type === 'chromebook' ? -1 : 1;
-        return Number(a.code) - Number(b.code);
-      })
-      .filter((eq) => {
-        if (typeFilter !== 'all' && eq.type !== typeFilter) return false;
-
-        const asgId = eq.currentAssignmentId ?? eq.fixedOwnerAssignmentId;
-        const asg = asgId ? assignments.find((a) => a.id === asgId) : undefined;
-
-        if (statusFilter === 'incomplete') {
-          if (!asg || getIncompleteTags(asg).length === 0) return false;
-        } else if (
-          statusFilter !== 'all' &&
-          eq.status !== (statusFilter as EquipmentStatus)
-        ) {
-          return false;
-        }
-
-        if (!search.trim()) return true;
-        const q = search.toLowerCase();
-        return (
-          eq.code.includes(q) ||
-          eq.id.toLowerCase().includes(q) ||
-          eq.model.toLowerCase().includes(q) ||
-          (asg?.borrowerName.toLowerCase().includes(q) ?? false) ||
-          (asg?.ra.toLowerCase().includes(q) ?? false) ||
-          (asg?.classOrSector.toLowerCase().includes(q) ?? false)
-        );
-      });
-  }, [equipments, assignments, typeFilter, statusFilter, search]);
+  const { assignmentById, filteredList, counts } = useMemo(
+    () =>
+      buildInventoryViewData({
+        equipments,
+        assignments,
+        typeFilter,
+        statusFilter,
+        search,
+      }),
+    [equipments, assignments, typeFilter, statusFilter, search]
+  );
 
   const filteredChromebooks = useMemo(
     () => filteredList.filter((eq) => eq.type === 'chromebook'),
@@ -133,7 +117,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
 
   const renderEquipmentCard = (eq: Equipment) => {
     const asgId = eq.currentAssignmentId ?? eq.fixedOwnerAssignmentId;
-    const asg = asgId ? assignments.find((a) => a.id === asgId) : undefined;
+    const asg = asgId ? assignmentById.get(asgId) : undefined;
     const tags = getIncompleteTags(asg);
     const isSelected = selectedIds.has(eq.id);
 
@@ -168,7 +152,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
         <div className="w-full space-y-2">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              {selectionMode && (
+              {canDelete && selectionMode && (
                 <span className="text-anglo-red">
                   {isSelected ? (
                     <CheckSquare className="h-5 w-5" />
@@ -206,7 +190,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
               >
                 {getStatusLabel(eq.status)}
               </span>
-              {!selectionMode && (
+              {canDelete && !selectionMode && (
                 <button
                   type="button"
                   title={`Excluir ${getEquipmentLabel(eq)}`}
@@ -264,11 +248,15 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
     );
   };
 
-  const handleBatchSubmit = (e: React.FormEvent) => {
+  const handleBatchSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const s = parseInt(batchStart.replace(/\D/g, ''), 10);
-    const end = parseInt(batchEnd.replace(/\D/g, ''), 10);
-    const res = onBatchCreate(batchType, s, end, batchModel);
+    const s = parseStrictTagNumber(batchStart);
+    const end = parseStrictTagNumber(batchEnd);
+    if (s === null || end === null) {
+      setBatchMsg('Informe códigos inteiros válidos estritamente entre 001 e 500.');
+      return;
+    }
+    const res = await onBatchCreate(batchType, s, end, batchModel);
     if (res.error) {
       setBatchMsg(res.error);
       return;
@@ -278,10 +266,10 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
     );
   };
 
-  const handleSingleSubmit = (e: React.FormEvent) => {
+  const handleSingleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setSingleErr(null);
-    const res = onCreateSingle(
+    const res = await onCreateSingle(
       singleType,
       singleCode,
       singleModel,
@@ -313,21 +301,23 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
         </div>
 
         <div className="flex flex-wrap gap-2">
-          <button
-            type="button"
-            onClick={() => {
-              setSelectionMode((v) => !v);
-              setSelectedIds(new Set());
-            }}
-            className={`inline-flex items-center gap-1.5 rounded-xl border px-4 py-2.5 text-xs font-bold transition ${
-              selectionMode
-                ? 'border-rose-300 bg-rose-50 text-rose-700'
-                : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
-            }`}
-          >
-            <Trash2 className="h-4 w-4" />
-            {selectionMode ? 'Cancelar Seleção' : 'Excluir Vários'}
-          </button>
+          {canDelete && (
+            <button
+              type="button"
+              onClick={() => {
+                setSelectionMode((v) => !v);
+                setSelectedIds(new Set());
+              }}
+              className={`inline-flex items-center gap-1.5 rounded-xl border px-4 py-2.5 text-xs font-bold transition ${
+                selectionMode
+                  ? 'border-rose-300 bg-rose-50 text-rose-700'
+                  : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+              }`}
+            >
+              <Trash2 className="h-4 w-4" />
+              {selectionMode ? 'Cancelar Seleção' : 'Excluir Vários'}
+            </button>
+          )}
 
           <button
             type="button"
@@ -355,7 +345,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
         </div>
       </div>
 
-      {selectionMode && (
+      {canDelete && selectionMode && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs">
           <div className="flex flex-wrap items-center gap-2">
             <span className="font-bold text-rose-900">
@@ -407,9 +397,9 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
         <div className="flex flex-wrap gap-2">
           {(
             [
-              ['all', `Todos (${filteredList.length})`],
-              ['chromebook', `Chromebooks (${filteredChromebooks.length})`],
-              ['charger', `Carregadores (${filteredChargers.length})`],
+              ['all', `Todos (${counts.all})`],
+              ['chromebook', `Chromebooks (${counts.chromebook})`],
+              ['charger', `Carregadores (${counts.charger})`],
             ] as Array<['all' | EquipmentType, string]>
           ).map(([val, label]) => (
             <button
@@ -548,7 +538,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
               </button>
             </div>
 
-            <form onSubmit={handleBatchSubmit} className="space-y-4 p-5">
+            <form onSubmit={handleBatchSubmit} noValidate className="space-y-4 p-5">
               <div>
                 <label className="mb-1 block text-xs font-bold text-slate-700">
                   Tipo de Equipamento
@@ -759,8 +749,13 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
         onClose={() => setScannerOpen(false)}
         onDetected={(raw) => {
           const parsed = parseScannedCode(raw);
+          if (!parsed.valid) {
+            setSingleErr('QR Code inválido: use uma etiqueta entre 001 e 500.');
+            return;
+          }
+          setSingleErr(null);
           if (parsed.detectedType) setSingleType(parsed.detectedType);
-          setSingleCode(parsed.valid ? parsed.code : raw.replace(/\D/g, '').slice(0, 3));
+          setSingleCode(parsed.code);
         }}
       />
     </div>
