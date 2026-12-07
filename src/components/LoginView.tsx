@@ -1,19 +1,70 @@
-import React, { useEffect, useState } from 'react';
-import { AlertCircle, Eye, EyeOff, Loader2, Lock, Mail, ShieldAlert } from 'lucide-react';
-import type { LoginResult } from '../features/auth/authService';
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  AlertCircle,
+  ArrowLeft,
+  CheckCircle2,
+  Eye,
+  EyeOff,
+  Loader2,
+  Lock,
+  Mail,
+  ShieldAlert,
+} from 'lucide-react';
+import type { AuthActionResult, LoginResult } from '../features/auth/authService';
+
+type LoginMode = 'login' | 'forgot' | 'recovery';
 
 interface LoginViewProps {
   isConfigured: boolean;
   onLogin: (email: string, password: string) => Promise<LoginResult>;
+  recoveryMode?: boolean;
+  initialNotice?: string | null;
+  initialError?: string | null;
+  onClearInitialMessages?: () => void;
+  onRequestPasswordReset?: (email: string) => Promise<AuthActionResult>;
+  onCompletePasswordRecovery?: (
+    newPassword: string,
+    confirmPassword: string
+  ) => Promise<AuthActionResult>;
+  onCancelRecovery?: () => Promise<void>;
 }
 
-export const LoginView: React.FC<LoginViewProps> = ({ isConfigured, onLogin }) => {
+export const LoginView: React.FC<LoginViewProps> = ({
+  isConfigured,
+  onLogin,
+  recoveryMode = false,
+  initialNotice = null,
+  initialError = null,
+  onClearInitialMessages,
+  onRequestPasswordReset,
+  onCompletePasswordRecovery,
+  onCancelRecovery,
+}) => {
+  const [mode, setMode] = useState<LoginMode>('login');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
+
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [showNewPassword, setShowNewPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
+
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [cooldownSeconds, setCooldownSeconds] = useState(0);
+
+  const effectiveMode: LoginMode = recoveryMode ? 'recovery' : mode;
+  const modeHeadingRef = useRef<HTMLHeadingElement | null>(null);
+  const prevEffectiveModeRef = useRef<LoginMode>(effectiveMode);
+
+  useEffect(() => {
+    if (prevEffectiveModeRef.current !== effectiveMode) {
+      prevEffectiveModeRef.current = effectiveMode;
+      modeHeadingRef.current?.focus();
+    }
+  }, [effectiveMode]);
 
   useEffect(() => {
     if (cooldownSeconds <= 0) return;
@@ -23,12 +74,15 @@ export const LoginView: React.FC<LoginViewProps> = ({ isConfigured, onLogin }) =
     return () => window.clearInterval(timer);
   }, [cooldownSeconds]);
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleLoginSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (submitting || cooldownSeconds > 0) return;
 
     setSubmitting(true);
     setError(null);
+    setNotice(null);
+    onClearInitialMessages?.();
+
     try {
       const res = await onLogin(email, password);
       if (!res.ok) {
@@ -44,7 +98,94 @@ export const LoginView: React.FC<LoginViewProps> = ({ isConfigured, onLogin }) =
     }
   };
 
-  const isDisabled = submitting || cooldownSeconds > 0 || !isConfigured;
+  const handleForgotSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (submitting || cooldownSeconds > 0 || !onRequestPasswordReset) return;
+
+    setSubmitting(true);
+    setError(null);
+    setNotice(null);
+
+    try {
+      const res = await onRequestPasswordReset(email);
+      if (res.ok) {
+        setNotice(
+          res.message ??
+            'Se este e-mail estiver cadastrado e ativo, você receberá um link para redefinir sua senha em instantes.'
+        );
+        if (res.retryAfterSeconds && res.retryAfterSeconds > 0) {
+          setCooldownSeconds(res.retryAfterSeconds);
+        }
+      } else {
+        setError(res.error ?? 'Não foi possível solicitar a recuperação de senha.');
+        if (res.retryAfterSeconds && res.retryAfterSeconds > 0) {
+          setCooldownSeconds(res.retryAfterSeconds);
+        }
+      }
+    } catch {
+      setError('Falha de comunicação com o servidor de autenticação.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleRecoverySubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (submitting || !onCompletePasswordRecovery) return;
+
+    setSubmitting(true);
+    setError(null);
+    setNotice(null);
+
+    try {
+      const res = await onCompletePasswordRecovery(newPassword, confirmPassword);
+      if (res.ok) {
+        setNewPassword('');
+        setConfirmPassword('');
+        setMode('login');
+      } else {
+        setError(res.error ?? 'Não foi possível redefinir a senha.');
+      }
+    } catch {
+      setError('Falha de comunicação com o servidor de autenticação.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleOpenForgot = () => {
+    setError(null);
+    setNotice(null);
+    setCooldownSeconds(0);
+    onClearInitialMessages?.();
+    setMode('forgot');
+  };
+
+  const handleBackToLogin = () => {
+    setError(null);
+    setNotice(null);
+    setCooldownSeconds(0);
+    setMode('login');
+  };
+
+  const handleCancelRecoveryClick = async () => {
+    if (submitting) return;
+    setSubmitting(true);
+    setError(null);
+    setNotice(null);
+    setNewPassword('');
+    setConfirmPassword('');
+    try {
+      await onCancelRecovery?.();
+      setMode('login');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const activeError = error ?? (effectiveMode === 'login' ? initialError : null);
+  const activeNotice = notice ?? (effectiveMode === 'login' ? initialNotice : null);
+  const isSubmitDisabled = submitting || cooldownSeconds > 0 || !isConfigured;
 
   return (
     <main className="grid min-h-screen grid-cols-1 bg-anglo-ice lg:grid-cols-12">
@@ -99,12 +240,50 @@ export const LoginView: React.FC<LoginViewProps> = ({ isConfigured, onLogin }) =
       {/* Operational login form column */}
       <section className="flex flex-col items-center justify-start px-5 py-6 sm:px-8 lg:col-span-7 lg:justify-center lg:px-16 lg:py-10">
         <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 sm:p-8">
-          <h2 className="text-xl font-bold tracking-[-0.015em] text-slate-900 sm:text-2xl">
-            Entrar no painel de TI
-          </h2>
-          <p className="mt-1.5 text-sm text-slate-600">
-            Use seu e-mail institucional cadastrado pelo administrador para continuar.
-          </p>
+          {effectiveMode === 'login' && (
+            <>
+              <h2
+                ref={modeHeadingRef}
+                tabIndex={-1}
+                className="text-xl font-bold tracking-[-0.015em] text-slate-900 focus:outline-none sm:text-2xl"
+              >
+                Entrar no painel de TI
+              </h2>
+              <p className="mt-1.5 text-sm text-slate-600">
+                Use seu e-mail institucional cadastrado pelo administrador para continuar.
+              </p>
+            </>
+          )}
+
+          {effectiveMode === 'forgot' && (
+            <>
+              <h2
+                ref={modeHeadingRef}
+                tabIndex={-1}
+                className="text-xl font-bold tracking-[-0.015em] text-slate-900 focus:outline-none sm:text-2xl"
+              >
+                Recuperar senha
+              </h2>
+              <p className="mt-1.5 text-sm text-slate-600">
+                Informe seu e-mail institucional para receber o link de redefinição de senha.
+              </p>
+            </>
+          )}
+
+          {effectiveMode === 'recovery' && (
+            <>
+              <h2
+                ref={modeHeadingRef}
+                tabIndex={-1}
+                className="text-xl font-bold tracking-[-0.015em] text-slate-900 focus:outline-none sm:text-2xl"
+              >
+                Definir nova senha
+              </h2>
+              <p className="mt-1.5 text-sm text-slate-600">
+                Crie uma nova senha com pelo menos 8 caracteres. Após salvar, faça login novamente.
+              </p>
+            </>
+          )}
 
           {!isConfigured && (
             <div
@@ -123,99 +302,293 @@ export const LoginView: React.FC<LoginViewProps> = ({ isConfigured, onLogin }) =
             </div>
           )}
 
-          {error && (
+          {activeNotice && (
+            <div
+              role="status"
+              aria-live="polite"
+              className="mt-4 flex items-start gap-2.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-sm text-emerald-950"
+            >
+              <CheckCircle2
+                className="mt-0.5 h-4 w-4 shrink-0 text-emerald-700"
+                aria-hidden="true"
+              />
+              <span>{activeNotice}</span>
+            </div>
+          )}
+
+          {activeError && (
             <div
               role="alert"
               aria-live="assertive"
               className="mt-4 flex items-start gap-2.5 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-sm text-rose-900"
             >
               <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-anglo-red" aria-hidden="true" />
-              <span>{error}</span>
+              <span>{activeError}</span>
             </div>
           )}
 
-          <form onSubmit={handleSubmit} noValidate className="mt-5 space-y-4">
-            <div>
-              <label htmlFor="login-email" className="block text-sm font-semibold text-slate-800">
-                E-mail institucional
-              </label>
-              <div className="relative mt-1.5">
-                <Mail
-                  className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-600"
-                  aria-hidden="true"
-                />
-                <input
-                  id="login-email"
-                  name="email"
-                  type="email"
-                  required
-                  autoComplete="email"
-                  inputMode="email"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="nome@escola.com.br"
-                  className="h-11 w-full rounded-xl border border-slate-500 bg-white pl-10 pr-3.5 text-sm text-slate-900 placeholder:text-slate-500 focus:border-anglo-navy focus:outline-none focus:ring-2 focus:ring-anglo-navy/25"
-                />
-              </div>
-            </div>
+          {effectiveMode === 'login' && (
+            <>
+              <form onSubmit={handleLoginSubmit} noValidate className="mt-5 space-y-4">
+                <div>
+                  <label htmlFor="login-email" className="block text-sm font-semibold text-slate-800">
+                    E-mail institucional
+                  </label>
+                  <div className="relative mt-1.5">
+                    <Mail
+                      className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-600"
+                      aria-hidden="true"
+                    />
+                    <input
+                      id="login-email"
+                      name="email"
+                      type="email"
+                      required
+                      autoComplete="email"
+                      inputMode="email"
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      placeholder="nome@escola.com.br"
+                      className="h-11 w-full rounded-xl border border-slate-500 bg-white pl-10 pr-3.5 text-sm text-slate-900 placeholder:text-slate-500 focus:border-anglo-navy focus:outline-none focus:ring-2 focus:ring-anglo-navy/25"
+                    />
+                  </div>
+                </div>
 
-            <div>
-              <label htmlFor="login-password" className="block text-sm font-semibold text-slate-800">
-                Senha
-              </label>
-              <div className="relative mt-1.5 flex h-11 items-center overflow-hidden rounded-xl border border-slate-500 bg-white focus-within:border-anglo-navy focus-within:ring-2 focus-within:ring-anglo-navy/25">
-                <Lock
-                  className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-600"
-                  aria-hidden="true"
-                />
-                <input
-                  id="login-password"
-                  name="password"
-                  type={showPassword ? 'text' : 'password'}
-                  required
-                  minLength={8}
-                  autoComplete="current-password"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="Digite sua senha"
-                  className="h-full w-full border-0 bg-transparent pl-10 pr-2 text-sm text-slate-900 placeholder:text-slate-500 focus:outline-none"
-                />
+                <div>
+                  <label
+                    htmlFor="login-password"
+                    className="block text-sm font-semibold text-slate-800"
+                  >
+                    Senha
+                  </label>
+                  <div className="relative mt-1.5 flex h-11 items-center overflow-hidden rounded-xl border border-slate-500 bg-white focus-within:border-anglo-navy focus-within:ring-2 focus-within:ring-anglo-navy/25">
+                    <Lock
+                      className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-600"
+                      aria-hidden="true"
+                    />
+                    <input
+                      id="login-password"
+                      name="password"
+                      type={showPassword ? 'text' : 'password'}
+                      required
+                      minLength={8}
+                      autoComplete="current-password"
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      placeholder="Digite sua senha"
+                      className="h-full w-full border-0 bg-transparent pl-10 pr-2 text-sm text-slate-900 placeholder:text-slate-500 focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword((prev) => !prev)}
+                      aria-label={showPassword ? 'Ocultar senha' : 'Mostrar senha'}
+                      className="inline-flex h-11 w-11 shrink-0 items-center justify-center text-slate-700 hover:bg-slate-100 hover:text-slate-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-anglo-navy"
+                    >
+                      {showPassword ? (
+                        <EyeOff className="h-4 w-4" aria-hidden="true" />
+                      ) : (
+                        <Eye className="h-4 w-4" aria-hidden="true" />
+                      )}
+                    </button>
+                  </div>
+                </div>
+
                 <button
-                  type="button"
-                  onClick={() => setShowPassword((prev) => !prev)}
-                  aria-label={showPassword ? 'Ocultar senha' : 'Mostrar senha'}
-                  className="inline-flex h-11 w-11 shrink-0 items-center justify-center text-slate-700 hover:bg-slate-100 hover:text-slate-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-anglo-navy"
+                  type="submit"
+                  disabled={isSubmitDisabled}
+                  className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-anglo-navy px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-anglo-blue focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-anglo-navy disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-700"
                 >
-                  {showPassword ? (
-                    <EyeOff className="h-4 w-4" aria-hidden="true" />
+                  {submitting ? (
+                    <>
+                      <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                      Validando acesso...
+                    </>
+                  ) : cooldownSeconds > 0 ? (
+                    <span className="tabular-nums">Aguarde {cooldownSeconds}s</span>
                   ) : (
-                    <Eye className="h-4 w-4" aria-hidden="true" />
+                    'Entrar no sistema'
                   )}
                 </button>
+              </form>
+
+              <div className="mt-4 border-t border-slate-100 pt-3">
+                <button
+                  type="button"
+                  onClick={handleOpenForgot}
+                  className="inline-flex min-h-[44px] items-center text-sm font-semibold text-anglo-navy underline decoration-anglo-navy/60 underline-offset-4 hover:decoration-anglo-navy focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-anglo-navy"
+                >
+                  Esqueci minha senha
+                </button>
+                <p className="mt-1 text-xs leading-relaxed text-slate-600">
+                  Precisa de acesso? Solicite ao administrador de TI da unidade.
+                </p>
               </div>
-            </div>
+            </>
+          )}
 
-            <button
-              type="submit"
-              disabled={isDisabled}
-              className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-anglo-navy px-4 text-sm font-semibold text-white transition hover:bg-anglo-blue focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-anglo-navy disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-700"
-            >
-              {submitting ? (
-                <>
-                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-                  Validando acesso...
-                </>
-              ) : cooldownSeconds > 0 ? (
-                <span className="tabular-nums">Aguarde {cooldownSeconds}s</span>
-              ) : (
-                'Entrar no sistema'
-              )}
-            </button>
-          </form>
+          {effectiveMode === 'forgot' && (
+            <form onSubmit={handleForgotSubmit} noValidate className="mt-5 space-y-4">
+              <div>
+                <label htmlFor="forgot-email" className="block text-sm font-semibold text-slate-800">
+                  E-mail institucional
+                </label>
+                <div className="relative mt-1.5">
+                  <Mail
+                    className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-600"
+                    aria-hidden="true"
+                  />
+                  <input
+                    id="forgot-email"
+                    name="email"
+                    type="email"
+                    required
+                    autoComplete="email"
+                    inputMode="email"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="nome@escola.com.br"
+                    className="h-11 w-full rounded-xl border border-slate-500 bg-white pl-10 pr-3.5 text-sm text-slate-900 placeholder:text-slate-500 focus:border-anglo-navy focus:outline-none focus:ring-2 focus:ring-anglo-navy/25"
+                  />
+                </div>
+              </div>
 
-          <p className="mt-5 border-t border-slate-100 pt-4 text-xs leading-relaxed text-slate-600">
-            Esqueceu sua senha ou precisa de acesso? Solicite ao administrador de TI da unidade.
-          </p>
+              <button
+                type="submit"
+                disabled={isSubmitDisabled || !onRequestPasswordReset}
+                className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-anglo-navy px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-anglo-blue focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-anglo-navy disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-700"
+              >
+                {submitting ? (
+                  <>
+                    <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                    Enviando...
+                  </>
+                ) : cooldownSeconds > 0 ? (
+                  <span className="tabular-nums">Aguarde {cooldownSeconds}s</span>
+                ) : (
+                  'Enviar link de recuperação'
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={handleBackToLogin}
+                className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-4 text-sm font-semibold text-slate-800 transition hover:bg-slate-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-anglo-navy"
+              >
+                <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+                Voltar ao login
+              </button>
+            </form>
+          )}
+
+          {effectiveMode === 'recovery' && (
+            <form onSubmit={handleRecoverySubmit} noValidate className="mt-5 space-y-4">
+              <div>
+                <label
+                  htmlFor="recovery-new-password"
+                  className="block text-sm font-semibold text-slate-800"
+                >
+                  Nova senha
+                </label>
+                <div className="relative mt-1.5 flex h-11 items-center overflow-hidden rounded-xl border border-slate-500 bg-white focus-within:border-anglo-navy focus-within:ring-2 focus-within:ring-anglo-navy/25">
+                  <Lock
+                    className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-600"
+                    aria-hidden="true"
+                  />
+                  <input
+                    id="recovery-new-password"
+                    name="newPassword"
+                    type={showNewPassword ? 'text' : 'password'}
+                    required
+                    minLength={8}
+                    autoComplete="new-password"
+                    value={newPassword}
+                    onChange={(e) => setNewPassword(e.target.value)}
+                    placeholder="Mínimo 8 caracteres"
+                    className="h-full w-full border-0 bg-transparent pl-10 pr-2 text-sm text-slate-900 placeholder:text-slate-500 focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowNewPassword((prev) => !prev)}
+                    aria-label={showNewPassword ? 'Ocultar nova senha' : 'Mostrar nova senha'}
+                    className="inline-flex h-11 w-11 shrink-0 items-center justify-center text-slate-700 hover:bg-slate-100 hover:text-slate-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-anglo-navy"
+                  >
+                    {showNewPassword ? (
+                      <EyeOff className="h-4 w-4" aria-hidden="true" />
+                    ) : (
+                      <Eye className="h-4 w-4" aria-hidden="true" />
+                    )}
+                  </button>
+                </div>
+              </div>
+
+              <div>
+                <label
+                  htmlFor="recovery-confirm-password"
+                  className="block text-sm font-semibold text-slate-800"
+                >
+                  Confirmar nova senha
+                </label>
+                <div className="relative mt-1.5 flex h-11 items-center overflow-hidden rounded-xl border border-slate-500 bg-white focus-within:border-anglo-navy focus-within:ring-2 focus-within:ring-anglo-navy/25">
+                  <Lock
+                    className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-600"
+                    aria-hidden="true"
+                  />
+                  <input
+                    id="recovery-confirm-password"
+                    name="confirmPassword"
+                    type={showConfirmPassword ? 'text' : 'password'}
+                    required
+                    minLength={8}
+                    autoComplete="new-password"
+                    value={confirmPassword}
+                    onChange={(e) => setConfirmPassword(e.target.value)}
+                    placeholder="Repita a nova senha"
+                    className="h-full w-full border-0 bg-transparent pl-10 pr-2 text-sm text-slate-900 placeholder:text-slate-500 focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowConfirmPassword((prev) => !prev)}
+                    aria-label={
+                      showConfirmPassword
+                        ? 'Ocultar confirmação de senha'
+                        : 'Mostrar confirmação de senha'
+                    }
+                    className="inline-flex h-11 w-11 shrink-0 items-center justify-center text-slate-700 hover:bg-slate-100 hover:text-slate-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-anglo-navy"
+                  >
+                    {showConfirmPassword ? (
+                      <EyeOff className="h-4 w-4" aria-hidden="true" />
+                    ) : (
+                      <Eye className="h-4 w-4" aria-hidden="true" />
+                    )}
+                  </button>
+                </div>
+              </div>
+
+              <button
+                type="submit"
+                disabled={submitting || !isConfigured || !onCompletePasswordRecovery}
+                className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-anglo-navy px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-anglo-blue focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-anglo-navy disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-700"
+              >
+                {submitting ? (
+                  <>
+                    <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                    Salvando senha...
+                  </>
+                ) : (
+                  'Salvar nova senha'
+                )}
+              </button>
+
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={() => void handleCancelRecoveryClick()}
+                className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-4 text-sm font-semibold text-slate-800 transition hover:bg-slate-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-anglo-navy disabled:opacity-50"
+              >
+                Cancelar e voltar ao login
+              </button>
+            </form>
+          )}
         </div>
 
         <p className="mt-4 max-w-md text-center text-xs leading-relaxed text-slate-600 lg:hidden">

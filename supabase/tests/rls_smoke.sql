@@ -64,6 +64,7 @@ declare
   v_borrower      text;
   v_paths         text[];
   v_cnt           integer;
+  v_email         text;
 begin
   insert into auth.users (id, email) values
     (v_admin_id,  'rls-admin@test.local'),
@@ -353,6 +354,37 @@ begin
   if array_length(v_paths, 1) <> 2 then
     raise exception 'FAIL: purge_expired_custody_media expected 2 paths, got %', coalesce(array_length(v_paths, 1), 0);
   end if;
+
+  -- Auth email update syncs public.profiles.email and writes audit_logs; operator still cannot update profiles directly
+  reset role;
+  update auth.users
+  set email = '  Rls-Oper-Updated@Test.Local  '
+  where id = v_oper_id;
+
+  select email into v_email
+  from public.profiles
+  where id = v_oper_id;
+  if v_email <> 'rls-oper-updated@test.local' then
+    raise exception 'FAIL: auth.users email update did not sync public.profiles.email (got %)', coalesce(v_email, '<null>');
+  end if;
+
+  select count(*) into v_cnt
+  from public.audit_logs
+  where entity = 'profiles'
+    and entity_id = v_oper_id
+    and action = 'UPDATE'
+    and after_data->>'email' = 'rls-oper-updated@test.local';
+  if v_cnt < 1 then
+    raise exception 'FAIL: profile email sync did not record UPDATE in audit_logs';
+  end if;
+
+  perform set_config('request.jwt.claims', json_build_object('sub', v_oper_id::text, 'role', 'authenticated')::text, true);
+  execute 'set local role authenticated';
+  update public.profiles set email = 'hijack@test.local' where id = v_oper_id;
+  if found then
+    raise exception 'FAIL: operator updated public.profiles directly';
+  end if;
+  reset role;
 end $$;
 
 rollback;
