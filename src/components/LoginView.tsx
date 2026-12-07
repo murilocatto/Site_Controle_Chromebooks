@@ -1,106 +1,227 @@
-import React, { useState } from 'react';
-import { Laptop, Lock, Mail } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { AlertCircle, Eye, EyeOff, Loader2, Lock, Mail, ShieldAlert } from 'lucide-react';
+import type { LoginResult } from '../features/auth/authService';
 
 interface LoginViewProps {
-  onLogin: (email: string, password: string) => { ok: boolean; error?: string };
+  isConfigured: boolean;
+  onLogin: (email: string, password: string) => Promise<LoginResult>;
 }
 
-export const LoginView: React.FC<LoginViewProps> = ({ onLogin }) => {
+export const LoginView: React.FC<LoginViewProps> = ({ isConfigured, onLogin }) => {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [cooldownSeconds, setCooldownSeconds] = useState(0);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  useEffect(() => {
+    if (cooldownSeconds <= 0) return;
+    const timer = window.setInterval(() => {
+      setCooldownSeconds((prev) => (prev <= 1 ? 0 : prev - 1));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [cooldownSeconds]);
+
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (submitting) return;
+    if (submitting || cooldownSeconds > 0) return;
+
     setSubmitting(true);
     setError(null);
-    const res = onLogin(email, password);
-    if (!res.ok) {
-      setError(res.error ?? 'Falha ao autenticar.');
+    try {
+      const res = await onLogin(email, password);
+      if (!res.ok) {
+        setError(res.error ?? 'Não foi possível autenticar. Tente novamente.');
+        if (res.retryAfterSeconds && res.retryAfterSeconds > 0) {
+          setCooldownSeconds(res.retryAfterSeconds);
+        }
+      }
+    } catch {
+      setError('Falha de comunicação com o servidor de autenticação.');
+    } finally {
+      setSubmitting(false);
     }
-    setSubmitting(false);
   };
 
+  const isDisabled = submitting || cooldownSeconds > 0 || !isConfigured;
+
   return (
-    <div className="flex min-h-screen flex-col justify-center bg-gradient-to-br from-anglo-navy via-anglo-blue to-slate-900 px-4 py-10">
-      <div className="mx-auto w-full max-w-md">
-        <div className="mb-6 text-center text-white">
-          <div className="mx-auto mb-3 flex h-16 w-16 items-center justify-center rounded-2xl bg-white/10 shadow-lg ring-1 ring-white/20 backdrop-blur">
-            <Laptop className="h-9 w-9 text-white" />
+    <main className="grid min-h-screen grid-cols-1 bg-anglo-ice lg:grid-cols-12">
+      {/* Institutional left column (compact on mobile so login CTA stays above 844px fold) */}
+      <section className="flex flex-col justify-between bg-anglo-navy px-5 py-5 text-white sm:px-8 lg:col-span-5 lg:px-12 lg:py-12">
+        <div>
+          <div className="flex items-center gap-3">
+            <svg
+              width="32"
+              height="32"
+              viewBox="0 0 36 36"
+              fill="none"
+              xmlns="http://www.w3.org/2000/svg"
+              aria-hidden="true"
+              className="shrink-0 lg:h-9 lg:w-9"
+            >
+              <rect width="36" height="36" rx="8" fill="#163A6B" />
+              <rect x="7" y="10" width="22" height="14" rx="2" stroke="#FFFFFF" strokeWidth="2" />
+              <path d="M4 27H32" stroke="#C8102E" strokeWidth="2.5" strokeLinecap="round" />
+            </svg>
+            <span className="text-sm font-semibold tracking-tight text-white">
+              Colégio Anglo Emílio Ribas
+            </span>
           </div>
-          <span className="inline-block rounded-full bg-anglo-red px-3 py-0.5 text-[11px] font-bold uppercase tracking-wider text-white">
-            Setor de TI — Unidade Única
-          </span>
-          <h1 className="mt-2 text-2xl font-extrabold tracking-tight">
-            Colégio Anglo Emílio Ribas
+
+          <h1 className="mt-4 text-2xl font-bold tracking-[-0.015em] text-white sm:text-3xl lg:mt-16 lg:text-4xl">
+            Anglo ChromeControl
           </h1>
-          <p className="text-sm text-blue-100">
-            Anglo Pindamonhangaba • Controle de Chromebooks e Carregadores
+          <p className="mt-2 max-w-md text-sm leading-relaxed text-[#D7E2F0] lg:mt-4 lg:text-base">
+            Controle patrimonial de Chromebooks e carregadores da unidade Anglo Pindamonhangaba,
+            etiquetas <span className="tabular-nums font-semibold text-white">001</span> a{' '}
+            <span className="tabular-nums font-semibold text-white">500</span>.
           </p>
         </div>
 
-        <div className="overflow-hidden rounded-3xl bg-white shadow-2xl">
-          <div className="h-1.5 w-full bg-anglo-red" />
-          <form onSubmit={handleSubmit} className="space-y-4 p-6 sm:p-8">
-            <div>
-              <h2 className="text-lg font-bold text-slate-900">Acesso da Equipe de TI</h2>
-              <p className="text-xs text-slate-500">
-                Entre com seu e-mail institucional para gerenciar entregas e inventário.
-              </p>
-            </div>
+        <dl className="hidden grid-cols-2 gap-6 border-t border-white/15 pt-6 text-xs text-[#D7E2F0] lg:mt-12 lg:grid">
+          <div>
+            <dt className="font-semibold text-white">Acesso restrito</dt>
+            <dd className="mt-1 leading-relaxed">
+              Contas institucionais do setor de TI com autorização por papel no servidor.
+            </dd>
+          </div>
+          <div>
+            <dt className="font-semibold text-white">Auditoria e LGPD</dt>
+            <dd className="mt-1 leading-relaxed">
+              Registros imutáveis no banco e termos em armazenamento privado com URL temporária.
+            </dd>
+          </div>
+        </dl>
+      </section>
 
-            {error && (
-              <div className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-700">
-                {error}
+      {/* Operational login form column */}
+      <section className="flex flex-col items-center justify-start px-5 py-6 sm:px-8 lg:col-span-7 lg:justify-center lg:px-16 lg:py-10">
+        <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 sm:p-8">
+          <h2 className="text-xl font-bold tracking-[-0.015em] text-slate-900 sm:text-2xl">
+            Entrar no painel de TI
+          </h2>
+          <p className="mt-1.5 text-sm text-slate-600">
+            Use seu e-mail institucional cadastrado pelo administrador para continuar.
+          </p>
+
+          {!isConfigured && (
+            <div
+              role="status"
+              className="mt-4 flex items-start gap-3 rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-sm text-amber-950"
+            >
+              <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" aria-hidden="true" />
+              <div>
+                <p className="font-semibold">Ambiente de autenticação pendente</p>
+                <p className="mt-0.5 text-xs leading-relaxed text-amber-900">
+                  Defina <code className="font-mono font-semibold">VITE_SUPABASE_URL</code> e{' '}
+                  <code className="font-mono font-semibold">VITE_SUPABASE_ANON_KEY</code> no{' '}
+                  <code className="font-mono">.env</code> local para liberar o login.
+                </p>
               </div>
-            )}
+            </div>
+          )}
 
-            <div className="space-y-1.5">
-              <label className="block text-xs font-semibold text-slate-700">
-                E-mail da TI
+          {error && (
+            <div
+              role="alert"
+              aria-live="assertive"
+              className="mt-4 flex items-start gap-2.5 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-sm text-rose-900"
+            >
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-anglo-red" aria-hidden="true" />
+              <span>{error}</span>
+            </div>
+          )}
+
+          <form onSubmit={handleSubmit} noValidate className="mt-5 space-y-4">
+            <div>
+              <label htmlFor="login-email" className="block text-sm font-semibold text-slate-800">
+                E-mail institucional
               </label>
-              <div className="relative">
-                <Mail className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+              <div className="relative mt-1.5">
+                <Mail
+                  className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-600"
+                  aria-hidden="true"
+                />
                 <input
+                  id="login-email"
+                  name="email"
                   type="email"
                   required
                   autoComplete="email"
+                  inputMode="email"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  placeholder="ti@anglopinda.com.br"
-                  className="w-full rounded-xl border border-slate-300 py-2.5 pl-10 pr-3.5 text-sm text-slate-900 focus:border-anglo-blue focus:outline-none focus:ring-2 focus:ring-anglo-blue/20"
+                  placeholder="nome@escola.com.br"
+                  className="h-11 w-full rounded-xl border border-slate-500 bg-white pl-10 pr-3.5 text-sm text-slate-900 placeholder:text-slate-500 focus:border-anglo-navy focus:outline-none focus:ring-2 focus:ring-anglo-navy/25"
                 />
               </div>
             </div>
 
-            <div className="space-y-1.5">
-              <label className="block text-xs font-semibold text-slate-700">Senha</label>
-              <div className="relative">
-                <Lock className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+            <div>
+              <label htmlFor="login-password" className="block text-sm font-semibold text-slate-800">
+                Senha
+              </label>
+              <div className="relative mt-1.5 flex h-11 items-center overflow-hidden rounded-xl border border-slate-500 bg-white focus-within:border-anglo-navy focus-within:ring-2 focus-within:ring-anglo-navy/25">
+                <Lock
+                  className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-600"
+                  aria-hidden="true"
+                />
                 <input
-                  type="password"
+                  id="login-password"
+                  name="password"
+                  type={showPassword ? 'text' : 'password'}
                   required
+                  minLength={8}
                   autoComplete="current-password"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  placeholder="••••••••"
-                  className="w-full rounded-xl border border-slate-300 py-2.5 pl-10 pr-3.5 text-sm text-slate-900 focus:border-anglo-blue focus:outline-none focus:ring-2 focus:ring-anglo-blue/20"
+                  placeholder="Digite sua senha"
+                  className="h-full w-full border-0 bg-transparent pl-10 pr-2 text-sm text-slate-900 placeholder:text-slate-500 focus:outline-none"
                 />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((prev) => !prev)}
+                  aria-label={showPassword ? 'Ocultar senha' : 'Mostrar senha'}
+                  className="inline-flex h-11 w-11 shrink-0 items-center justify-center text-slate-700 hover:bg-slate-100 hover:text-slate-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-anglo-navy"
+                >
+                  {showPassword ? (
+                    <EyeOff className="h-4 w-4" aria-hidden="true" />
+                  ) : (
+                    <Eye className="h-4 w-4" aria-hidden="true" />
+                  )}
+                </button>
               </div>
             </div>
 
             <button
               type="submit"
-              disabled={submitting}
-              className="w-full rounded-xl bg-anglo-navy py-3 text-sm font-bold text-white shadow-md transition hover:bg-anglo-blue active:scale-[0.99] disabled:opacity-50"
+              disabled={isDisabled}
+              className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-anglo-navy px-4 text-sm font-semibold text-white transition hover:bg-anglo-blue focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-anglo-navy disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-700"
             >
-              {submitting ? 'Entrando...' : 'Entrar no Sistema'}
+              {submitting ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                  Validando acesso...
+                </>
+              ) : cooldownSeconds > 0 ? (
+                <span className="tabular-nums">Aguarde {cooldownSeconds}s</span>
+              ) : (
+                'Entrar no sistema'
+              )}
             </button>
           </form>
+
+          <p className="mt-5 border-t border-slate-100 pt-4 text-xs leading-relaxed text-slate-600">
+            Esqueceu sua senha ou precisa de acesso? Solicite ao administrador de TI da unidade.
+          </p>
         </div>
-      </div>
-    </div>
+
+        <p className="mt-4 max-w-md text-center text-xs leading-relaxed text-slate-600 lg:hidden">
+          Acesso restrito ao setor de TI com auditoria no servidor e termos protegidos por LGPD.
+        </p>
+      </section>
+    </main>
   );
 };

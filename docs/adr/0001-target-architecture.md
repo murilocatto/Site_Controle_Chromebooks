@@ -1,7 +1,7 @@
 # ADR 0001: Arquitetura Alvo do Anglo ChromeControl v1
 
 - **Data:** 2026-12-04
-- **Status:** Proposto (aguardando aprovacao do usuario antes da Fatia 1)
+- **Status:** Aceito (aprovado pelo usuario em 2026-12-04)
 
 ## Contexto
 A versao legada (`v0.1.0-legacy`) do Anglo ChromeControl e um SPA/PWA React 18 + Vite 6 + Tailwind 3 sem backend: todo o estado fica num unico registro `main` no IndexedDB do aparelho, a autenticacao compara senhas fixas no cliente com sessao forjavel em `localStorage`, fotos e assinaturas de alunos menores ficam sem controle de acesso ou retencao (LGPD), e `xlsx` 0.18.5 / `jspdf` 2.5.2 possuem vulnerabilidades conhecidas.

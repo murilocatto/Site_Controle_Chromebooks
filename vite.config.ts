@@ -1,18 +1,35 @@
-import { defineConfig } from 'vite';
+import { defineConfig } from 'vitest/config';
 import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
 
 export default defineConfig({
+  server: {
+    host: '127.0.0.1',
+    port: 5173,
+    strictPort: true,
+  },
+  preview: {
+    host: '127.0.0.1',
+    port: 4173,
+    strictPort: true,
+  },
+  test: {
+    environment: 'jsdom',
+    globals: true,
+    setupFiles: ['./src/test/setup.ts'],
+    include: ['src/**/*.test.{ts,tsx}', 'tests/unit/**/*.test.{ts,tsx}'],
+    exclude: ['tests/e2e/**', 'node_modules/**', 'dist/**'],
+  },
   plugins: [
     react(),
     VitePWA({
       registerType: 'autoUpdate',
       includeAssets: ['icon-192.svg', 'icon-512.svg', 'apple-touch-icon.svg'],
       manifest: {
-        name: 'Anglo ChromeControl — Setor de TI',
+        name: 'Anglo ChromeControl - Setor de TI',
         short_name: 'Anglo TI',
         description:
-          'Controle de Chromebooks e carregadores (001–500) do Colégio Anglo Emílio Ribas — Anglo Pindamonhangaba',
+          'Controle de Chromebooks e carregadores (001-500) do Colégio Anglo Emílio Ribas (Anglo Pindamonhangaba)',
         theme_color: '#0F294A',
         background_color: '#F4F6FA',
         display: 'standalone',

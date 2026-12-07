@@ -1,11 +1,12 @@
 import { openDB, IDBPDatabase } from 'idb';
-import { Assignment, Equipment, HistoryEntry, ITUser, UndoSnapshot } from '../types';
+import { Assignment, Equipment, HistoryEntry, UndoSnapshot } from '../types';
 import { createSeedData } from './seedData';
 
 const DB_NAME = 'anglo-chromecontrol-db';
 const DB_VERSION = 1;
 const STORE_STATE = 'app_state';
-const SESSION_KEY = 'anglo_ti_session_user';
+const LEGACY_SESSION_KEY = 'anglo_ti_session_user';
+const LEGACY_FALLBACK_KEY = 'anglo_fallback_state';
 
 export interface PersistedAppState {
   equipments: Equipment[];
@@ -29,6 +30,29 @@ function getDB(): Promise<IDBPDatabase> {
   return dbPromise;
 }
 
+export function clearLegacyLocalSession(): void {
+  try {
+    localStorage.removeItem(LEGACY_SESSION_KEY);
+  } catch {
+    // Ignore storage access errors in restricted environments
+  }
+}
+
+export async function clearLocalCacheOnLogout(): Promise<void> {
+  clearLegacyLocalSession();
+  try {
+    localStorage.removeItem(LEGACY_FALLBACK_KEY);
+  } catch {
+    // Ignore storage access errors
+  }
+  try {
+    const db = await getDB();
+    await db.delete(STORE_STATE, 'main');
+  } catch {
+    // Ignore IndexedDB cleanup errors when unavailable
+  }
+}
+
 export async function loadAppState(): Promise<PersistedAppState> {
   try {
     const db = await getDB();
@@ -49,9 +73,21 @@ export async function loadAppState(): Promise<PersistedAppState> {
     await db.put(STORE_STATE, initial, 'main');
     return initial;
   } catch {
-    const raw = localStorage.getItem('anglo_fallback_state');
-    if (raw) {
-      return JSON.parse(raw) as PersistedAppState;
+    try {
+      const raw = localStorage.getItem(LEGACY_FALLBACK_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw) as Partial<PersistedAppState>;
+        if (parsed && Array.isArray(parsed.equipments)) {
+          return {
+            equipments: parsed.equipments,
+            assignments: Array.isArray(parsed.assignments) ? parsed.assignments : [],
+            history: Array.isArray(parsed.history) ? parsed.history : [],
+            undoStack: Array.isArray(parsed.undoStack) ? parsed.undoStack : [],
+          };
+        }
+      }
+    } catch {
+      // Corrupt fallback state is discarded safely
     }
     const seed = createSeedData();
     return { ...seed, undoStack: [] };
@@ -63,7 +99,11 @@ export async function saveAppState(state: PersistedAppState): Promise<void> {
     const db = await getDB();
     await db.put(STORE_STATE, state, 'main');
   } catch {
-    localStorage.setItem('anglo_fallback_state', JSON.stringify(state));
+    try {
+      localStorage.setItem(LEGACY_FALLBACK_KEY, JSON.stringify(state));
+    } catch {
+      // QuotaExceededError handled without crashing the UI
+    }
   }
 }
 
@@ -83,21 +123,4 @@ export async function clearAllData(): Promise<PersistedAppState> {
   };
   await saveAppState(empty);
   return empty;
-}
-
-export function loadSavedSession(): ITUser | null {
-  try {
-    const raw = localStorage.getItem(SESSION_KEY);
-    return raw ? (JSON.parse(raw) as ITUser) : null;
-  } catch {
-    return null;
-  }
-}
-
-export function saveSession(user: ITUser | null): void {
-  if (!user) {
-    localStorage.removeItem(SESSION_KEY);
-  } else {
-    localStorage.setItem(SESSION_KEY, JSON.stringify(user));
-  }
 }
