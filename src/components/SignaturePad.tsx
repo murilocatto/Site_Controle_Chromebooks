@@ -4,16 +4,28 @@ import { Eraser, PenTool } from 'lucide-react';
 interface SignaturePadProps {
   value: string | null;
   onChange: (dataUrl: string | null) => void;
+  disabled?: boolean;
 }
 
-export const SignaturePad: React.FC<SignaturePadProps> = ({ value, onChange }) => {
+export const SignaturePad: React.FC<SignaturePadProps> = ({
+  value,
+  onChange,
+  disabled = false,
+}) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const drawingRef = useRef(false);
   const hasStrokeRef = useRef(false);
+  const lastEmittedValueRef = useRef<string | null>(null);
+  const initializedRef = useRef(false);
   const [hasInk, setHasInk] = useState<boolean>(Boolean(value));
 
-  // Inicializa o canvas em alta resolução e carrega assinatura existente se houver.
+  // Inicializa o canvas em alta resolução e carrega assinatura existente apenas quando o valor muda externamente.
   useEffect(() => {
+    if (initializedRef.current && value === lastEmittedValueRef.current) {
+      return;
+    }
+
+    let cancelled = false;
     const canvas = canvasRef.current;
     if (!canvas) return;
     const rect = canvas.getBoundingClientRect();
@@ -33,10 +45,16 @@ export const SignaturePad: React.FC<SignaturePadProps> = ({ value, onChange }) =
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
     ctx.strokeStyle = '#0F294A';
+    initializedRef.current = true;
+    lastEmittedValueRef.current = value;
 
     if (value) {
       const img = new Image();
+      if (!value.startsWith('data:')) {
+        img.crossOrigin = 'anonymous';
+      }
       img.onload = () => {
+        if (cancelled) return;
         ctx.drawImage(img, 0, 0, width, height);
         hasStrokeRef.current = true;
         setHasInk(true);
@@ -44,8 +62,16 @@ export const SignaturePad: React.FC<SignaturePadProps> = ({ value, onChange }) =
       img.src = value;
     } else {
       hasStrokeRef.current = false;
-      queueMicrotask(() => setHasInk(false));
+      queueMicrotask(() => {
+        if (!cancelled) {
+          setHasInk(false);
+        }
+      });
     }
+
+    return () => {
+      cancelled = true;
+    };
   }, [value]);
 
   const getCoordinates = (
@@ -60,23 +86,28 @@ export const SignaturePad: React.FC<SignaturePadProps> = ({ value, onChange }) =
   };
 
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (disabled) return;
     e.preventDefault();
     const canvas = canvasRef.current;
     if (!canvas) return;
-    canvas.setPointerCapture(e.pointerId);
+    if (typeof canvas.setPointerCapture === 'function') {
+      canvas.setPointerCapture(e.pointerId);
+    }
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
     const { x, y } = getCoordinates(e);
     ctx.beginPath();
     ctx.moveTo(x, y);
+    ctx.lineTo(x + 0.1, y + 0.1);
+    ctx.stroke();
     drawingRef.current = true;
     hasStrokeRef.current = true;
     setHasInk(true);
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    if (!drawingRef.current) return;
+    if (disabled || !drawingRef.current) return;
     e.preventDefault();
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -89,20 +120,26 @@ export const SignaturePad: React.FC<SignaturePadProps> = ({ value, onChange }) =
   };
 
   const finishStroke = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    if (!drawingRef.current) return;
+    if (disabled || !drawingRef.current) return;
     e.preventDefault();
     drawingRef.current = false;
     const canvas = canvasRef.current;
     if (!canvas) return;
-    if (canvas.hasPointerCapture(e.pointerId)) {
+    if (
+      typeof canvas.hasPointerCapture === 'function' &&
+      canvas.hasPointerCapture(e.pointerId)
+    ) {
       canvas.releasePointerCapture(e.pointerId);
     }
     if (hasStrokeRef.current) {
-      onChange(canvas.toDataURL('image/png'));
+      const nextDataUrl = canvas.toDataURL('image/png');
+      lastEmittedValueRef.current = nextDataUrl;
+      onChange(nextDataUrl);
     }
   };
 
   const handleClear = () => {
+    if (disabled) return;
     const canvas = canvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
@@ -113,6 +150,7 @@ export const SignaturePad: React.FC<SignaturePadProps> = ({ value, onChange }) =
     ctx.fillRect(0, 0, width, 220);
     hasStrokeRef.current = false;
     setHasInk(false);
+    lastEmittedValueRef.current = null;
     onChange(null);
   };
 
@@ -125,15 +163,20 @@ export const SignaturePad: React.FC<SignaturePadProps> = ({ value, onChange }) =
         </label>
         <button
           type="button"
+          disabled={disabled}
           onClick={handleClear}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
+          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
         >
           <Eraser className="h-3.5 w-3.5" />
           Limpar assinatura
         </button>
       </div>
 
-      <div className="relative overflow-hidden rounded-2xl border-2 border-dashed border-slate-300 bg-white">
+      <div
+        className={`relative overflow-hidden rounded-2xl border-2 border-dashed border-slate-300 bg-white ${
+          disabled ? 'pointer-events-none opacity-60' : ''
+        }`}
+      >
         <canvas
           ref={canvasRef}
           onPointerDown={handlePointerDown}

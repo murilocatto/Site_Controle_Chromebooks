@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   AlertTriangle,
   ArrowLeftRight,
@@ -27,8 +27,12 @@ interface DashboardHomeProps {
   };
   equipments: Equipment[];
   assignments: Assignment[];
+  canDelete?: boolean;
   onNavigate: (view: ActiveView, presetFilter?: string) => void;
-  onReturnReserveAndRestoreFixed: (reserveEqId: string, restoreFixed: boolean) => void;
+  onReturnReserveAndRestoreFixed: (
+    reserveEqId: string,
+    restoreFixed: boolean
+  ) => Promise<void> | void;
   onOpenEquipment: (eq: Equipment) => void;
   onDeleteAssignmentPrompt: (asg: Assignment) => void;
 }
@@ -37,11 +41,13 @@ export const DashboardHome: React.FC<DashboardHomeProps> = ({
   kpis,
   equipments,
   assignments,
+  canDelete = false,
   onNavigate,
   onReturnReserveAndRestoreFixed,
   onOpenEquipment,
   onDeleteAssignmentPrompt,
 }) => {
+  const [returningId, setReturningId] = useState<string | null>(null);
   const activeAssignments = assignments.filter((a) => a.active);
   const incompleteAssignments = activeAssignments.filter(
     (a) => getIncompleteTags(a).length > 0
@@ -302,22 +308,31 @@ export const DashboardHome: React.FC<DashboardHomeProps> = ({
                     <div className="mt-3 flex flex-wrap gap-2">
                       <button
                         type="button"
-                        onClick={() =>
-                          onReturnReserveAndRestoreFixed(swap.equipmentId, true)
-                        }
-                        className="inline-flex items-center gap-1.5 rounded-xl bg-anglo-navy px-3 py-1.5 text-xs font-bold text-white transition hover:bg-anglo-blue"
+                        disabled={returningId !== null}
+                        onClick={async () => {
+                          if (returningId) return;
+                          setReturningId(swap.equipmentId);
+                          try {
+                            await onReturnReserveAndRestoreFixed(swap.equipmentId, true);
+                          } finally {
+                            setReturningId(null);
+                          }
+                        }}
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-anglo-navy px-3 py-1.5 text-xs font-bold text-white transition hover:bg-anglo-blue disabled:opacity-50"
                       >
                         <RotateCcw className="h-3.5 w-3.5" />
                         Devolver Reserva / Retornar Fixo
                       </button>
-                      <button
-                        type="button"
-                        onClick={() => onDeleteAssignmentPrompt(swap)}
-                        className="inline-flex items-center gap-1.5 rounded-xl border border-rose-300 bg-white px-3 py-1.5 text-xs font-bold text-rose-700 transition hover:bg-rose-50"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                        Excluir
-                      </button>
+                      {canDelete && (
+                        <button
+                          type="button"
+                          onClick={() => onDeleteAssignmentPrompt(swap)}
+                          className="inline-flex items-center gap-1.5 rounded-xl border border-rose-300 bg-white px-3 py-1.5 text-xs font-bold text-rose-700 transition hover:bg-rose-50"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                          Excluir
+                        </button>
+                      )}
                     </div>
                   </div>
                 );
@@ -370,17 +385,19 @@ export const DashboardHome: React.FC<DashboardHomeProps> = ({
                         <span className="rounded-md bg-slate-100 px-2 py-0.5 font-mono text-xs font-bold text-anglo-navy">
                           Chrome {formatCode3(asg.equipmentId)}
                         </span>
-                        <button
-                          type="button"
-                          title="Excluir registro ou equipamento"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            onDeleteAssignmentPrompt(asg);
-                          }}
-                          className="rounded-lg p-1 text-slate-400 transition hover:bg-rose-50 hover:text-rose-600"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
+                        {canDelete && (
+                          <button
+                            type="button"
+                            title="Excluir registro ou equipamento"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onDeleteAssignmentPrompt(asg);
+                            }}
+                            className="rounded-lg p-1 text-slate-400 transition hover:bg-rose-50 hover:text-rose-600"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        )}
                       </div>
                     </div>
                     <div className="mt-2">

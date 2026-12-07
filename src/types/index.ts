@@ -36,6 +36,8 @@ export interface Equipment {
   notes: string;
   createdAt: string;
   updatedAt: string;
+  remoteId?: string;
+  version?: number;
 }
 
 export interface Assignment {
@@ -61,6 +63,9 @@ export interface Assignment {
   returnedAt: string | null;
   active: boolean;
   deliveredBy: string;
+  version?: number;
+  photoPath?: string | null;
+  signaturePath?: string | null;
 }
 
 export type HistoryAction =

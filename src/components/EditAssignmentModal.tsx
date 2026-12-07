@@ -1,5 +1,7 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { QrCode, Save, X } from 'lucide-react';
+import { getSignedCustodyMediaUrl } from '../features/deliveries/custodyMediaService';
+import { getSupabaseClient } from '../shared/lib/supabase';
 import { EditAssignmentPayload } from '../store/useAppStore';
 import { Assignment, ProfileType } from '../types';
 import { formatCode3, parseScannedCode } from '../utils/formatters';
@@ -10,7 +12,11 @@ import { SignaturePad } from './SignaturePad';
 interface EditAssignmentModalProps {
   assignment: Assignment | null;
   onClose: () => void;
-  onSave: (payload: EditAssignmentPayload) => { ok: boolean; error?: string };
+  onSave: (
+    payload: EditAssignmentPayload
+  ) =>
+    | Promise<{ ok: boolean; error?: string; conflict?: boolean }>
+    | { ok: boolean; error?: string; conflict?: boolean };
 }
 
 export const EditAssignmentModal: React.FC<EditAssignmentModalProps> = ({
@@ -32,39 +38,177 @@ export const EditAssignmentModal: React.FC<EditAssignmentModalProps> = ({
   const [signatureDataUrl, setSignatureDataUrl] = useState<string | null>(
     assignment?.signatureDataUrl ?? null
   );
+  const [loadedMedia, setLoadedMedia] = useState<{
+    assignmentId: string;
+    photoUrl: string | null;
+    signatureUrl: string | null;
+    error: string | null;
+  } | null>(null);
+  const photoDirtyRef = useRef(false);
+  const signatureDirtyRef = useRef(false);
+
   const [scannerOpen, setScannerOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const assignmentId = assignment?.id ?? null;
+  const initialPhotoPath = assignment?.photoPath ?? null;
+  const initialSignaturePath = assignment?.signaturePath ?? null;
+  const hasInlinePhoto = Boolean(assignment?.photoDataUrl);
+  const hasInlineSignature = Boolean(assignment?.signatureDataUrl);
+
+  const client = getSupabaseClient();
+  const needsPhoto = Boolean(client && assignmentId && initialPhotoPath && !hasInlinePhoto);
+  const needsSignature = Boolean(
+    client && assignmentId && initialSignaturePath && !hasInlineSignature
+  );
+  const loadingMedia = Boolean(
+    (needsPhoto || needsSignature) && loadedMedia?.assignmentId !== assignmentId
+  );
+  const loadedSignedPhotoUrl =
+    loadedMedia?.assignmentId === assignmentId ? loadedMedia.photoUrl : null;
+  const loadedSignedSignatureUrl =
+    loadedMedia?.assignmentId === assignmentId ? loadedMedia.signatureUrl : null;
+  const mediaError =
+    loadedMedia?.assignmentId === assignmentId ? loadedMedia.error : null;
+
+  useEffect(() => {
+    if (!client || !assignmentId || (!needsPhoto && !needsSignature)) {
+      return;
+    }
+
+    let cancelled = false;
+
+    const load = async () => {
+      const [photoRes, sigRes] = await Promise.all([
+        needsPhoto && initialPhotoPath
+          ? getSignedCustodyMediaUrl(client, initialPhotoPath)
+          : Promise.resolve(null),
+        needsSignature && initialSignaturePath
+          ? getSignedCustodyMediaUrl(client, initialSignaturePath)
+          : Promise.resolve(null),
+      ]);
+
+      if (cancelled) return;
+
+      const errors: string[] = [];
+      let nextPhotoUrl: string | null = null;
+      let nextSigUrl: string | null = null;
+
+      if (photoRes) {
+        if (photoRes.ok) {
+          nextPhotoUrl = photoRes.url;
+          if (!photoDirtyRef.current) {
+            setPhotoDataUrl(photoRes.url);
+          }
+        } else {
+          errors.push(photoRes.error);
+        }
+      }
+      if (sigRes) {
+        if (sigRes.ok) {
+          nextSigUrl = sigRes.url;
+          if (!signatureDirtyRef.current) {
+            setSignatureDataUrl(sigRes.url);
+          }
+        } else {
+          errors.push(sigRes.error);
+        }
+      }
+
+      setLoadedMedia({
+        assignmentId,
+        photoUrl: nextPhotoUrl,
+        signatureUrl: nextSigUrl,
+        error: errors.length > 0 ? errors.join(' ') : null,
+      });
+    };
+
+    void load();
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    client,
+    assignmentId,
+    needsPhoto,
+    needsSignature,
+    initialPhotoPath,
+    initialSignaturePath,
+  ]);
+
   if (!assignment) return null;
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (submitting) return;
+    if (submitting || loadingMedia) return;
     setSubmitting(true);
     setError(null);
-    const res = onSave({
-      assignmentId: assignment.id,
-      borrowerName,
-      ra,
-      classOrSector,
-      profile,
-      chargerCode,
-      notes,
-      photoDataUrl,
-      signatureDataUrl,
-      signatureTimestamp:
-        signatureDataUrl === assignment.signatureDataUrl
+    try {
+      const hasNewPhoto =
+        typeof photoDataUrl === 'string' && photoDataUrl.startsWith('data:image/');
+      const photoUnchanged =
+        photoDataUrl !== null &&
+        loadedSignedPhotoUrl !== null &&
+        photoDataUrl === loadedSignedPhotoUrl;
+
+      const nextPhotoDataUrl = hasNewPhoto ? photoDataUrl : null;
+      const nextPhotoPath = hasNewPhoto
+        ? null
+        : photoUnchanged || (photoDataUrl === null && !photoDirtyRef.current && assignment.photoPath)
+          ? assignment.photoPath ?? null
+          : null;
+
+      const hasNewSignature =
+        typeof signatureDataUrl === 'string' &&
+        signatureDataUrl.startsWith('data:image/');
+      const signatureUnchanged =
+        signatureDataUrl !== null &&
+        loadedSignedSignatureUrl !== null &&
+        signatureDataUrl === loadedSignedSignatureUrl;
+
+      const nextSignatureDataUrl = hasNewSignature ? signatureDataUrl : null;
+      const nextSignaturePath = hasNewSignature
+        ? null
+        : signatureUnchanged ||
+            (signatureDataUrl === null &&
+              !signatureDirtyRef.current &&
+              assignment.signaturePath)
+          ? assignment.signaturePath ?? null
+          : null;
+
+      const signatureTimestamp = nextSignatureDataUrl
+        ? nextSignatureDataUrl === assignment.signatureDataUrl
           ? assignment.signatureTimestamp
-          : signatureDataUrl
-            ? new Date().toISOString()
-            : null,
-    });
-    setSubmitting(false);
-    if (!res.ok) {
-      setError(res.error ?? 'Erro ao atualizar registro.');
-    } else {
-      onClose();
+          : new Date().toISOString()
+        : nextSignaturePath
+          ? assignment.signatureTimestamp
+          : null;
+
+      const res = await onSave({
+        assignmentId: assignment.id,
+        borrowerName,
+        ra,
+        classOrSector,
+        profile,
+        chargerCode,
+        notes,
+        photoDataUrl: nextPhotoDataUrl,
+        signatureDataUrl: nextSignatureDataUrl,
+        photoPath: nextPhotoPath,
+        signaturePath: nextSignaturePath,
+        signatureTimestamp,
+        expectedVersion: assignment.version,
+      });
+      if (!res.ok) {
+        setError(res.error ?? 'Erro ao atualizar registro.');
+      } else {
+        onClose();
+      }
+    } catch {
+      setError('Erro inesperado ao atualizar registro.');
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -74,7 +218,7 @@ export const EditAssignmentModal: React.FC<EditAssignmentModalProps> = ({
         <div className="sticky top-0 z-10 flex items-center justify-between bg-anglo-navy px-5 py-4 text-white">
           <div>
             <h3 className="text-base font-extrabold">
-              Editar / Completar Cadastro — Chrome {formatCode3(assignment.equipmentId)}
+              Editar / Completar Cadastro: Chrome {formatCode3(assignment.equipmentId)}
             </h3>
             <p className="text-xs text-blue-100">
               Complete RA, turma, perfil, carregador, foto ou assinatura pendente.
@@ -183,8 +327,34 @@ export const EditAssignmentModal: React.FC<EditAssignmentModalProps> = ({
             </div>
           </div>
 
-          <PhotoCapture value={photoDataUrl} onChange={setPhotoDataUrl} />
-          <SignaturePad value={signatureDataUrl} onChange={setSignatureDataUrl} />
+          {loadingMedia && (
+            <div className="rounded-xl border border-blue-200 bg-blue-50 px-3.5 py-2 text-xs font-medium text-anglo-navy">
+              Carregando foto e assinatura do armazenamento seguro...
+            </div>
+          )}
+
+          {mediaError && (
+            <div className="rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2 text-xs font-medium text-amber-800">
+              {mediaError}
+            </div>
+          )}
+
+          <PhotoCapture
+            value={photoDataUrl}
+            disabled={submitting || loadingMedia}
+            onChange={(next) => {
+              photoDirtyRef.current = true;
+              setPhotoDataUrl(next);
+            }}
+          />
+          <SignaturePad
+            value={signatureDataUrl}
+            disabled={submitting || loadingMedia}
+            onChange={(next) => {
+              signatureDirtyRef.current = true;
+              setSignatureDataUrl(next);
+            }}
+          />
 
           <div className="flex justify-end gap-2 border-t border-slate-100 pt-4">
             <button
@@ -196,7 +366,7 @@ export const EditAssignmentModal: React.FC<EditAssignmentModalProps> = ({
             </button>
             <button
               type="submit"
-              disabled={submitting}
+              disabled={submitting || loadingMedia}
               className="inline-flex items-center gap-1.5 rounded-xl bg-anglo-navy px-5 py-2.5 text-xs font-bold text-white hover:bg-anglo-blue disabled:opacity-50"
             >
               <Save className="h-4 w-4" />

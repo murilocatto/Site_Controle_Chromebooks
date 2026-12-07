@@ -6,7 +6,9 @@ import {
   Laptop,
   LogOut,
   RotateCcw,
+  ShieldCheck,
   Smartphone,
+  Trash2,
   Upload,
   X,
 } from 'lucide-react';
@@ -70,6 +72,7 @@ function AuthenticatedWorkspace({ user, onLogout }: AuthenticatedWorkspaceProps)
   const [editingAssignment, setEditingAssignment] = useState<Assignment | null>(null);
   const [deletingAssignment, setDeletingAssignment] = useState<Assignment | null>(null);
   const [backupModalOpen, setBackupModalOpen] = useState(false);
+  const [purgingMedia, setPurgingMedia] = useState(false);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
 
@@ -130,8 +133,8 @@ function AuthenticatedWorkspace({ user, onLogout }: AuthenticatedWorkspaceProps)
     }
   };
 
-  const handleReturn = (equipmentId: string, restoreFixed: boolean) => {
-    const res = store.returnReserveAndRestoreFixed(equipmentId, restoreFixed);
+  const handleReturn = async (equipmentId: string, restoreFixed: boolean) => {
+    const res = await store.returnReserveAndRestoreFixed(equipmentId, restoreFixed);
     if (res.ok) {
       showToast(
         restoreFixed
@@ -144,9 +147,10 @@ function AuthenticatedWorkspace({ user, onLogout }: AuthenticatedWorkspaceProps)
   };
 
   const handleExportBackup = () => {
+    if (user.role !== 'admin') return;
     const payload = {
       exportedAt: new Date().toISOString(),
-      school: 'Colégio Anglo Emílio Ribas — Anglo Pindamonhangaba',
+      school: 'Colégio Anglo Emílio Ribas - Anglo Pindamonhangaba',
       equipments: store.equipments,
       assignments: store.assignments,
       history: store.history,
@@ -233,31 +237,37 @@ function AuthenticatedWorkspace({ user, onLogout }: AuthenticatedWorkspaceProps)
               </button>
             )}
 
-            <button
-              type="button"
-              disabled={store.undoStack.length === 0}
-              onClick={handleUndo}
-              title={
-                store.undoStack[0]
-                  ? `Desfazer: ${store.undoStack[0].description}`
-                  : 'Nenhuma ação recente para desfazer'
-              }
-              className="inline-flex items-center gap-1.5 rounded-xl border border-white/20 bg-white/10 px-3 py-2 text-xs font-bold text-white transition hover:bg-white/20 disabled:cursor-not-allowed disabled:opacity-40"
-            >
-              <RotateCcw className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">Desfazer último lançamento</span>
-              <span className="sm:hidden">Desfazer</span>
-            </button>
+            {!store.isRemote && (
+              <button
+                type="button"
+                disabled={store.undoStack.length === 0}
+                onClick={handleUndo}
+                title={
+                  store.undoStack[0]
+                    ? `Desfazer: ${store.undoStack[0].description}`
+                    : 'Nenhuma ação recente para desfazer'
+                }
+                className="inline-flex items-center gap-1.5 rounded-xl border border-white/20 bg-white/10 px-3 py-2 text-xs font-bold text-white transition hover:bg-white/20 disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">Desfazer último lançamento</span>
+                <span className="sm:hidden">Desfazer</span>
+              </button>
+            )}
 
-            <button
-              type="button"
-              onClick={() => setBackupModalOpen(true)}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-white/20 bg-white/10 px-3 py-2 text-xs font-bold text-white transition hover:bg-white/20"
-              title="Backup e Configurações"
-            >
-              <Database className="h-3.5 w-3.5" />
-              <span className="hidden md:inline">Backup</span>
-            </button>
+            {(!store.isRemote || user.role === 'admin') && (
+              <button
+                type="button"
+                onClick={() => setBackupModalOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-white/20 bg-white/10 px-3 py-2 text-xs font-bold text-white transition hover:bg-white/20"
+                title={store.isRemote ? 'Persistência e LGPD' : 'Backup e Configurações'}
+              >
+                <Database className="h-3.5 w-3.5" />
+                <span className="hidden md:inline">
+                  {store.isRemote ? 'Backup / LGPD' : 'Backup'}
+                </span>
+              </button>
+            )}
 
             <button
               type="button"
@@ -306,6 +316,7 @@ function AuthenticatedWorkspace({ user, onLogout }: AuthenticatedWorkspaceProps)
             kpis={store.kpis}
             equipments={store.equipments}
             assignments={store.assignments}
+            canDelete={user.role === 'admin'}
             onNavigate={handleNavigate}
             onReturnReserveAndRestoreFixed={handleReturn}
             onOpenEquipment={(eq) => setSelectedEquipmentId(eq.id)}
@@ -318,6 +329,7 @@ function AuthenticatedWorkspace({ user, onLogout }: AuthenticatedWorkspaceProps)
             mode="fixed"
             equipments={store.equipments}
             assignments={store.assignments}
+            canDelete={user.role === 'admin'}
             onDeliver={store.deliverEquipment}
             onReturnEquipment={handleReturn}
             onOpenEquipment={(eq) => setSelectedEquipmentId(eq.id)}
@@ -331,6 +343,7 @@ function AuthenticatedWorkspace({ user, onLogout }: AuthenticatedWorkspaceProps)
             mode="reserve"
             equipments={store.equipments}
             assignments={store.assignments}
+            canDelete={user.role === 'admin'}
             onDeliver={store.deliverEquipment}
             onReturnEquipment={handleReturn}
             onOpenEquipment={(eq) => setSelectedEquipmentId(eq.id)}
@@ -365,6 +378,7 @@ function AuthenticatedWorkspace({ user, onLogout }: AuthenticatedWorkspaceProps)
             equipments={store.equipments}
             assignments={store.assignments}
             history={store.history}
+            canDelete={user.role === 'admin'}
             onDeleteAssignmentPrompt={(asg) => setDeletingAssignment(asg)}
           />
         )}
@@ -378,12 +392,12 @@ function AuthenticatedWorkspace({ user, onLogout }: AuthenticatedWorkspaceProps)
         history={store.history}
         onClose={() => setSelectedEquipmentId(null)}
         onReturn={handleReturn}
-        onSendMaintenance={(eqId, note) => {
-          const res = store.sendToMaintenance(eqId, note);
+        onSendMaintenance={async (eqId, note) => {
+          const res = await store.sendToMaintenance(eqId, note);
           showToast(res.ok ? 'Enviado para manutenção.' : res.error ?? 'Erro.');
         }}
-        onFinishMaintenance={(eqId, returnOwner) => {
-          const res = store.finishMaintenance(eqId, returnOwner);
+        onFinishMaintenance={async (eqId, returnOwner) => {
+          const res = await store.finishMaintenance(eqId, returnOwner);
           showToast(res.ok ? 'Manutenção finalizada.' : res.error ?? 'Erro.');
         }}
         onEditAssignment={(asg) => setEditingAssignment(asg)}
@@ -395,12 +409,20 @@ function AuthenticatedWorkspace({ user, onLogout }: AuthenticatedWorkspaceProps)
             showToast(res.error);
           }
         }}
-        onDeleteAssignment={(asgId) => {
-          const res = store.deleteAssignment(asgId);
+        onDeleteAssignment={async (asgId) => {
+          const res = await store.deleteAssignment(asgId);
           showToast(
             res.ok
               ? 'Registro excluído e equipamento liberado.'
               : res.error ?? 'Erro ao excluir registro.'
+          );
+        }}
+        onAnonymizeAssignment={async (asgId) => {
+          const res = await store.anonymizeReturnedAssignment(asgId);
+          showToast(
+            res.ok
+              ? 'Dados pessoais anonimizados conforme LGPD.'
+              : res.error ?? 'Erro ao anonimizar registro.'
           );
         }}
         canDelete={user.role === 'admin'}
@@ -411,8 +433,8 @@ function AuthenticatedWorkspace({ user, onLogout }: AuthenticatedWorkspaceProps)
         assignment={deletingAssignment}
         canDelete={user.role === 'admin'}
         onClose={() => setDeletingAssignment(null)}
-        onDeleteRecordOnly={(asgId) => {
-          const res = store.deleteAssignment(asgId);
+        onDeleteRecordOnly={async (asgId) => {
+          const res = await store.deleteAssignment(asgId);
           showToast(
             res.ok
               ? 'Registro excluído e equipamentos liberados.'
@@ -434,9 +456,17 @@ function AuthenticatedWorkspace({ user, onLogout }: AuthenticatedWorkspaceProps)
         key={editingAssignment?.id ?? 'none'}
         assignment={editingAssignment}
         onClose={() => setEditingAssignment(null)}
-        onSave={(payload) => {
-          const res = store.updateAssignmentDetails(payload);
-          if (res.ok) showToast('Cadastro atualizado com sucesso!');
+        onSave={async (payload) => {
+          const res = await store.updateAssignmentDetails(payload);
+          if (res.ok) {
+            showToast('Cadastro atualizado com sucesso!');
+          } else if (res.conflict) {
+            setEditingAssignment(null);
+            showToast(
+              res.error ??
+                'Conflito de versão: outro operador alterou o registro e os dados foram atualizados. Abra novamente para editar.'
+            );
+          }
           return res;
         }}
       />
@@ -446,7 +476,9 @@ function AuthenticatedWorkspace({ user, onLogout }: AuthenticatedWorkspaceProps)
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/70 p-4 backdrop-blur-sm">
           <div className="w-full max-w-md overflow-hidden rounded-3xl bg-white shadow-2xl">
             <div className="flex items-center justify-between bg-anglo-navy px-5 py-4 text-white">
-              <h3 className="text-base font-extrabold">Backup e Dados Locais</h3>
+              <h3 className="text-base font-extrabold">
+                {store.isRemote ? 'Backup / LGPD' : 'Backup e Dados Locais'}
+              </h3>
               <button
                 type="button"
                 onClick={() => setBackupModalOpen(false)}
@@ -456,23 +488,39 @@ function AuthenticatedWorkspace({ user, onLogout }: AuthenticatedWorkspaceProps)
               </button>
             </div>
             <div className="space-y-4 p-5 text-xs text-slate-600">
-              <p>
-                Os dados (incluindo fotos e assinaturas) são salvos automaticamente no
-                navegador via <strong>IndexedDB</strong>. Faça um backup JSON periódico
-                para segurança.
-              </p>
+              {store.isRemote ? (
+                <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-3.5 text-emerald-900">
+                  <p className="flex items-center gap-1.5 font-extrabold">
+                    <ShieldCheck className="h-4 w-4 text-emerald-700" />
+                    Persistência segura ativa no Supabase
+                  </p>
+                  <p className="mt-1 text-[11px] leading-relaxed text-emerald-800">
+                    Equipamentos, entregas, mídias privadas (URLs assinadas de 60s) e
+                    histórico de auditoria são armazenados com controle de versão e
+                    auditoria imutável no servidor.
+                  </p>
+                </div>
+              ) : (
+                <p>
+                  Os dados (incluindo fotos e assinaturas) são salvos automaticamente no
+                  navegador via <strong>IndexedDB</strong>. Faça um backup JSON periódico
+                  para segurança.
+                </p>
+              )}
 
               <div className="flex flex-col gap-2">
-                <button
-                  type="button"
-                  onClick={handleExportBackup}
-                  className="inline-flex items-center justify-center gap-2 rounded-xl bg-anglo-navy px-4 py-2.5 text-xs font-bold text-white hover:bg-anglo-blue"
-                >
-                  <Download className="h-4 w-4" />
-                  Baixar Backup Completo (.json)
-                </button>
-
                 {user.role === 'admin' && (
+                  <button
+                    type="button"
+                    onClick={handleExportBackup}
+                    className="inline-flex items-center justify-center gap-2 rounded-xl bg-anglo-navy px-4 py-2.5 text-xs font-bold text-white hover:bg-anglo-blue"
+                  >
+                    <Download className="h-4 w-4" />
+                    Baixar Backup Completo (.json)
+                  </button>
+                )}
+
+                {!store.isRemote && user.role === 'admin' && (
                   <label className="inline-flex cursor-pointer items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-xs font-bold text-slate-700 hover:bg-slate-50">
                     <Upload className="h-4 w-4" />
                     Restaurar Backup (.json)
@@ -486,7 +534,50 @@ function AuthenticatedWorkspace({ user, onLogout }: AuthenticatedWorkspaceProps)
                 )}
               </div>
 
-              {user.role === 'admin' && (
+              {store.isRemote && user.role === 'admin' && (
+                <div className="border-t border-slate-100 pt-3">
+                  <p className="mb-2 font-bold text-slate-700">
+                    Conformidade LGPD (Retenção de Mídias)
+                  </p>
+                  <button
+                    type="button"
+                    disabled={purgingMedia}
+                    onClick={async () => {
+                      if (
+                        !window.confirm(
+                          'Expurgar fotos e assinaturas de devoluções com retenção vencida (180 dias)?'
+                        )
+                      ) {
+                        return;
+                      }
+                      setPurgingMedia(true);
+                      try {
+                        const res = await store.purgeExpiredCustodyMedia();
+                        if (res.ok) {
+                          const count = res.purgedCount ?? 0;
+                          showToast(
+                            count > 0
+                              ? `${count} arquivo(s) de mídia expirado(s) removido(s).`
+                              : 'Nenhuma mídia expirada encontrada para expurgo.'
+                          );
+                        } else {
+                          showToast(res.error ?? 'Erro ao expurgar mídias expiradas.');
+                        }
+                      } finally {
+                        setPurgingMedia(false);
+                      }
+                    }}
+                    className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-amber-300 bg-amber-50 px-4 py-2.5 text-xs font-bold text-amber-900 hover:bg-amber-100 disabled:opacity-50"
+                  >
+                    <Trash2 className="h-4 w-4" />
+                    {purgingMedia
+                      ? 'Expurgando mídias...'
+                      : 'Expurgar Mídias Expiradas (LGPD 180 dias)'}
+                  </button>
+                </div>
+              )}
+
+              {!store.isRemote && user.role === 'admin' && (
                 <div className="border-t border-slate-100 pt-3">
                   <p className="mb-2 font-bold text-slate-700">Ambiente de Testes / Início Limpo</p>
                   <div className="flex gap-2">

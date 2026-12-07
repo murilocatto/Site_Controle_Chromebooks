@@ -39,8 +39,11 @@ interface DeliveryFormViewProps {
   mode: AssignmentMode;
   equipments: Equipment[];
   assignments: Assignment[];
-  onDeliver: (payload: DeliveryPayload) => { ok: boolean; error?: string };
-  onReturnEquipment: (equipmentId: string, restoreFixed: boolean) => void;
+  canDelete?: boolean;
+  onDeliver: (
+    payload: DeliveryPayload
+  ) => Promise<{ ok: boolean; error?: string }> | { ok: boolean; error?: string };
+  onReturnEquipment: (equipmentId: string, restoreFixed: boolean) => Promise<void> | void;
   onOpenEquipment: (eq: Equipment) => void;
   onEditAssignment: (asg: Assignment) => void;
   onDeleteAssignmentPrompt: (asg: Assignment) => void;
@@ -52,6 +55,7 @@ export const DeliveryFormView: React.FC<DeliveryFormViewProps> = ({
   mode,
   equipments,
   assignments,
+  canDelete = false,
   onDeliver,
   onReturnEquipment,
   onOpenEquipment,
@@ -69,11 +73,13 @@ export const DeliveryFormView: React.FC<DeliveryFormViewProps> = ({
     mode === 'fixed' ? 'fixed_kit' : 'class_single'
   );
   const [linkedFixedCode, setLinkedFixedCode] = useState('');
+  const [selectedFixedOwnerId, setSelectedFixedOwnerId] = useState('');
   const [photoDataUrl, setPhotoDataUrl] = useState<string | null>(null);
   const [signatureDataUrl, setSignatureDataUrl] = useState<string | null>(null);
 
   const [scannerTarget, setScannerTarget] = useState<ScannerTarget>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [returningId, setReturningId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{
     type: 'success' | 'error';
     text: string;
@@ -112,6 +118,7 @@ export const DeliveryFormView: React.FC<DeliveryFormViewProps> = ({
   }, [chargerCode, equipments, assignments]);
 
   const handleSelectFixedOwner = (assignmentId: string) => {
+    setSelectedFixedOwnerId(assignmentId);
     const found = fixedOwners.find((a) => a.id === assignmentId);
     if (!found) return;
     setBorrowerName(found.borrowerName);
@@ -136,6 +143,7 @@ export const DeliveryFormView: React.FC<DeliveryFormViewProps> = ({
         ? assignments.find((a) => a.id === fxEq.currentAssignmentId)
         : undefined;
       if (ownerAsg) {
+        setSelectedFixedOwnerId(ownerAsg.id);
         setBorrowerName(ownerAsg.borrowerName);
         setRa(ownerAsg.ra);
         setClassOrSector(ownerAsg.classOrSector);
@@ -154,18 +162,19 @@ export const DeliveryFormView: React.FC<DeliveryFormViewProps> = ({
     setProfile('');
     setNotes('');
     setLinkedFixedCode('');
+    setSelectedFixedOwnerId('');
     setPhotoDataUrl(null);
     setSignatureDataUrl(null);
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (submitting) return;
     setSubmitting(true);
     setFeedback(null);
 
     try {
-      const res = onDeliver({
+      const res = await onDeliver({
         mode,
         equipmentCode,
         chargerCode,
@@ -195,8 +204,20 @@ export const DeliveryFormView: React.FC<DeliveryFormViewProps> = ({
         });
         resetForm();
       }
+    } catch {
+      setFeedback({ type: 'error', text: 'Erro inesperado ao salvar entrega.' });
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const handleReturnClick = async (equipmentId: string, restoreFixed: boolean) => {
+    if (returningId) return;
+    setReturningId(equipmentId);
+    try {
+      await onReturnEquipment(equipmentId, restoreFixed);
+    } finally {
+      setReturningId(null);
     }
   };
 
@@ -246,7 +267,7 @@ export const DeliveryFormView: React.FC<DeliveryFormViewProps> = ({
             <div>
               <h2 className="text-lg font-extrabold text-slate-900">
                 {mode === 'fixed'
-                  ? 'Nova Entrega — Kit Fixo (Aluno / Funcionário)'
+                  ? 'Nova Entrega: Kit Fixo (Aluno / Funcionário)'
                   : 'Novo Empréstimo Diário / Reserva'}
               </h2>
               <p className="text-xs text-slate-500">
@@ -327,14 +348,15 @@ export const DeliveryFormView: React.FC<DeliveryFormViewProps> = ({
                       Selecionar titular com Kit Fixo (preenche automático)
                     </label>
                     <select
-                      defaultValue=""
+                      aria-label="Selecionar titular com Kit Fixo"
+                      value={selectedFixedOwnerId}
                       onChange={(e) => handleSelectFixedOwner(e.target.value)}
                       className="w-full rounded-xl border border-amber-300 bg-white px-3 py-2 text-xs text-slate-800 focus:border-anglo-blue focus:outline-none"
                     >
                       <option value="">-- Escolha um aluno/funcionário --</option>
                       {fixedOwners.map((owner) => (
                         <option key={owner.id} value={owner.id}>
-                          Chrome {formatCode3(owner.equipmentId)} — {owner.borrowerName} (
+                          Chrome {formatCode3(owner.equipmentId)} - {owner.borrowerName} (
                           {owner.classOrSector || 'Sem turma'})
                         </option>
                       ))}
@@ -668,8 +690,9 @@ export const DeliveryFormView: React.FC<DeliveryFormViewProps> = ({
                       {mode === 'reserve' && linkedFixedEq ? (
                         <button
                           type="button"
-                          onClick={() => onReturnEquipment(asg.equipmentId, true)}
-                          className="inline-flex items-center gap-1.5 rounded-xl bg-anglo-navy px-3 py-1.5 text-xs font-bold text-white transition hover:bg-anglo-blue"
+                          disabled={returningId !== null}
+                          onClick={() => void handleReturnClick(asg.equipmentId, true)}
+                          className="inline-flex items-center gap-1.5 rounded-xl bg-anglo-navy px-3 py-1.5 text-xs font-bold text-white transition hover:bg-anglo-blue disabled:opacity-50"
                         >
                           <RotateCcw className="h-3.5 w-3.5" />
                           Devolver Reserva / Retornar Fixo
@@ -677,8 +700,9 @@ export const DeliveryFormView: React.FC<DeliveryFormViewProps> = ({
                       ) : linkedReserveEq ? (
                         <button
                           type="button"
-                          onClick={() => onReturnEquipment(linkedReserveEq.id, true)}
-                          className="inline-flex items-center gap-1.5 rounded-xl bg-anglo-navy px-3 py-1.5 text-xs font-bold text-white transition hover:bg-anglo-blue"
+                          disabled={returningId !== null}
+                          onClick={() => void handleReturnClick(linkedReserveEq.id, true)}
+                          className="inline-flex items-center gap-1.5 rounded-xl bg-anglo-navy px-3 py-1.5 text-xs font-bold text-white transition hover:bg-anglo-blue disabled:opacity-50"
                         >
                           <RotateCcw className="h-3.5 w-3.5" />
                           Devolver Reserva / Retornar Fixo
@@ -686,22 +710,25 @@ export const DeliveryFormView: React.FC<DeliveryFormViewProps> = ({
                       ) : (
                         <button
                           type="button"
-                          onClick={() => onReturnEquipment(asg.equipmentId, false)}
-                          className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50 px-3 py-1.5 text-xs font-bold text-emerald-800 transition hover:bg-emerald-100"
+                          disabled={returningId !== null}
+                          onClick={() => void handleReturnClick(asg.equipmentId, false)}
+                          className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50 px-3 py-1.5 text-xs font-bold text-emerald-800 transition hover:bg-emerald-100 disabled:opacity-50"
                         >
                           <RotateCcw className="h-3.5 w-3.5" />
                           Devolver
                         </button>
                       )}
 
-                      <button
-                        type="button"
-                        onClick={() => onDeleteAssignmentPrompt(asg)}
-                        className="inline-flex items-center gap-1.5 rounded-xl border border-rose-300 bg-white px-3 py-1.5 text-xs font-bold text-rose-700 transition hover:bg-rose-50"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                        Excluir
-                      </button>
+                      {canDelete && (
+                        <button
+                          type="button"
+                          onClick={() => onDeleteAssignmentPrompt(asg)}
+                          className="inline-flex items-center gap-1.5 rounded-xl border border-rose-300 bg-white px-3 py-1.5 text-xs font-bold text-rose-700 transition hover:bg-rose-50"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                          Excluir
+                        </button>
+                      )}
                     </div>
                   </div>
                 </div>

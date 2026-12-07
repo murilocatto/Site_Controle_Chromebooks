@@ -1,14 +1,20 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   CheckCircle2,
   Edit3,
   FileText,
   History,
   RotateCcw,
+  ShieldAlert,
   Trash2,
   Wrench,
   X,
 } from 'lucide-react';
+import {
+  fetchSignedImageAsDataUrl,
+  getSignedCustodyMediaUrl,
+} from '../features/deliveries/custodyMediaService';
+import { getSupabaseClient } from '../shared/lib/supabase';
 import { Assignment, Equipment, HistoryEntry } from '../types';
 import {
   formatCode3,
@@ -29,12 +35,16 @@ interface EquipmentDetailModalProps {
   assignments: Assignment[];
   history: HistoryEntry[];
   onClose: () => void;
-  onReturn: (equipmentId: string, restoreFixed: boolean) => void;
-  onSendMaintenance: (equipmentId: string, reasonNote: string) => void;
-  onFinishMaintenance: (equipmentId: string, returnToFixedOwner: boolean) => void;
+  onReturn: (equipmentId: string, restoreFixed: boolean) => Promise<void> | void;
+  onSendMaintenance: (equipmentId: string, reasonNote: string) => Promise<void> | void;
+  onFinishMaintenance: (
+    equipmentId: string,
+    returnToFixedOwner: boolean
+  ) => Promise<void> | void;
   onEditAssignment: (asg: Assignment) => void;
-  onDeleteEquipment: (equipmentId: string) => void;
-  onDeleteAssignment: (assignmentId: string) => void;
+  onDeleteEquipment: (equipmentId: string) => Promise<void> | void;
+  onDeleteAssignment: (assignmentId: string) => Promise<void> | void;
+  onAnonymizeAssignment?: (assignmentId: string) => Promise<void> | void;
   canDelete?: boolean;
 }
 
@@ -50,19 +60,110 @@ export const EquipmentDetailModal: React.FC<EquipmentDetailModalProps> = ({
   onEditAssignment,
   onDeleteEquipment,
   onDeleteAssignment,
+  onAnonymizeAssignment,
   canDelete = false,
 }) => {
   const [maintPrompt, setMaintPrompt] = useState(false);
   const [maintNote, setMaintNote] = useState('');
   const [busyPdf, setBusyPdf] = useState(false);
+  const [busyAction, setBusyAction] = useState(false);
+  const [signedMedia, setSignedMedia] = useState<{
+    assignmentId: string;
+    photoPath: string | null;
+    signaturePath: string | null;
+    photoUrl: string | null;
+    signatureUrl: string | null;
+    photoError: string | null;
+    signatureError: string | null;
+  } | null>(null);
+
+  const activeAssignment = equipment
+    ? equipment.currentAssignmentId
+      ? assignments.find((a) => a.id === equipment.currentAssignmentId) ?? null
+      : equipment.fixedOwnerAssignmentId
+        ? assignments.find((a) => a.id === equipment.fixedOwnerAssignmentId) ?? null
+        : null
+    : null;
+
+  const activeAssignmentId = activeAssignment?.id ?? null;
+  const activePhotoPath = activeAssignment?.photoPath ?? null;
+  const activeSignaturePath = activeAssignment?.signaturePath ?? null;
+  const hasInlinePhoto = Boolean(activeAssignment?.photoDataUrl);
+  const hasInlineSignature = Boolean(activeAssignment?.signatureDataUrl);
+
+  const client = getSupabaseClient();
+  const needsPhoto = Boolean(
+    client && activeAssignmentId && activePhotoPath && !hasInlinePhoto
+  );
+  const needsSignature = Boolean(
+    client && activeAssignmentId && activeSignaturePath && !hasInlineSignature
+  );
+
+  useEffect(() => {
+    if (!client || !activeAssignmentId || (!needsPhoto && !needsSignature)) {
+      return;
+    }
+
+    let cancelled = false;
+
+    const load = async () => {
+      const [photoRes, sigRes] = await Promise.all([
+        needsPhoto && activePhotoPath
+          ? getSignedCustodyMediaUrl(client, activePhotoPath)
+          : Promise.resolve(null),
+        needsSignature && activeSignaturePath
+          ? getSignedCustodyMediaUrl(client, activeSignaturePath)
+          : Promise.resolve(null),
+      ]);
+      if (cancelled) return;
+      setSignedMedia({
+        assignmentId: activeAssignmentId,
+        photoPath: activePhotoPath,
+        signaturePath: activeSignaturePath,
+        photoUrl: photoRes && photoRes.ok ? photoRes.url : null,
+        signatureUrl: sigRes && sigRes.ok ? sigRes.url : null,
+        photoError: photoRes && !photoRes.ok ? photoRes.error : null,
+        signatureError: sigRes && !sigRes.ok ? sigRes.error : null,
+      });
+    };
+
+    void load();
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    client,
+    activeAssignmentId,
+    needsPhoto,
+    needsSignature,
+    activePhotoPath,
+    activeSignaturePath,
+  ]);
 
   if (!equipment) return null;
 
-  const activeAssignment = equipment.currentAssignmentId
-    ? assignments.find((a) => a.id === equipment.currentAssignmentId) ?? null
-    : equipment.fixedOwnerAssignmentId
-      ? assignments.find((a) => a.id === equipment.fixedOwnerAssignmentId) ?? null
+  const currentMedia =
+    signedMedia &&
+    activeAssignment &&
+    signedMedia.assignmentId === activeAssignment.id &&
+    signedMedia.photoPath === (activeAssignment.photoPath ?? null) &&
+    signedMedia.signaturePath === (activeAssignment.signaturePath ?? null)
+      ? signedMedia
       : null;
+  const displayPhotoUrl =
+    activeAssignment?.photoDataUrl ?? currentMedia?.photoUrl ?? null;
+  const displaySignatureUrl =
+    activeAssignment?.signatureDataUrl ?? currentMedia?.signatureUrl ?? null;
+  const isLoadingPhoto = Boolean(needsPhoto && !currentMedia);
+  const isLoadingSignature = Boolean(needsSignature && !currentMedia);
+
+  const returnedAssignments = assignments.filter(
+    (a) =>
+      !a.active &&
+      (a.equipmentId === equipment.id ||
+        a.chargerId === equipment.id ||
+        a.linkedFixedEquipmentId === equipment.id)
+  );
 
   const linkedReserveEq = equipment.linkedReserveEquipmentId
     ? equipments.find((e) => e.id === equipment.linkedReserveEquipmentId)
@@ -86,18 +187,63 @@ export const EquipmentDetailModal: React.FC<EquipmentDetailModalProps> = ({
 
   const tags = getIncompleteTags(activeAssignment);
 
-  const handleConfirmMaintenance = (e: React.FormEvent) => {
+  const runBusy = async (fn: () => Promise<void> | void, closeAfter = false) => {
+    if (busyAction) return;
+    setBusyAction(true);
+    try {
+      await fn();
+      if (closeAfter) {
+        onClose();
+      }
+    } finally {
+      setBusyAction(false);
+    }
+  };
+
+  const handleConfirmMaintenance = async (e: React.FormEvent) => {
     e.preventDefault();
-    onSendMaintenance(equipment.id, maintNote);
-    setMaintPrompt(false);
-    setMaintNote('');
+    await runBusy(async () => {
+      await onSendMaintenance(equipment.id, maintNote);
+      setMaintPrompt(false);
+      setMaintNote('');
+    });
   };
 
   const handleIndividualPdf = async () => {
     if (!activeAssignment || busyPdf) return;
     setBusyPdf(true);
     try {
-      await exportIndividualPdf({ equipments, assignments, history }, activeAssignment);
+      const needPhotoDataUrl =
+        Boolean(activeAssignment.photoPath) &&
+        !activeAssignment.photoDataUrl &&
+        Boolean(displayPhotoUrl);
+      const needSigDataUrl =
+        Boolean(activeAssignment.signaturePath) &&
+        !activeAssignment.signatureDataUrl &&
+        Boolean(displaySignatureUrl);
+
+      const [resolvedPhoto, resolvedSignature] = await Promise.all([
+        needPhotoDataUrl && displayPhotoUrl
+          ? fetchSignedImageAsDataUrl(displayPhotoUrl)
+          : Promise.resolve(null),
+        needSigDataUrl && displaySignatureUrl
+          ? fetchSignedImageAsDataUrl(displaySignatureUrl)
+          : Promise.resolve(null),
+      ]);
+
+      const assignmentForPdf: Assignment = {
+        ...activeAssignment,
+        photoDataUrl: activeAssignment.photoDataUrl ?? resolvedPhoto ?? null,
+        signatureDataUrl: activeAssignment.signatureDataUrl ?? resolvedSignature ?? null,
+      };
+      const assignmentsForPdf = assignments.map((a) =>
+        a.id === assignmentForPdf.id ? assignmentForPdf : a
+      );
+
+      await exportIndividualPdf(
+        { equipments, assignments: assignmentsForPdf, history },
+        assignmentForPdf
+      );
     } finally {
       setBusyPdf(false);
     }
@@ -170,56 +316,55 @@ export const EquipmentDetailModal: React.FC<EquipmentDetailModalProps> = ({
               )}
 
               {/* Ação Devolver / Retornar Fixo */}
-              {equipment.status === 'reserve_in_use' && linkedFixedEq ? (
-                <button
-                  type="button"
-                  onClick={() => {
-                    onReturn(equipment.id, true);
-                    onClose();
-                  }}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-anglo-navy px-3.5 py-2 text-xs font-bold text-white hover:bg-anglo-blue"
-                >
-                  <RotateCcw className="h-3.5 w-3.5" />
-                  Devolver Reserva / Retornar Fixo
-                </button>
-              ) : linkedReserveEq ? (
-                <button
-                  type="button"
-                  onClick={() => {
-                    onReturn(linkedReserveEq.id, true);
-                    onClose();
-                  }}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-anglo-navy px-3.5 py-2 text-xs font-bold text-white hover:bg-anglo-blue"
-                >
-                  <RotateCcw className="h-3.5 w-3.5" />
-                  Devolver Reserva / Retornar Fixo
-                </button>
-              ) : (
-                (equipment.status === 'fixed_in_use' ||
-                  equipment.status === 'reserve_in_use') && (
+              {equipment.type === 'chromebook' &&
+                (equipment.status === 'reserve_in_use' && linkedFixedEq ? (
                   <button
                     type="button"
-                    onClick={() => {
-                      onReturn(equipment.id, false);
-                      onClose();
-                    }}
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50 px-3.5 py-2 text-xs font-bold text-emerald-800 hover:bg-emerald-100"
+                    disabled={busyAction}
+                    onClick={() => void runBusy(() => onReturn(equipment.id, true), true)}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-anglo-navy px-3.5 py-2 text-xs font-bold text-white hover:bg-anglo-blue disabled:opacity-50"
                   >
                     <RotateCcw className="h-3.5 w-3.5" />
-                    Devolver
+                    Devolver Reserva / Retornar Fixo
                   </button>
-                )
-              )}
+                ) : linkedReserveEq ? (
+                  <button
+                    type="button"
+                    disabled={busyAction}
+                    onClick={() =>
+                      void runBusy(() => onReturn(linkedReserveEq.id, true), true)
+                    }
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-anglo-navy px-3.5 py-2 text-xs font-bold text-white hover:bg-anglo-blue disabled:opacity-50"
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" />
+                    Devolver Reserva / Retornar Fixo
+                  </button>
+                ) : (
+                  (equipment.status === 'fixed_in_use' ||
+                    equipment.status === 'reserve_in_use') && (
+                    <button
+                      type="button"
+                      disabled={busyAction}
+                      onClick={() =>
+                        void runBusy(() => onReturn(equipment.id, false), true)
+                      }
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50 px-3.5 py-2 text-xs font-bold text-emerald-800 hover:bg-emerald-100 disabled:opacity-50"
+                    >
+                      <RotateCcw className="h-3.5 w-3.5" />
+                      Devolver
+                    </button>
+                  )
+                ))}
 
               {/* Ação Manutenção */}
               {equipment.status === 'maintenance' ? (
                 <button
                   type="button"
-                  onClick={() => {
-                    onFinishMaintenance(equipment.id, true);
-                    onClose();
-                  }}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-emerald-700"
+                  disabled={busyAction}
+                  onClick={() =>
+                    void runBusy(() => onFinishMaintenance(equipment.id, true), true)
+                  }
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-50"
                 >
                   <CheckCircle2 className="h-3.5 w-3.5" />
                   Finalizar Manutenção
@@ -227,8 +372,9 @@ export const EquipmentDetailModal: React.FC<EquipmentDetailModalProps> = ({
               ) : (
                 <button
                   type="button"
+                  disabled={busyAction}
                   onClick={() => setMaintPrompt((v) => !v)}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs font-bold text-rose-700 hover:bg-rose-100"
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs font-bold text-rose-700 hover:bg-rose-100 disabled:opacity-50"
                 >
                   <Wrench className="h-3.5 w-3.5" />
                   Manutenção
@@ -238,6 +384,7 @@ export const EquipmentDetailModal: React.FC<EquipmentDetailModalProps> = ({
               {canDelete && (
                 <button
                   type="button"
+                  disabled={busyAction}
                   onClick={() => {
                     const warn =
                       equipment.status !== 'available'
@@ -248,11 +395,10 @@ export const EquipmentDetailModal: React.FC<EquipmentDetailModalProps> = ({
                         `Excluir ${getEquipmentLabel(equipment)} (${equipment.id}) do inventário?${warn}`
                       )
                     ) {
-                      onDeleteEquipment(equipment.id);
-                      onClose();
+                      void runBusy(() => onDeleteEquipment(equipment.id), true);
                     }
                   }}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-rose-300 bg-white px-3.5 py-2 text-xs font-bold text-rose-700 hover:bg-rose-50"
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-rose-300 bg-white px-3.5 py-2 text-xs font-bold text-rose-700 hover:bg-rose-50 disabled:opacity-50"
                 >
                   <Trash2 className="h-3.5 w-3.5" />
                   Excluir
@@ -275,7 +421,8 @@ export const EquipmentDetailModal: React.FC<EquipmentDetailModalProps> = ({
               />
               <button
                 type="submit"
-                className="rounded-xl bg-anglo-red px-4 py-2 text-xs font-bold text-white hover:bg-anglo-redHover"
+                disabled={busyAction}
+                className="rounded-xl bg-anglo-red px-4 py-2 text-xs font-bold text-white hover:bg-anglo-redHover disabled:opacity-50"
               >
                 Confirmar Manutenção
               </button>
@@ -287,7 +434,7 @@ export const EquipmentDetailModal: React.FC<EquipmentDetailModalProps> = ({
             <div className="flex flex-col items-center justify-start">
               <QrCodePreview
                 value={equipment.id}
-                label={`Colégio Anglo Emílio Ribas — ${equipment.code}`}
+                label={`Colégio Anglo Emílio Ribas - ${equipment.code}`}
               />
             </div>
 
@@ -304,16 +451,17 @@ export const EquipmentDetailModal: React.FC<EquipmentDetailModalProps> = ({
                     {canDelete && (
                       <button
                         type="button"
+                        disabled={busyAction}
                         onClick={() => {
                           if (
                             window.confirm(
                               `Excluir apenas o registro/empréstimo de ${activeAssignment.borrowerName}?\nO equipamento ficará Disponível no inventário.`
                             )
                           ) {
-                            onDeleteAssignment(activeAssignment.id);
+                            void runBusy(() => onDeleteAssignment(activeAssignment.id));
                           }
                         }}
-                        className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1 text-[11px] font-bold text-rose-700 hover:bg-rose-100"
+                        className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1 text-[11px] font-bold text-rose-700 hover:bg-rose-100 disabled:opacity-50"
                       >
                         <Trash2 className="h-3 w-3" />
                         Excluir registro
@@ -399,12 +547,24 @@ export const EquipmentDetailModal: React.FC<EquipmentDetailModalProps> = ({
                     <p className="mb-2 text-xs font-bold text-slate-700">
                       Foto Capturada na Entrega
                     </p>
-                    {activeAssignment.photoDataUrl ? (
+                    {displayPhotoUrl ? (
                       <img
-                        src={activeAssignment.photoDataUrl}
+                        src={displayPhotoUrl}
                         alt="Foto da entrega"
                         className="h-36 w-full rounded-xl object-cover"
                       />
+                    ) : isLoadingPhoto ? (
+                      <div className="flex h-36 items-center justify-center rounded-xl bg-slate-100 text-xs text-slate-500">
+                        Carregando foto segura...
+                      </div>
+                    ) : currentMedia?.photoError ? (
+                      <div className="flex h-36 items-center justify-center rounded-xl bg-amber-50 px-3 text-center text-xs text-amber-800">
+                        Não foi possível carregar a foto.
+                      </div>
+                    ) : activeAssignment.photoPath ? (
+                      <div className="flex h-36 items-center justify-center rounded-xl bg-slate-100 px-3 text-center text-xs text-slate-500">
+                        Foto armazenada com acesso restrito.
+                      </div>
                     ) : (
                       <div className="flex h-36 items-center justify-center rounded-xl bg-slate-100 text-xs text-slate-400">
                         Sem foto cadastrada
@@ -416,10 +576,10 @@ export const EquipmentDetailModal: React.FC<EquipmentDetailModalProps> = ({
                     <p className="mb-2 text-xs font-bold text-slate-700">
                       Assinatura Digital
                     </p>
-                    {activeAssignment.signatureDataUrl ? (
+                    {displaySignatureUrl ? (
                       <div>
                         <img
-                          src={activeAssignment.signatureDataUrl}
+                          src={displaySignatureUrl}
                           alt="Assinatura digital"
                           className="h-28 w-full rounded-xl border border-slate-100 bg-white object-contain"
                         />
@@ -431,6 +591,18 @@ export const EquipmentDetailModal: React.FC<EquipmentDetailModalProps> = ({
                           )}
                         </p>
                       </div>
+                    ) : isLoadingSignature ? (
+                      <div className="flex h-36 items-center justify-center rounded-xl bg-slate-100 text-xs text-slate-500">
+                        Carregando assinatura segura...
+                      </div>
+                    ) : currentMedia?.signatureError ? (
+                      <div className="flex h-36 items-center justify-center rounded-xl bg-amber-50 px-3 text-center text-xs text-amber-800">
+                        Não foi possível carregar a assinatura.
+                      </div>
+                    ) : activeAssignment.signaturePath ? (
+                      <div className="flex h-36 items-center justify-center rounded-xl bg-slate-100 px-3 text-center text-xs text-slate-500">
+                        Assinatura armazenada com acesso restrito.
+                      </div>
                     ) : (
                       <div className="flex h-36 items-center justify-center rounded-xl bg-slate-100 text-xs text-slate-400">
                         Assinatura pendente
@@ -441,6 +613,65 @@ export const EquipmentDetailModal: React.FC<EquipmentDetailModalProps> = ({
               )}
             </div>
           </div>
+
+          {/* Vínculos Encerrados (Devolvidos) e LGPD */}
+          {returnedAssignments.length > 0 && (
+            <div>
+              <h4 className="mb-2.5 flex items-center gap-2 text-sm font-extrabold text-slate-900">
+                <ShieldAlert className="h-4 w-4 text-anglo-navy" />
+                Vínculos Encerrados (Devolvidos)
+              </h4>
+              <div className="divide-y divide-slate-100 rounded-2xl border border-slate-200">
+                {returnedAssignments.map((retAsg) => {
+                  const isAnonymized = retAsg.borrowerName === 'TITULAR ANONIMIZADO';
+                  return (
+                    <div
+                      key={retAsg.id}
+                      className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-xs"
+                    >
+                      <div>
+                        <p className="font-semibold text-slate-800">
+                          {retAsg.borrowerName}
+                          {retAsg.classOrSector ? ` (${retAsg.classOrSector})` : ''}
+                        </p>
+                        <p className="text-[11px] text-slate-500">
+                          Entregue em {formatDateTimeBR(retAsg.deliveredAt)} • Devolvido em{' '}
+                          {formatDateTimeBR(retAsg.returnedAt)}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        {isAnonymized ? (
+                          <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-semibold text-slate-600">
+                            Anonimizado (LGPD)
+                          </span>
+                        ) : (
+                          canDelete &&
+                          onAnonymizeAssignment && (
+                            <button
+                              type="button"
+                              disabled={busyAction}
+                              onClick={() => {
+                                if (
+                                  window.confirm(
+                                    `Anonimizar dados pessoais de ${retAsg.borrowerName} neste vínculo devolvido (LGPD)? Esta ação não pode ser desfeita.`
+                                  )
+                                ) {
+                                  void runBusy(() => onAnonymizeAssignment(retAsg.id));
+                                }
+                              }}
+                              className="rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1 text-[11px] font-bold text-amber-900 hover:bg-amber-100 disabled:opacity-50"
+                            >
+                              Anonimizar (LGPD)
+                            </button>
+                          )
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
 
           {/* Histórico */}
           <div>

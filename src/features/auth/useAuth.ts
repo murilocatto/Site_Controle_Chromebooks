@@ -2,8 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { getSupabaseClient } from '../../shared/lib/supabase';
 import { isSupabaseConfigured } from '../../shared/config/env';
 import type { AuthenticatedStaffUser } from '../../shared/schemas/auth';
-import { clearLocalCacheOnLogout } from '../../db/storage';
 import {
+  clearAuthLocalCache,
   getVerifiedSessionUser,
   LoginRateLimiter,
   LoginResult,
@@ -57,11 +57,11 @@ export function useAuth() {
       };
     }
 
-    const { data: subscription } = client.auth.onAuthStateChange((_event, session) => {
+    const { data: subscription } = client.auth.onAuthStateChange(async (_event, session) => {
       if (!session?.user) {
         syncSeqRef.current += 1;
         logoutSeqRef.current += 1;
-        void clearLocalCacheOnLogout();
+        await clearAuthLocalCache();
         if (active) {
           setUser(null);
           setLoading(false);

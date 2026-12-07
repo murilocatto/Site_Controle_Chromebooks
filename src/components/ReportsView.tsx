@@ -21,6 +21,7 @@ interface ReportsViewProps {
   equipments: Equipment[];
   assignments: Assignment[];
   history: HistoryEntry[];
+  canDelete?: boolean;
   onDeleteAssignmentPrompt: (asg: Assignment) => void;
 }
 
@@ -28,6 +29,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
   equipments,
   assignments,
   history,
+  canDelete = false,
   onDeleteAssignmentPrompt,
 }) => {
   const [selectedClass, setSelectedClass] = useState('ALL');
@@ -245,21 +247,23 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                 : 'Gerar Ficha Individual (PDF)'}
             </button>
 
-            <button
-              type="button"
-              disabled={!selectedAssignmentId || busyKey !== null}
-              onClick={() => {
-                const target = peopleAssignments.find(
-                  (a) => a.id === selectedAssignmentId
-                );
-                if (!target) return;
-                onDeleteAssignmentPrompt(target);
-              }}
-              className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-rose-300 bg-white px-4 py-2 text-xs font-bold text-rose-700 transition hover:bg-rose-50 disabled:cursor-not-allowed disabled:opacity-40"
-            >
-              <Trash2 className="h-4 w-4" />
-              Excluir Cadastro Selecionado
-            </button>
+            {canDelete && (
+              <button
+                type="button"
+                disabled={!selectedAssignmentId || busyKey !== null}
+                onClick={() => {
+                  const target = peopleAssignments.find(
+                    (a) => a.id === selectedAssignmentId
+                  );
+                  if (!target) return;
+                  onDeleteAssignmentPrompt(target);
+                }}
+                className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-rose-300 bg-white px-4 py-2 text-xs font-bold text-rose-700 transition hover:bg-rose-50 disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                <Trash2 className="h-4 w-4" />
+                Excluir Cadastro Selecionado
+              </button>
+            )}
           </div>
         </section>
       </div>
