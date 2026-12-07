@@ -158,16 +158,16 @@ export const SignaturePad: React.FC<SignaturePadProps> = ({
     <div className="space-y-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <label className="flex items-center gap-1.5 text-sm font-semibold text-slate-700">
-          <PenTool className="h-4 w-4 text-anglo-blue" />
+          <PenTool className="h-4 w-4 text-anglo-blue" aria-hidden="true" />
           Assinatura Digital (opcional na hora)
         </label>
         <button
           type="button"
           disabled={disabled}
           onClick={handleClear}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
+          className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
         >
-          <Eraser className="h-3.5 w-3.5" />
+          <Eraser className="h-3.5 w-3.5" aria-hidden="true" />
           Limpar assinatura
         </button>
       </div>
@@ -188,9 +188,11 @@ export const SignaturePad: React.FC<SignaturePadProps> = ({
           className="signature-canvas block h-[220px] w-full cursor-crosshair"
         />
         {!hasInk && (
-          <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-slate-400">
+          <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center px-4 text-center text-slate-600">
             <p className="text-sm font-medium">Assine aqui com o dedo, caneta ou mouse</p>
-            <p className="text-xs">Rolagem da tela bloqueada automaticamente durante o traço</p>
+            <p className="mt-1 text-xs">
+              Rolagem da tela bloqueada automaticamente durante o traço
+            </p>
           </div>
         )}
       </div>

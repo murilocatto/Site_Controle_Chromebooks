@@ -6,6 +6,7 @@ import {
 } from '../../shared/schemas/auth';
 import { clearLegacyLocalSession, clearLocalCacheOnLogout } from '../../db/storage';
 import { clearSignedUrlCache } from '../deliveries/custodyMediaService';
+import { clearSyncQueue } from '../sync/syncQueue';
 
 export interface LoginResult {
   ok: boolean;
@@ -132,6 +133,7 @@ export async function fetchVerifiedStaffProfile(
 
 export async function clearAuthLocalCache(): Promise<void> {
   clearSignedUrlCache();
+  await clearSyncQueue();
   await clearLocalCacheOnLogout();
 }
 

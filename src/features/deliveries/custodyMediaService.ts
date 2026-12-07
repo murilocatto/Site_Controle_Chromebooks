@@ -129,6 +129,10 @@ export async function uploadCustodyMedia(
     });
 
   if (error) {
+    const rawMsg = error.message ?? '';
+    if (/(failed to fetch|networkerror|network request failed|load failed|offline)/i.test(rawMsg)) {
+      return { ok: false, error: rawMsg };
+    }
     return { ok: false, error: 'Não foi possível enviar o arquivo para o armazenamento privado.' };
   }
 
