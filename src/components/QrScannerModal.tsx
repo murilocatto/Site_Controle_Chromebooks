@@ -25,10 +25,14 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
   useEffect(() => {
     if (!open) return;
     handledRef.current = false;
-    setErrorMsg(null);
-    setManualFallback('');
 
     let cancelled = false;
+    queueMicrotask(() => {
+      if (!cancelled) {
+        setErrorMsg(null);
+        setManualFallback('');
+      }
+    });
     const html5QrCode = new Html5Qrcode(regionId);
     scannerRef.current = html5QrCode;
 
@@ -78,11 +82,20 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
 
   if (!open) return null;
 
+  const handleClose = () => {
+    setErrorMsg(null);
+    setManualFallback('');
+    onClose();
+  };
+
   const handleManualSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!manualFallback.trim()) return;
     const parsed = parseScannedCode(manualFallback);
-    onDetected(parsed.valid ? parsed.code : manualFallback.trim());
+    const detected = parsed.valid ? parsed.code : manualFallback.trim();
+    setErrorMsg(null);
+    setManualFallback('');
+    onDetected(detected);
     onClose();
   };
 
@@ -96,7 +109,7 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
           </div>
           <button
             type="button"
-            onClick={onClose}
+            onClick={handleClose}
             className="rounded-lg p-1.5 text-slate-300 transition hover:bg-white/10 hover:text-white"
             aria-label="Fechar leitor de QR Code"
           >

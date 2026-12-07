@@ -44,7 +44,7 @@ export const SignaturePad: React.FC<SignaturePadProps> = ({ value, onChange }) =
       img.src = value;
     } else {
       hasStrokeRef.current = false;
-      setHasInk(false);
+      queueMicrotask(() => setHasInk(false));
     }
   }, [value]);
 

@@ -18,6 +18,8 @@ import { EquipmentDetailModal } from './components/EquipmentDetailModal';
 import { InventoryView } from './components/InventoryView';
 import { LoginView } from './components/LoginView';
 import { ReportsView } from './components/ReportsView';
+import { useAuth } from './features/auth/useAuth';
+import type { AuthenticatedStaffUser } from './shared/schemas/auth';
 import { useAppStore } from './store/useAppStore';
 import { ActiveView, Assignment } from './types';
 
@@ -27,7 +29,41 @@ interface BeforeInstallPromptEvent extends Event {
 }
 
 export function App() {
-  const store = useAppStore();
+  const auth = useAuth();
+
+  if (auth.loading) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-anglo-ice">
+        <div className="text-center">
+          <div className="mx-auto h-9 w-9 animate-spin rounded-full border-4 border-anglo-navy border-t-transparent" />
+          <p className="mt-3 text-sm font-semibold text-anglo-navy">
+            Carregando Anglo ChromeControl...
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  if (!auth.user) {
+    return <LoginView isConfigured={auth.isConfigured} onLogin={auth.login} />;
+  }
+
+  return (
+    <AuthenticatedWorkspace
+      key={auth.user.id}
+      user={auth.user}
+      onLogout={auth.logout}
+    />
+  );
+}
+
+interface AuthenticatedWorkspaceProps {
+  user: AuthenticatedStaffUser;
+  onLogout: () => Promise<void>;
+}
+
+function AuthenticatedWorkspace({ user, onLogout }: AuthenticatedWorkspaceProps) {
+  const store = useAppStore(user);
   const [view, setView] = useState<ActiveView>('dashboard');
   const [inventoryPresetFilter, setInventoryPresetFilter] = useState<string>('all');
   const [selectedEquipmentId, setSelectedEquipmentId] = useState<string | null>(null);
@@ -57,17 +93,13 @@ export function App() {
     return (
       <div className="flex min-h-screen items-center justify-center bg-anglo-ice">
         <div className="text-center">
-          <div className="mx-auto h-10 w-10 animate-spin rounded-full border-4 border-anglo-navy border-t-transparent" />
-          <p className="mt-3 text-sm font-bold text-anglo-navy">
+          <div className="mx-auto h-9 w-9 animate-spin rounded-full border-4 border-anglo-navy border-t-transparent" />
+          <p className="mt-3 text-sm font-semibold text-anglo-navy">
             Carregando Anglo ChromeControl...
           </p>
         </div>
       </div>
     );
-  }
-
-  if (!store.user) {
-    return <LoginView onLogin={store.login} />;
   }
 
   const selectedEquipment = selectedEquipmentId
@@ -184,7 +216,7 @@ export function App() {
                 </span>
               </div>
               <p className="text-[11px] text-blue-200">
-                Operador: {store.user.email}
+                Operador: {user.email}
               </p>
             </div>
           </div>
@@ -229,7 +261,7 @@ export function App() {
 
             <button
               type="button"
-              onClick={store.logout}
+              onClick={() => void onLogout()}
               className="inline-flex items-center gap-1.5 rounded-xl bg-anglo-red px-3 py-2 text-xs font-bold text-white transition hover:bg-anglo-redHover"
             >
               <LogOut className="h-3.5 w-3.5" />

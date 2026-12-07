@@ -2,19 +2,17 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   clearAllData,
   loadAppState,
-  loadSavedSession,
   PersistedAppState,
   resetToSeedData,
   saveAppState,
-  saveSession,
 } from '../db/storage';
+import type { AuthenticatedStaffUser } from '../shared/schemas/auth';
 import {
   Assignment,
   AssignmentMode,
   Equipment,
   EquipmentType,
   HistoryEntry,
-  ITUser,
   LoanReason,
   ProfileType,
   UndoSnapshot,
@@ -72,52 +70,42 @@ function cloneStateForUndo(
   };
 }
 
-export function useAppStore() {
-  const [user, setUser] = useState<ITUser | null>(() => loadSavedSession());
-  const [loading, setLoading] = useState(true);
+export function useAppStore(user: AuthenticatedStaffUser) {
+  const userId = user.id;
+  const [loadedUserId, setLoadedUserId] = useState<string | null>(null);
   const [state, setState] = useState<PersistedAppState>({
     equipments: [],
     assignments: [],
     history: [],
     undoStack: [],
   });
+  const loading = loadedUserId !== userId;
 
   useEffect(() => {
     let active = true;
-    loadAppState().then((loaded) => {
-      if (active) {
-        setState(loaded);
-        setLoading(false);
-      }
-    });
+    loadAppState()
+      .then((loaded) => {
+        if (active) {
+          setState(loaded);
+          setLoadedUserId(userId);
+        }
+      })
+      .catch(() => {
+        if (active) {
+          setLoadedUserId(userId);
+        }
+      });
     return () => {
       active = false;
     };
-  }, []);
+  }, [userId]);
 
   const persistNext = useCallback((next: PersistedAppState) => {
     setState(next);
     void saveAppState(next);
   }, []);
 
-  const login = useCallback((email: string, password: string): { ok: boolean; error?: string } => {
-    const cleanEmail = email.trim().toLowerCase();
-    if (!cleanEmail || !password.trim()) {
-      return { ok: false, error: 'Informe o e-mail e a senha da equipe de TI.' };
-    }
-    return {
-      ok: false,
-      error:
-        'Autenticação local desativada por contenção de segurança. Conecte o provedor de autenticação (Fatia 1).',
-    };
-  }, []);
-
-  const logout = useCallback(() => {
-    setUser(null);
-    saveSession(null);
-  }, []);
-
-  const operatorEmail = user?.email ?? 'ti@anglopinda.com.br';
+  const operatorEmail = user.email;
 
   const commitWithUndo = useCallback(
     (
@@ -962,15 +950,12 @@ export function useAppStore() {
   }, [state.equipments]);
 
   return {
-    user,
     loading,
     equipments: state.equipments,
     assignments: state.assignments,
     history: state.history,
     undoStack: state.undoStack,
     kpis,
-    login,
-    logout,
     undoLastAction,
     batchCreateEquipments,
     createSingleEquipment,

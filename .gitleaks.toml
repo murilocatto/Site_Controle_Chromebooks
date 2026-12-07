@@ -1,0 +1,10 @@
+title = "Anglo ChromeControl gitleaks config"
+
+[extend]
+useDefault = true
+
+[[rules]]
+id = "legacy-anglo-hardcoded-password"
+description = "Blocks reintroduction of the leaked legacy hardcoded password"
+regex = '''(?i)AngloTI@20\d{2}'''
+keywords = ["AngloTI"]
