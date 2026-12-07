@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { SupabaseClient } from '@supabase/supabase-js';
 import { z } from 'zod';
 import {
   clearAllData,
@@ -7,6 +8,19 @@ import {
   resetToSeedData,
   saveAppState,
 } from '../db/storage';
+import {
+  anonymizeRemoteReturnedAssignment,
+  deliverRemoteEquipment,
+  finishRemoteMaintenance,
+  hydrateRemoteState,
+  listRecentRemoteAuditLogs,
+  listRemoteAssignments,
+  purgeExpiredRemoteCustodyMedia,
+  returnRemoteEquipment,
+  sendRemoteToMaintenance,
+  softDeleteRemoteAssignment,
+  updateRemoteAssignmentDetails,
+} from '../features/deliveries/deliveryRepository';
 import { removeEquipmentsReleasingLinks } from '../features/inventory/inventoryDomain';
 import {
   batchCreateRemoteEquipments,
@@ -116,6 +130,9 @@ export interface EditAssignmentPayload {
   photoDataUrl: string | null;
   signatureDataUrl: string | null;
   signatureTimestamp: string | null;
+  photoPath?: string | null;
+  signaturePath?: string | null;
+  expectedVersion?: number;
 }
 
 // Hardcoded client-side credentials removed during security containment.
@@ -138,6 +155,8 @@ function cloneStateForUndo(
 export function useAppStore(user: AuthenticatedStaffUser) {
   const userId = user.id;
   const remoteIdByTagRef = useRef<Map<string, string>>(new Map());
+  const remoteVersionByTagRef = useRef<Map<string, number>>(new Map());
+  const remoteAssignmentVersionByIdRef = useRef<Map<string, number>>(new Map());
   const [loadedUserId, setLoadedUserId] = useState<string | null>(null);
   const [state, setState] = useState<PersistedAppState>({
     equipments: [],
@@ -147,6 +166,60 @@ export function useAppStore(user: AuthenticatedStaffUser) {
   });
   const loading = loadedUserId !== userId;
 
+  const refreshRemoteState = useCallback(
+    async (client: SupabaseClient, shouldCommit?: () => boolean): Promise<boolean> => {
+      const [eqRes, asgRes, logRes] = await Promise.all([
+        listRemoteEquipments(client),
+        listRemoteAssignments(client),
+        listRecentRemoteAuditLogs(client, 150),
+      ]);
+      if (!eqRes.ok || !asgRes.ok) {
+        return false;
+      }
+      if (shouldCommit && !shouldCommit()) {
+        return false;
+      }
+
+      const hydrated = hydrateRemoteState(
+        eqRes.data,
+        asgRes.data,
+        logRes.ok ? logRes.data : []
+      );
+      remoteIdByTagRef.current = hydrated.remoteEquipmentIdByTag;
+
+      const eqVerMap = new Map<string, number>();
+      for (const eq of hydrated.equipments) {
+        eqVerMap.set(eq.id, eq.version);
+      }
+      remoteVersionByTagRef.current = eqVerMap;
+
+      const asgVerMap = new Map<string, number>();
+      for (const asg of hydrated.assignments) {
+        asgVerMap.set(asg.id, asg.version);
+      }
+      remoteAssignmentVersionByIdRef.current = asgVerMap;
+
+      setState({
+        equipments: hydrated.equipments,
+        assignments: hydrated.assignments,
+        history: hydrated.history,
+        undoStack: [],
+      });
+      return true;
+    },
+    []
+  );
+
+  const resolveRemoteEquipmentId = useCallback(
+    async (client: SupabaseClient, equipmentTag: string): Promise<string | null> => {
+      const existing = remoteIdByTagRef.current.get(equipmentTag);
+      if (existing) return existing;
+      await refreshRemoteState(client);
+      return remoteIdByTagRef.current.get(equipmentTag) ?? null;
+    },
+    [refreshRemoteState]
+  );
+
   useEffect(() => {
     let active = true;
     const syncInitial = async () => {
@@ -154,25 +227,11 @@ export function useAppStore(user: AuthenticatedStaffUser) {
         const client = getSupabaseClient();
         if (client) {
           // Server is source of truth: never seed fake demo data when connected to Supabase
-          const remote = await listRemoteEquipments(client);
-          if (remote.ok && active) {
-            const idMap = new Map<string, string>();
-            const remoteEquipments = remote.data.map((row) => {
-              idMap.set(row.tag, row.id);
-              return mapRemoteRowToEquipment(row);
-            });
-            remoteIdByTagRef.current = idMap;
-            setState({
-              equipments: remoteEquipments,
-              assignments: [],
-              history: [],
-              undoStack: [],
-            });
-            setLoadedUserId(userId);
-            return;
+          const ok = await refreshRemoteState(client, () => active);
+          if (!ok && active) {
+            setState({ equipments: [], assignments: [], history: [], undoStack: [] });
           }
           if (active) {
-            setState({ equipments: [], assignments: [], history: [], undoStack: [] });
             setLoadedUserId(userId);
           }
           return;
@@ -192,7 +251,7 @@ export function useAppStore(user: AuthenticatedStaffUser) {
     return () => {
       active = false;
     };
-  }, [userId]);
+  }, [userId, refreshRemoteState]);
 
   const persistNext = useCallback((next: PersistedAppState) => {
     setState(next);
@@ -279,16 +338,7 @@ export function useAppStore(user: AuthenticatedStaffUser) {
         if (!remoteRes.ok) {
           return { created: 0, skipped: 0, error: remoteRes.error };
         }
-        const refreshed = await listRemoteEquipments(client);
-        if (refreshed.ok) {
-          const idMap = new Map<string, string>();
-          const remoteEquipments = refreshed.data.map((row) => {
-            idMap.set(row.tag, row.id);
-            return mapRemoteRowToEquipment(row);
-          });
-          remoteIdByTagRef.current = idMap;
-          setState((prev) => ({ ...prev, equipments: remoteEquipments }));
-        }
+        await refreshRemoteState(client);
         return { created: remoteRes.created, skipped: remoteRes.skipped };
       }
 
@@ -344,7 +394,7 @@ export function useAppStore(user: AuthenticatedStaffUser) {
 
       return { created: newItems.length, skipped };
     },
-    [state.equipments, commitWithUndo, operatorEmail]
+    [state.equipments, commitWithUndo, operatorEmail, refreshRemoteState]
   );
 
   const createSingleEquipment = useCallback(
@@ -384,11 +434,9 @@ export function useAppStore(user: AuthenticatedStaffUser) {
           return { ok: false, error: remoteRes.error };
         }
         remoteIdByTagRef.current.set(remoteRes.data.tag, remoteRes.data.id);
+        remoteVersionByTagRef.current.set(remoteRes.data.tag, remoteRes.data.version);
         const mapped = mapRemoteRowToEquipment(remoteRes.data);
-        setState((prev) => ({
-          ...prev,
-          equipments: [...prev.equipments, mapped],
-        }));
+        await refreshRemoteState(client);
         return { ok: true, equipment: mapped };
       }
 
@@ -424,11 +472,13 @@ export function useAppStore(user: AuthenticatedStaffUser) {
 
       return { ok: true, equipment: created };
     },
-    [state.equipments, commitWithUndo, operatorEmail]
+    [state.equipments, commitWithUndo, operatorEmail, refreshRemoteState]
   );
 
   const deliverEquipment = useCallback(
-    (payload: DeliveryPayload): { ok: boolean; error?: string; assignmentId?: string } => {
+    async (
+      payload: DeliveryPayload
+    ): Promise<{ ok: boolean; error?: string; assignmentId?: string; conflict?: boolean }> => {
       const code = formatCode3(payload.equipmentCode);
       if (!code) {
         return { ok: false, error: 'Informe um código de Chromebook válido entre 001 e 500.' };
@@ -438,6 +488,70 @@ export function useAppStore(user: AuthenticatedStaffUser) {
       }
 
       const eqId = makeEquipmentId('chromebook', code);
+      const client = getSupabaseClient();
+
+      if (client) {
+        let chCode: string | null = null;
+        let expectedChargerVersion: number | null = null;
+        if (payload.chargerCode && payload.chargerCode.trim()) {
+          chCode = formatCode3(payload.chargerCode);
+          if (!chCode) {
+            return { ok: false, error: 'Código do carregador inválido (use 001 a 500).' };
+          }
+          const chTag = makeEquipmentId('charger', chCode);
+          expectedChargerVersion = remoteVersionByTagRef.current.get(chTag) ?? null;
+        }
+
+        let linkedFixedCode: string | null = null;
+        if (payload.mode === 'reserve' && payload.reason === 'fixed_broken') {
+          if (!payload.linkedFixedCode || !payload.linkedFixedCode.trim()) {
+            return {
+              ok: false,
+              error:
+                'Para o motivo "Fixo quebrou / Manutenção", informe o código do Chromebook Fixo que entrará em manutenção.',
+            };
+          }
+          const fixedCode = formatCode3(payload.linkedFixedCode);
+          if (!fixedCode) {
+            return {
+              ok: false,
+              error: 'Código do Chromebook Fixo inválido (use 001 a 500).',
+            };
+          }
+          linkedFixedCode = fixedCode;
+        }
+
+        const expectedEquipmentVersion = remoteVersionByTagRef.current.get(eqId) ?? null;
+        const remoteRes = await deliverRemoteEquipment(client, {
+          mode: payload.mode,
+          equipmentCode: code,
+          chargerCode: chCode,
+          borrowerName: payload.borrowerName.trim(),
+          ra: (payload.ra ?? '').trim(),
+          classOrSector: (payload.classOrSector ?? '').trim(),
+          profileType: payload.profile ?? '',
+          reason: payload.mode === 'fixed' ? 'fixed_kit' : payload.reason ?? 'class_single',
+          linkedFixedCode,
+          notes: (payload.notes ?? '').trim(),
+          photoDataUrl: payload.photoDataUrl ?? null,
+          signatureDataUrl: payload.signatureDataUrl ?? null,
+          signatureTimestamp: payload.signatureDataUrl ? new Date().toISOString() : null,
+          expectedEquipmentVersion,
+          expectedChargerVersion,
+        });
+
+        if (!remoteRes.ok) {
+          if (remoteRes.conflict) {
+            await refreshRemoteState(client);
+            return { ok: false, error: remoteRes.error, conflict: true };
+          }
+          return { ok: false, error: remoteRes.error };
+        }
+
+        await refreshRemoteState(client);
+        return { ok: true, assignmentId: remoteRes.data };
+      }
+
       const existingEq = state.equipments.find((e) => e.id === eqId);
 
       if (!existingEq && payload.autoCreateIfMissing === false) {
@@ -631,7 +745,7 @@ export function useAppStore(user: AuthenticatedStaffUser) {
             equipmentId: eqId,
             chargerId,
             borrowerName: newAssignment.borrowerName,
-            details: `${payload.mode === 'fixed' ? 'Entrega de Kit Fixo' : 'Empréstimo Reserva'} — Chrome ${code}${chargerId ? ` + Carregador ${formatCode3(chargerId)}` : ''} para ${newAssignment.borrowerName}${linkedFixedEqId ? ` (substituindo Fixo ${formatCode3(linkedFixedEqId)})` : ''}.`,
+            details: `${payload.mode === 'fixed' ? 'Entrega de Kit Fixo' : 'Empréstimo Reserva'}: Chrome ${code}${chargerId ? ` + Carregador ${formatCode3(chargerId)}` : ''} para ${newAssignment.borrowerName}${linkedFixedEqId ? ` (substituindo Fixo ${formatCode3(linkedFixedEqId)})` : ''}.`,
             operator: operatorEmail,
           });
         }
@@ -639,14 +753,41 @@ export function useAppStore(user: AuthenticatedStaffUser) {
 
       return { ok: true, assignmentId };
     },
-    [state.equipments, state.assignments, commitWithUndo, operatorEmail]
+    [state.equipments, state.assignments, commitWithUndo, operatorEmail, refreshRemoteState]
   );
 
   /**
    * Devolve uma reserva e, se vinculada a um Fixo em manutenção, restaura o Fixo para o dono original.
    */
   const returnReserveAndRestoreFixed = useCallback(
-    (reserveEquipmentId: string, alsoRestoreFixed = true): { ok: boolean; error?: string } => {
+    async (
+      reserveEquipmentId: string,
+      alsoRestoreFixed = true
+    ): Promise<{ ok: boolean; error?: string; conflict?: boolean }> => {
+      const client = getSupabaseClient();
+      if (client) {
+        const eqUuid = await resolveRemoteEquipmentId(client, reserveEquipmentId);
+        if (!eqUuid) {
+          return { ok: false, error: 'Equipamento não encontrado no servidor.' };
+        }
+        const expectedVersion = remoteVersionByTagRef.current.get(reserveEquipmentId) ?? null;
+        const remoteRes = await returnRemoteEquipment(
+          client,
+          eqUuid,
+          alsoRestoreFixed,
+          expectedVersion
+        );
+        if (!remoteRes.ok) {
+          if (remoteRes.conflict) {
+            await refreshRemoteState(client);
+            return { ok: false, error: remoteRes.error, conflict: true };
+          }
+          return { ok: false, error: remoteRes.error };
+        }
+        await refreshRemoteState(client);
+        return { ok: true };
+      }
+
       const reserveEq = state.equipments.find((e) => e.id === reserveEquipmentId);
       if (!reserveEq || !reserveEq.currentAssignmentId) {
         return { ok: false, error: 'Equipamento ou vínculo ativo não encontrado.' };
@@ -697,7 +838,11 @@ export function useAppStore(user: AuthenticatedStaffUser) {
             const fixedEq = draft.equipments.find((e) => e.id === linkedFixedId);
             if (fixedEq) {
               fixedEq.linkedReserveEquipmentId = null;
-              if (alsoRestoreFixed) {
+              if (
+                alsoRestoreFixed &&
+                fixedEq.status === 'maintenance' &&
+                Boolean(fixedEq.fixedOwnerAssignmentId)
+              ) {
                 fixedEq.status = 'fixed_in_use';
                 fixedEq.currentAssignmentId = fixedEq.fixedOwnerAssignmentId;
                 fixedEq.updatedAt = now;
@@ -730,11 +875,45 @@ export function useAppStore(user: AuthenticatedStaffUser) {
 
       return { ok: true };
     },
-    [state.equipments, state.assignments, commitWithUndo, operatorEmail]
+    [
+      state.equipments,
+      state.assignments,
+      commitWithUndo,
+      operatorEmail,
+      refreshRemoteState,
+      resolveRemoteEquipmentId,
+    ]
   );
 
   const sendToMaintenance = useCallback(
-    (equipmentId: string, reasonNote: string): { ok: boolean; error?: string } => {
+    async (
+      equipmentId: string,
+      reasonNote: string
+    ): Promise<{ ok: boolean; error?: string; conflict?: boolean }> => {
+      const client = getSupabaseClient();
+      if (client) {
+        const eqUuid = await resolveRemoteEquipmentId(client, equipmentId);
+        if (!eqUuid) {
+          return { ok: false, error: 'Equipamento não encontrado no servidor.' };
+        }
+        const expectedVersion = remoteVersionByTagRef.current.get(equipmentId) ?? null;
+        const remoteRes = await sendRemoteToMaintenance(
+          client,
+          eqUuid,
+          reasonNote,
+          expectedVersion
+        );
+        if (!remoteRes.ok) {
+          if (remoteRes.conflict) {
+            await refreshRemoteState(client);
+            return { ok: false, error: remoteRes.error, conflict: true };
+          }
+          return { ok: false, error: remoteRes.error };
+        }
+        await refreshRemoteState(client);
+        return { ok: true };
+      }
+
       const eq = state.equipments.find((e) => e.id === equipmentId);
       if (!eq) return { ok: false, error: 'Equipamento não encontrado.' };
       if (eq.status === 'maintenance') {
@@ -745,13 +924,40 @@ export function useAppStore(user: AuthenticatedStaffUser) {
       commitWithUndo(`Envio de ${getEquipmentLabel(eq)} para manutenção`, (draft) => {
         const target = draft.equipments.find((e) => e.id === equipmentId);
         if (!target) return;
+        // Se for carregador, apenas desassocia de qualquer assignment ativo;
         // Se era um reserva avulso em uso, encerra o empréstimo ao entrar em manutenção;
         // Se era kit fixo, preserva o dono original em fixedOwnerAssignmentId!
-        if (target.status === 'reserve_in_use' && target.currentAssignmentId) {
+        if (target.type === 'charger') {
+          for (const asg of draft.assignments) {
+            if (asg.active && asg.chargerId === target.id) {
+              asg.chargerId = null;
+            }
+          }
+          target.currentAssignmentId = null;
+          target.fixedOwnerAssignmentId = null;
+        } else if (target.status === 'reserve_in_use' && target.currentAssignmentId) {
           const asg = draft.assignments.find((a) => a.id === target.currentAssignmentId);
           if (asg) {
             asg.active = false;
             asg.returnedAt = now;
+            if (asg.chargerId) {
+              const ch = draft.equipments.find((e) => e.id === asg.chargerId);
+              if (ch && ch.currentAssignmentId === asg.id) {
+                ch.status = 'available';
+                ch.currentAssignmentId = null;
+                ch.fixedOwnerAssignmentId = null;
+                ch.updatedAt = now;
+              }
+            }
+            if (asg.linkedFixedEquipmentId) {
+              const fixedEq = draft.equipments.find(
+                (e) => e.id === asg.linkedFixedEquipmentId
+              );
+              if (fixedEq) {
+                fixedEq.linkedReserveEquipmentId = null;
+                fixedEq.updatedAt = now;
+              }
+            }
           }
           target.currentAssignmentId = null;
         } else if (target.status === 'fixed_in_use' && target.currentAssignmentId) {
@@ -776,11 +982,38 @@ export function useAppStore(user: AuthenticatedStaffUser) {
 
       return { ok: true };
     },
-    [state.equipments, commitWithUndo, operatorEmail]
+    [state.equipments, commitWithUndo, operatorEmail, refreshRemoteState, resolveRemoteEquipmentId]
   );
 
   const finishMaintenance = useCallback(
-    (equipmentId: string, returnToFixedOwner = true): { ok: boolean; error?: string } => {
+    async (
+      equipmentId: string,
+      returnToFixedOwner = true
+    ): Promise<{ ok: boolean; error?: string; conflict?: boolean }> => {
+      const client = getSupabaseClient();
+      if (client) {
+        const eqUuid = await resolveRemoteEquipmentId(client, equipmentId);
+        if (!eqUuid) {
+          return { ok: false, error: 'Equipamento não encontrado no servidor.' };
+        }
+        const expectedVersion = remoteVersionByTagRef.current.get(equipmentId) ?? null;
+        const remoteRes = await finishRemoteMaintenance(
+          client,
+          eqUuid,
+          returnToFixedOwner,
+          expectedVersion
+        );
+        if (!remoteRes.ok) {
+          if (remoteRes.conflict) {
+            await refreshRemoteState(client);
+            return { ok: false, error: remoteRes.error, conflict: true };
+          }
+          return { ok: false, error: remoteRes.error };
+        }
+        await refreshRemoteState(client);
+        return { ok: true };
+      }
+
       const eq = state.equipments.find((e) => e.id === equipmentId);
       if (!eq) return { ok: false, error: 'Equipamento não encontrado.' };
       if (eq.status !== 'maintenance') {
@@ -828,12 +1061,102 @@ export function useAppStore(user: AuthenticatedStaffUser) {
 
       return { ok: true };
     },
-    [state.equipments, state.assignments, commitWithUndo, operatorEmail]
+    [
+      state.equipments,
+      state.assignments,
+      commitWithUndo,
+      operatorEmail,
+      refreshRemoteState,
+      resolveRemoteEquipmentId,
+    ]
   );
 
   const updateAssignmentDetails = useCallback(
-    (payload: EditAssignmentPayload): { ok: boolean; error?: string } => {
+    async (
+      payload: EditAssignmentPayload
+    ): Promise<{ ok: boolean; error?: string; conflict?: boolean }> => {
       const targetAsg = state.assignments.find((a) => a.id === payload.assignmentId);
+      const client = getSupabaseClient();
+
+      if (client) {
+        if (!payload.borrowerName.trim()) {
+          return { ok: false, error: 'O nome da pessoa não pode ficar em branco.' };
+        }
+
+        let chargerCode: string | null = null;
+        if (payload.chargerCode.trim()) {
+          const chCode = formatCode3(payload.chargerCode);
+          const chNum = parseInt(chCode, 10);
+          if (!chCode || Number.isNaN(chNum) || chNum < 1) {
+            return { ok: false, error: 'Número de carregador inválido.' };
+          }
+          chargerCode = chCode;
+        }
+
+        const hasNewPhoto =
+          typeof payload.photoDataUrl === 'string' &&
+          payload.photoDataUrl.startsWith('data:image/');
+        const hasNewSignature =
+          typeof payload.signatureDataUrl === 'string' &&
+          payload.signatureDataUrl.startsWith('data:image/');
+
+        const photoDataUrl = hasNewPhoto ? payload.photoDataUrl : null;
+        const photoPath = hasNewPhoto
+          ? null
+          : payload.photoPath !== undefined
+            ? payload.photoPath
+            : payload.photoDataUrl
+              ? targetAsg?.photoPath ?? null
+              : null;
+
+        const signatureDataUrl = hasNewSignature ? payload.signatureDataUrl : null;
+        const signaturePath = hasNewSignature
+          ? null
+          : payload.signaturePath !== undefined
+            ? payload.signaturePath
+            : payload.signatureDataUrl
+              ? targetAsg?.signaturePath ?? null
+              : null;
+
+        const signatureTimestamp = hasNewSignature
+          ? payload.signatureTimestamp ?? new Date().toISOString()
+          : signaturePath
+            ? payload.signatureTimestamp ?? targetAsg?.signatureTimestamp ?? null
+            : null;
+
+        const expectedVersion =
+          payload.expectedVersion ??
+          remoteAssignmentVersionByIdRef.current.get(payload.assignmentId) ??
+          null;
+
+        const remoteRes = await updateRemoteAssignmentDetails(client, {
+          assignmentId: payload.assignmentId,
+          borrowerName: payload.borrowerName.trim(),
+          ra: payload.ra.trim(),
+          classOrSector: payload.classOrSector.trim(),
+          profileType: payload.profile,
+          chargerCode,
+          notes: payload.notes.trim(),
+          photoDataUrl,
+          photoPath,
+          signatureDataUrl,
+          signaturePath,
+          signatureTimestamp,
+          expectedVersion,
+        });
+
+        if (!remoteRes.ok) {
+          if (remoteRes.conflict) {
+            await refreshRemoteState(client);
+            return { ok: false, error: remoteRes.error, conflict: true };
+          }
+          return { ok: false, error: remoteRes.error };
+        }
+
+        await refreshRemoteState(client);
+        return { ok: true };
+      }
+
       if (!targetAsg) return { ok: false, error: 'Registro de entrega não encontrado.' };
       if (!payload.borrowerName.trim()) {
         return { ok: false, error: 'O nome da pessoa não pode ficar em branco.' };
@@ -931,14 +1254,31 @@ export function useAppStore(user: AuthenticatedStaffUser) {
 
       return { ok: true };
     },
-    [state.assignments, state.equipments, commitWithUndo, operatorEmail]
+    [state.assignments, state.equipments, commitWithUndo, operatorEmail, refreshRemoteState]
   );
 
   const deleteAssignment = useCallback(
-    (assignmentId: string): { ok: boolean; error?: string } => {
+    async (
+      assignmentId: string
+    ): Promise<{ ok: boolean; error?: string; conflict?: boolean }> => {
       if (user.role !== 'admin') {
         return { ok: false, error: 'Apenas administradores podem excluir registros.' };
       }
+
+      const client = getSupabaseClient();
+      if (client) {
+        const remoteRes = await softDeleteRemoteAssignment(client, assignmentId);
+        if (!remoteRes.ok) {
+          if (remoteRes.conflict) {
+            await refreshRemoteState(client);
+            return { ok: false, error: remoteRes.error, conflict: true };
+          }
+          return { ok: false, error: remoteRes.error };
+        }
+        await refreshRemoteState(client);
+        return { ok: true };
+      }
+
       const target = state.assignments.find((a) => a.id === assignmentId);
       if (!target) {
         return { ok: false, error: 'Registro de entrega não encontrado.' };
@@ -1000,7 +1340,98 @@ export function useAppStore(user: AuthenticatedStaffUser) {
 
       return { ok: true };
     },
-    [state.assignments, commitWithUndo, operatorEmail, user.role]
+    [state.assignments, commitWithUndo, operatorEmail, user.role, refreshRemoteState]
+  );
+
+  const purgeExpiredCustodyMedia = useCallback(async (): Promise<{
+    ok: boolean;
+    purgedCount?: number;
+    error?: string;
+  }> => {
+    if (user.role !== 'admin') {
+      return {
+        ok: false,
+        error: 'Apenas administradores podem expurgar mídias expiradas.',
+      };
+    }
+    const client = getSupabaseClient();
+    if (!client) {
+      return {
+        ok: false,
+        error: 'Expurgo remoto disponível apenas quando conectado ao Supabase.',
+      };
+    }
+    const remoteRes = await purgeExpiredRemoteCustodyMedia(client);
+    if (!remoteRes.ok) {
+      return { ok: false, error: remoteRes.error };
+    }
+    await refreshRemoteState(client);
+    return { ok: true, purgedCount: remoteRes.data.length };
+  }, [user.role, refreshRemoteState]);
+
+  const anonymizeReturnedAssignment = useCallback(
+    async (assignmentId: string): Promise<{ ok: boolean; error?: string }> => {
+      if (user.role !== 'admin') {
+        return {
+          ok: false,
+          error: 'Apenas administradores podem anonimizar registros.',
+        };
+      }
+      const client = getSupabaseClient();
+      if (client) {
+        const remoteRes = await anonymizeRemoteReturnedAssignment(client, assignmentId);
+        if (!remoteRes.ok) {
+          if (remoteRes.conflict) {
+            await refreshRemoteState(client);
+          }
+          return { ok: false, error: remoteRes.error };
+        }
+        await refreshRemoteState(client);
+        return { ok: true };
+      }
+
+      const target = state.assignments.find((a) => a.id === assignmentId);
+      if (!target) {
+        return { ok: false, error: 'Registro de entrega não encontrado.' };
+      }
+      if (target.active) {
+        return {
+          ok: false,
+          error:
+            'Não é possível anonimizar um vínculo ainda ativo. Registre a devolução primeiro.',
+        };
+      }
+
+      const now = new Date().toISOString();
+      commitWithUndo(
+        `Anonimização LGPD de registro encerrado (${formatCode3(target.equipmentId)})`,
+        (draft) => {
+          const asg = draft.assignments.find((a) => a.id === assignmentId);
+          if (asg) {
+            asg.borrowerName = 'TITULAR ANONIMIZADO';
+            asg.ra = '';
+            asg.classOrSector = '';
+            asg.notes = '';
+            asg.photoDataUrl = null;
+            asg.signatureDataUrl = null;
+            asg.signatureTimestamp = null;
+            asg.photoPath = null;
+            asg.signaturePath = null;
+          }
+          draft.history.unshift({
+            id: createId('hist'),
+            timestamp: now,
+            action: 'edited',
+            equipmentId: target.equipmentId,
+            details: `Dados pessoais de registro encerrado (${formatCode3(target.equipmentId)}) anonimizados conforme LGPD.`,
+            operator: operatorEmail,
+          });
+        }
+      );
+
+      return { ok: true };
+    },
+    [user.role, state.assignments, commitWithUndo, operatorEmail, refreshRemoteState]
   );
 
   const deleteEquipments = useCallback(
@@ -1043,16 +1474,11 @@ export function useAppStore(user: AuthenticatedStaffUser) {
         if (!remoteRes.ok) {
           return { deleted: 0, error: remoteRes.error };
         }
-        equipmentIds.forEach((tag) => remoteIdByTagRef.current.delete(tag));
-        setState((prev) => {
-          const result = removeEquipmentsReleasingLinks(
-            prev.equipments,
-            prev.assignments,
-            equipmentIds,
-            now
-          );
-          return { ...prev, equipments: result.equipments, assignments: result.assignments };
+        equipmentIds.forEach((tag) => {
+          remoteIdByTagRef.current.delete(tag);
+          remoteVersionByTagRef.current.delete(tag);
         });
+        await refreshRemoteState(client);
         return { deleted: remoteRes.deleted };
       }
 
@@ -1089,7 +1515,7 @@ export function useAppStore(user: AuthenticatedStaffUser) {
 
       return { deleted: targets.length };
     },
-    [state.equipments, commitWithUndo, operatorEmail, user.role]
+    [state.equipments, commitWithUndo, operatorEmail, user.role, refreshRemoteState]
   );
 
   const importBackupJson = useCallback(
@@ -1161,6 +1587,7 @@ export function useAppStore(user: AuthenticatedStaffUser) {
 
   return {
     loading,
+    isRemote: Boolean(getSupabaseClient()),
     equipments: state.equipments,
     assignments: state.assignments,
     history: state.history,
@@ -1176,6 +1603,8 @@ export function useAppStore(user: AuthenticatedStaffUser) {
     updateAssignmentDetails,
     deleteAssignment,
     deleteEquipments,
+    purgeExpiredCustodyMedia,
+    anonymizeReturnedAssignment,
     importBackupJson,
     resetDemo,
     clearDatabase,

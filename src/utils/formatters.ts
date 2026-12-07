@@ -128,10 +128,10 @@ export function getIncompleteTags(assignment: Assignment | null | undefined): In
   if (!assignment.classOrSector.trim()) {
     tags.push(assignment.profile === 'staff' ? 'Falta Setor' : 'Falta Turma');
   }
-  if (!assignment.signatureDataUrl) {
+  if (!assignment.signatureDataUrl && !assignment.signaturePath) {
     tags.push('Falta Assinatura');
   }
-  if (!assignment.photoDataUrl) {
+  if (!assignment.photoDataUrl && !assignment.photoPath) {
     tags.push('Sem Foto');
   }
 

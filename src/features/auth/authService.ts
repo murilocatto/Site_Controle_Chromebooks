@@ -5,6 +5,7 @@ import {
   staffProfileRowSchema,
 } from '../../shared/schemas/auth';
 import { clearLegacyLocalSession, clearLocalCacheOnLogout } from '../../db/storage';
+import { clearSignedUrlCache } from '../deliveries/custodyMediaService';
 
 export interface LoginResult {
   ok: boolean;
@@ -129,6 +130,11 @@ export async function fetchVerifiedStaffProfile(
   };
 }
 
+export async function clearAuthLocalCache(): Promise<void> {
+  clearSignedUrlCache();
+  await clearLocalCacheOnLogout();
+}
+
 export async function getVerifiedSessionUser(
   client: SupabaseClient | null
 ): Promise<AuthenticatedStaffUser | null> {
@@ -148,12 +154,12 @@ export async function getVerifiedSessionUser(
     if (isNetworkOrServer) {
       throw new TransientAuthError(error.message || 'Falha de rede ao verificar sessao.');
     }
-    await clearLocalCacheOnLogout();
+    await clearAuthLocalCache();
     return null;
   }
 
   if (!data.user) {
-    await clearLocalCacheOnLogout();
+    await clearAuthLocalCache();
     return null;
   }
 
@@ -163,7 +169,7 @@ export async function getVerifiedSessionUser(
     try {
       await client.auth.signOut();
     } finally {
-      await clearLocalCacheOnLogout();
+      await clearAuthLocalCache();
     }
     return null;
   }
@@ -227,7 +233,7 @@ export async function signInStaff(
       try {
         await client.auth.signOut();
       } finally {
-        await clearLocalCacheOnLogout();
+        await clearAuthLocalCache();
       }
       limiter.recordFailure();
       return {
@@ -253,6 +259,6 @@ export async function signOutStaff(client: SupabaseClient | null): Promise<void>
       await client.auth.signOut();
     }
   } finally {
-    await clearLocalCacheOnLogout();
+    await clearAuthLocalCache();
   }
 }
