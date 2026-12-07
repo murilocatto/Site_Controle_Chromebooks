@@ -8,49 +8,34 @@ import {
   ProfileType,
 } from '../types';
 
+import {
+  formatStrictCode3,
+  parseScannedEquipmentTag,
+} from '../shared/schemas/inventory';
+
 /**
- * Formata um número ou string de código preservando pelo menos 3 dígitos (ex: 1 -> 001, 650 -> 650).
+ * Formata um código estritamente válido entre 001 e 500 (aceita também tags como "CB-012").
  */
 export function formatCode3(value: number | string): string {
-  const digits = String(value).replace(/\D/g, '');
-  if (!digits) return '';
-  const num = parseInt(digits, 10);
-  if (Number.isNaN(num)) return '';
-  return String(num).padStart(3, '0');
+  if (typeof value === 'number') {
+    return formatStrictCode3(value);
+  }
+  const direct = formatStrictCode3(value);
+  if (direct) return direct;
+  const parsed = parseScannedEquipmentTag(value);
+  return parsed.valid ? parsed.code : '';
 }
 
 /**
- * Analisa texto lido de QR Code ou digitado manualmente (ex: "CB-012", "CAR-650", "12").
+ * Analisa texto lido de QR Code ou digitado manualmente (ex: "CB-012", "CAR-500", "12").
+ * Valida estritamente o intervalo 001 a 500 e rejeita negativos ou dígitos soltos.
  */
 export function parseScannedCode(raw: string): {
   code: string;
   detectedType: EquipmentType | null;
   valid: boolean;
 } {
-  const upper = raw.trim().toUpperCase();
-  let detectedType: EquipmentType | null = null;
-
-  if (upper.includes('CAR') || upper.includes('CHG')) {
-    detectedType = 'charger';
-  } else if (upper.includes('CB') || upper.includes('CHROME')) {
-    detectedType = 'chromebook';
-  }
-
-  const digits = upper.replace(/\D/g, '');
-  if (!digits) {
-    return { code: '', detectedType, valid: false };
-  }
-
-  const num = parseInt(digits, 10);
-  if (Number.isNaN(num) || num < 1) {
-    return { code: String(num || ''), detectedType, valid: false };
-  }
-
-  return {
-    code: String(num).padStart(3, '0'),
-    detectedType,
-    valid: true,
-  };
+  return parseScannedEquipmentTag(raw);
 }
 
 export function makeEquipmentId(type: EquipmentType, code: string): string {
@@ -143,10 +128,10 @@ export function getIncompleteTags(assignment: Assignment | null | undefined): In
   if (!assignment.classOrSector.trim()) {
     tags.push(assignment.profile === 'staff' ? 'Falta Setor' : 'Falta Turma');
   }
-  if (!assignment.signatureDataUrl) {
+  if (!assignment.signatureDataUrl && !assignment.signaturePath) {
     tags.push('Falta Assinatura');
   }
-  if (!assignment.photoDataUrl) {
+  if (!assignment.photoDataUrl && !assignment.photoPath) {
     tags.push('Sem Foto');
   }
 

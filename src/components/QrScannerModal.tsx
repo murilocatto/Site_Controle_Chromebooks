@@ -19,18 +19,49 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
   const regionId = useId().replace(/:/g, '_');
   const scannerRef = useRef<Html5Qrcode | null>(null);
   const handledRef = useRef(false);
+  const onDetectedRef = useRef(onDetected);
+  const onCloseRef = useRef(onClose);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [manualFallback, setManualFallback] = useState('');
 
   useEffect(() => {
+    onDetectedRef.current = onDetected;
+    onCloseRef.current = onClose;
+  }, [onDetected, onClose]);
+
+  useEffect(() => {
     if (!open) return;
     handledRef.current = false;
-    setErrorMsg(null);
-    setManualFallback('');
 
     let cancelled = false;
+    let started = false;
+    queueMicrotask(() => {
+      if (!cancelled) {
+        setErrorMsg(null);
+        setManualFallback('');
+      }
+    });
     const html5QrCode = new Html5Qrcode(regionId);
     scannerRef.current = html5QrCode;
+
+    const stopSafely = (instance: Html5Qrcode) => {
+      try {
+        if (instance.isScanning) {
+          void instance
+            .stop()
+            .then(() => {
+              try {
+                instance.clear();
+              } catch {
+                // Ignore clear error if DOM already unmounted
+              }
+            })
+            .catch(() => {});
+        }
+      } catch {
+        // Ignore stop error if scanner already halted
+      }
+    };
 
     html5QrCode
       .start(
@@ -43,14 +74,22 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
             .stop()
             .catch(() => {})
             .finally(() => {
-              onDetected(decodedText);
-              onClose();
+              if (!cancelled) {
+                onDetectedRef.current(decodedText);
+                onCloseRef.current();
+              }
             });
         },
         () => {
           // Quadro sem leitura válida; continua escaneando silenciosamente.
         }
       )
+      .then(() => {
+        started = true;
+        if (cancelled) {
+          stopSafely(html5QrCode);
+        }
+      })
       .catch((err) => {
         if (cancelled) return;
         const msg =
@@ -64,30 +103,37 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
       cancelled = true;
       const instance = scannerRef.current;
       scannerRef.current = null;
-      if (instance) {
-        try {
-          if (instance.isScanning) {
-            void instance.stop().catch(() => {});
-          }
-        } catch {
-          // Ignora erro ao encerrar leitor já parado.
-        }
+      if (instance && started) {
+        stopSafely(instance);
       }
     };
-  }, [open, regionId, onDetected, onClose]);
+  }, [open, regionId]);
 
   if (!open) return null;
 
+  const handleClose = () => {
+    setErrorMsg(null);
+    setManualFallback('');
+    onClose();
+  };
+
   const handleManualSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!manualFallback.trim()) return;
-    const parsed = parseScannedCode(manualFallback);
-    onDetected(parsed.valid ? parsed.code : manualFallback.trim());
+    const trimmed = manualFallback.trim();
+    if (!trimmed) return;
+    const parsed = parseScannedCode(trimmed);
+    if (!parsed.valid) {
+      setErrorMsg('Etiqueta inválida. Use códigos de 001 a 500 ou CB-001 a CAR-500.');
+      return;
+    }
+    setErrorMsg(null);
+    setManualFallback('');
+    onDetected(trimmed);
     onClose();
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/75 p-4 backdrop-blur-sm">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/75 p-4">
       <div className="w-full max-w-md overflow-hidden rounded-2xl bg-white shadow-2xl">
         <div className="flex items-center justify-between bg-anglo-navy px-5 py-4 text-white">
           <div className="flex items-center gap-2.5">
@@ -96,7 +142,7 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
           </div>
           <button
             type="button"
-            onClick={onClose}
+            onClick={handleClose}
             className="rounded-lg p-1.5 text-slate-300 transition hover:bg-white/10 hover:text-white"
             aria-label="Fechar leitor de QR Code"
           >
