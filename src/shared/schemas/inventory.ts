@@ -1,9 +1,9 @@
 import { z } from 'zod';
 
-export const MIN_EQUIPMENT_CODE = 1;
-export const MAX_EQUIPMENT_CODE = 500;
+export const MAX_EQUIPMENT_CODE_LENGTH = 40;
+export const MAX_BATCH_CREATE_SIZE = 500;
 
-export const EQUIPMENT_CODE_REGEX = /^(00[1-9]|0[1-9]\d|[1-4]\d{2}|500)$/;
+export const EQUIPMENT_CODE_REGEX = /^[A-Z0-9][A-Z0-9._/ -]{0,39}$/;
 
 export const equipmentTypeSchema = z.enum(['chromebook', 'charger']);
 export const equipmentStatusSchema = z.enum([
@@ -13,37 +13,53 @@ export const equipmentStatusSchema = z.enum([
   'maintenance',
 ]);
 
-export const equipmentCodeSchema = z
-  .string()
-  .trim()
-  .regex(EQUIPMENT_CODE_REGEX, 'Etiqueta deve estar estritamente entre 001 e 500.');
+/**
+ * Normalizes an equipment code: converts to string, trims, collapses internal whitespace, and uppercases.
+ */
+export function normalizeEquipmentCode(raw: number | string): string {
+  if (typeof raw === 'number') {
+    if (!Number.isFinite(raw)) return '';
+    return String(raw).trim().replace(/\s+/g, ' ').toUpperCase();
+  }
+  return String(raw ?? '').trim().replace(/\s+/g, ' ').toUpperCase();
+}
 
 /**
- * Parses a strictly positive integer between 1 and 500 (rejects negatives, decimals, and extra letters).
+ * Checks whether a value normalizes to a safe equipment code (1 to 40 safe alphanumeric chars).
+ */
+export function isValidEquipmentCode(raw: number | string): boolean {
+  const norm = normalizeEquipmentCode(raw);
+  return norm.length > 0 && !norm.includes('..') && EQUIPMENT_CODE_REGEX.test(norm);
+}
+
+export const equipmentCodeSchema = z
+  .string()
+  .transform((v) => normalizeEquipmentCode(v))
+  .refine(
+    (v) => isValidEquipmentCode(v),
+    'Informe um código válido (letras, números, ponto, traço, barra ou espaço, até 40 caracteres).'
+  );
+
+/**
+ * Parses a strictly positive integer (>= 1) for sequential batch creation (rejects zero, negatives, decimals, and letters).
  */
 export function parseStrictTagNumber(value: number | string): number | null {
   if (typeof value === 'number') {
-    if (!Number.isInteger(value) || value < MIN_EQUIPMENT_CODE || value > MAX_EQUIPMENT_CODE) {
+    if (!Number.isSafeInteger(value) || value < 1) {
       return null;
     }
     return value;
   }
 
   const trimmed = value.trim();
-  if (!/^\d{1,3}$/.test(trimmed)) {
+  if (!/^\d{1,9}$/.test(trimmed)) {
     return null;
   }
   const num = Number.parseInt(trimmed, 10);
-  if (num < MIN_EQUIPMENT_CODE || num > MAX_EQUIPMENT_CODE) {
+  if (!Number.isSafeInteger(num) || num < 1) {
     return null;
   }
   return num;
-}
-
-export function formatStrictCode3(value: number | string): string {
-  const num = parseStrictTagNumber(value);
-  if (num === null) return '';
-  return String(num).padStart(3, '0');
 }
 
 export interface ParsedScannedTag {
@@ -52,37 +68,80 @@ export interface ParsedScannedTag {
   valid: boolean;
 }
 
+function hasUnsafeScanChars(value: string): boolean {
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i);
+    if (code <= 0x1f || code === 0x7f) {
+      return true;
+    }
+  }
+  if (/[<>]/.test(value)) return true;
+  if (/javascript:/i.test(value)) return true;
+  return false;
+}
+
+function hasDangerousLeadingChar(value: string): boolean {
+  return /^[-=+@]/.test(value);
+}
+
 /**
- * Anchored tag parser for QR codes and manual input.
- * Accepts: "012", "12", "CB-012", "CAR-500", "https://school.edu/v1/CB-012".
- * Rejects: "-5", "000", "501", "CB-12-X-34", arbitrary multi-number strings.
+ * Parser for QR codes, barcodes, and manual equipment code input.
+ * Accepts free alphanumeric codes (e.g. "NXH8YAL001", "5CD2410KLM", "A1-B2/3", "1024"),
+ * legacy prefixed tags ("CB-012", "CAR-500"), and HTTP/HTTPS URLs whose last path segment is a valid code.
+ * Rejects empty strings, control chars, HTML brackets, javascript: URIs, and leading formula/sign chars (-, =, +, @).
  */
 export function parseScannedEquipmentTag(raw: string): ParsedScannedTag {
-  const trimmed = raw.trim();
-  if (!trimmed) {
+  const trimmed = String(raw ?? '').trim();
+  if (!trimmed || hasUnsafeScanChars(trimmed) || hasDangerousLeadingChar(trimmed)) {
     return { code: '', detectedType: null, valid: false };
   }
 
-  // Case 1: Pure digits 1..3 chars (no minus sign or extra symbols)
-  if (/^\d{1,3}$/.test(trimmed)) {
-    const code = formatStrictCode3(trimmed);
-    return { code, detectedType: null, valid: Boolean(code) };
+  let candidate = trimmed;
+  if (/^https?:\/\//i.test(trimmed)) {
+    try {
+      const url = new URL(trimmed);
+      const segments = url.pathname.split('/').filter(Boolean);
+      const lastSegment = segments[segments.length - 1];
+      if (!lastSegment) {
+        return { code: '', detectedType: null, valid: false };
+      }
+      const cleanSegment = lastSegment.split(/[?#]/)[0] ?? lastSegment;
+      try {
+        candidate = decodeURIComponent(cleanSegment).trim();
+      } catch {
+        candidate = cleanSegment.trim();
+      }
+    } catch {
+      return { code: '', detectedType: null, valid: false };
+    }
   }
 
-  // Case 2: Anchored prefix tag (standalone or as last segment of a URL path)
-  const candidate = trimmed.includes('/') ? trimmed.split('/').filter(Boolean).pop() ?? trimmed : trimmed;
-  const cleanCandidate = candidate.split(/[?#]/)[0] ?? candidate;
-  const prefixedMatch = cleanCandidate.match(/^(CB|CHROME|CAR|CHG)[-_\s]?(\d{1,3})$/i);
+  if (!candidate || candidate.includes('..') || hasUnsafeScanChars(candidate) || hasDangerousLeadingChar(candidate)) {
+    return { code: '', detectedType: null, valid: false };
+  }
+
+  const prefixedMatch = candidate.match(
+    /^(CB|CHROME|CAR|CHG)[-_\s]+(00[1-9]|0[1-9]\d|[1-4]\d{2}|500)$/i
+  );
 
   if (prefixedMatch) {
     const prefix = prefixedMatch[1].toUpperCase();
     const detectedType: z.infer<typeof equipmentTypeSchema> =
       prefix === 'CAR' || prefix === 'CHG' ? 'charger' : 'chromebook';
-    const code = formatStrictCode3(prefixedMatch[2]);
+    const code = normalizeEquipmentCode(prefixedMatch[2]);
     return {
       code,
       detectedType,
-      valid: Boolean(code),
+      valid: isValidEquipmentCode(code),
+    };
+  }
+
+  const normalized = normalizeEquipmentCode(candidate);
+  if (isValidEquipmentCode(normalized)) {
+    return {
+      code: normalized,
+      detectedType: null,
+      valid: true,
     };
   }
 
@@ -107,17 +166,19 @@ export const batchCreateEquipmentsInputSchema = z
     startNum: z
       .number()
       .int('Código inicial deve ser inteiro.')
-      .min(MIN_EQUIPMENT_CODE, 'Código inicial mínimo é 001.')
-      .max(MAX_EQUIPMENT_CODE, 'Código inicial máximo é 500.'),
+      .min(1, 'Código inicial deve ser um inteiro positivo (mínimo 1).'),
     endNum: z
       .number()
       .int('Código final deve ser inteiro.')
-      .min(MIN_EQUIPMENT_CODE, 'Código final mínimo é 001.')
-      .max(MAX_EQUIPMENT_CODE, 'Código final máximo é 500.'),
+      .min(1, 'Código final deve ser um inteiro positivo (mínimo 1).'),
     model: z.string().trim().max(100, 'Modelo deve ter no máximo 100 caracteres.').default(''),
   })
   .refine((data) => data.startNum <= data.endNum, {
     message: 'O código inicial deve ser menor ou igual ao código final.',
+    path: ['endNum'],
+  })
+  .refine((data) => data.endNum - data.startNum + 1 <= MAX_BATCH_CREATE_SIZE, {
+    message: 'Cada lote pode gerar no máximo 500 equipamentos por vez.',
     path: ['endNum'],
   });
 

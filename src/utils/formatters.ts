@@ -9,26 +9,40 @@ import {
 } from '../types';
 
 import {
-  formatStrictCode3,
+  isValidEquipmentCode,
+  normalizeEquipmentCode,
   parseScannedEquipmentTag,
 } from '../shared/schemas/inventory';
 
 /**
- * Formata um código estritamente válido entre 001 e 500 (aceita também tags como "CB-012").
+ * Extrai e normaliza o código exibido de um equipamento (remove apenas prefixo interno CB-/CAR- se presente).
  */
-export function formatCode3(value: number | string): string {
+export function extractEquipmentCode(value: number | string): string {
   if (typeof value === 'number') {
-    return formatStrictCode3(value);
+    if (!Number.isInteger(value) || value < 1) return '';
+    return String(value);
   }
-  const direct = formatStrictCode3(value);
-  if (direct) return direct;
-  const parsed = parseScannedEquipmentTag(value);
-  return parsed.valid ? parsed.code : '';
+  const stripped = String(value ?? '').trim().replace(/^(?:CB|CAR)-/i, '');
+  const normalized = normalizeEquipmentCode(stripped);
+  return isValidEquipmentCode(normalized) ? normalized : '';
 }
 
 /**
- * Analisa texto lido de QR Code ou digitado manualmente (ex: "CB-012", "CAR-500", "12").
- * Valida estritamente o intervalo 001 a 500 e rejeita negativos ou dígitos soltos.
+ * Mantida para compatibilidade; delega para extractEquipmentCode sem zero-padding nem teto de 500.
+ */
+export function formatCode3(value: number | string): string {
+  return extractEquipmentCode(value);
+}
+
+/**
+ * Compara códigos alfanuméricos em ordem natural (ex.: "2" antes de "10", "A2" antes de "A10").
+ */
+export function compareEquipmentCodes(a: string, b: string): number {
+  return a.localeCompare(b, 'pt-BR', { numeric: true, sensitivity: 'base' });
+}
+
+/**
+ * Analisa texto lido de QR Code, código de barras ou digitado manualmente.
  */
 export function parseScannedCode(raw: string): {
   code: string;
@@ -39,12 +53,12 @@ export function parseScannedCode(raw: string): {
 }
 
 export function makeEquipmentId(type: EquipmentType, code: string): string {
-  const norm = formatCode3(code);
+  const norm = normalizeEquipmentCode(code);
   return `${type === 'chromebook' ? 'CB' : 'CAR'}-${norm}`;
 }
 
 export function getEquipmentLabel(eq: Equipment): string {
-  return `${eq.type === 'chromebook' ? 'Chrome' : 'Carregador'} ${eq.code}`;
+  return `${eq.type === 'chromebook' ? 'Chromebook' : 'Carregador'} ${eq.code}`;
 }
 
 export function getStatusLabel(status: EquipmentStatus): string {

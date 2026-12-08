@@ -39,9 +39,11 @@ export const QrCodePreview: React.FC<QrCodePreviewProps> = ({
 
   const handleDownload = () => {
     if (!dataUrl) return;
+    const safeFile =
+      value.replace(/[^A-Za-z0-9._-]+/g, '_').replace(/^_+|_+$/g, '') || 'codigo';
     const link = document.createElement('a');
     link.href = dataUrl;
-    link.download = `QR-${value}.png`;
+    link.download = `QR-${safeFile}.png`;
     link.click();
   };
 
@@ -57,7 +59,7 @@ export const QrCodePreview: React.FC<QrCodePreviewProps> = ({
       ) : (
         <div
           style={{ width: size, height: size }}
-          className="flex items-center justify-center rounded-lg bg-slate-100 text-xs text-slate-400"
+          className="flex items-center justify-center rounded-lg bg-slate-100 text-xs text-slate-700"
         >
           Gerando QR...
         </div>
@@ -70,9 +72,9 @@ export const QrCodePreview: React.FC<QrCodePreviewProps> = ({
         <button
           type="button"
           onClick={handleDownload}
-          className="mt-2 inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-700 transition hover:bg-slate-50"
+          className="mt-2 inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-2 text-xs font-medium text-slate-700 transition hover:bg-slate-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-anglo-navy"
         >
-          <Download className="h-3.5 w-3.5" />
+          <Download className="h-3.5 w-3.5" aria-hidden="true" />
           Baixar etiqueta
         </button>
       )}

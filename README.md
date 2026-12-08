@@ -1,6 +1,6 @@
 # Anglo ChromeControl
 
-Sistema web PWA para controle de Chromebooks e carregadores do Colégio Anglo Emílio Ribas (Anglo Pindamonhangaba), com etiquetas de `001` a `500`, uso exclusivo pela equipe de TI (`admin` e `operator`), fila offline com resolução explícita de conflitos e relatórios em Excel (`.xlsx`) e PDF.
+Sistema web PWA para controle de Chromebooks e carregadores do Colégio Anglo Emílio Ribas (Anglo Pindamonhangaba), com códigos livres alfanuméricos de equipamentos, uso exclusivo pela equipe de TI (`admin` e `operator`), fila offline com resolução explícita de conflitos e relatórios em Excel (`.xlsx`) e PDF.
 
 ## Setup em 3 passos
 
@@ -18,6 +18,7 @@ pnpm install --frozen-lockfile
    - [0002_inventory_rpcs.sql](supabase/migrations/0002_inventory_rpcs.sql)
    - [0003_delivery_rpcs.sql](supabase/migrations/0003_delivery_rpcs.sql)
    - [0004_sync_profile_email.sql](supabase/migrations/0004_sync_profile_email.sql)
+   - [0005_free_equipment_codes.sql](supabase/migrations/0005_free_equipment_codes.sql)
 3. Em **Authentication > Sign In / Providers**, desative **Allow new users to sign up**.
 4. Em **Authentication > Users**, crie o primeiro usuário de TI e cadastre seu perfil `admin` em `public.profiles`.
 
@@ -44,5 +45,6 @@ O servidor local sobe apenas em `http://127.0.0.1:5173`.
 ## Arquitetura e segurança
 
 - Arquitetura alvo: [docs/adr/0001-target-architecture.md](docs/adr/0001-target-architecture.md)
+- Códigos livres de equipamentos: [docs/adr/0002-free-equipment-codes.md](docs/adr/0002-free-equipment-codes.md)
 - Controles de segurança e LGPD: [docs/SECURITY.md](docs/SECURITY.md)
 - Histórico de mudanças: [CHANGELOG.md](CHANGELOG.md)

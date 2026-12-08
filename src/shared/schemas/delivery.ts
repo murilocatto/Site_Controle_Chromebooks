@@ -1,5 +1,9 @@
 import { z } from 'zod';
-import { EQUIPMENT_CODE_REGEX, equipmentCodeSchema } from './inventory';
+import {
+  equipmentCodeSchema,
+  isValidEquipmentCode,
+  normalizeEquipmentCode,
+} from './inventory';
 
 export const CUSTODY_MEDIA_PATH_REGEX =
   /^assignments\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/(photo|signature)\.(jpg|png|webp)$/;
@@ -24,9 +28,10 @@ export const deliveryProfileTypeSchema = z.enum(['student', 'teacher', 'staff', 
 
 const optionalEquipmentCodeSchema = z
   .string()
-  .trim()
-  .refine((val) => val === '' || EQUIPMENT_CODE_REGEX.test(val), {
-    message: 'Etiqueta deve estar estritamente entre 001 e 500.',
+  .transform((val) => normalizeEquipmentCode(val))
+  .refine((val) => val === '' || isValidEquipmentCode(val), {
+    message:
+      'Informe um código válido (letras, números, ponto, traço, barra ou espaço, até 40 caracteres).',
   })
   .nullable()
   .optional();

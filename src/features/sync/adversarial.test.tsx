@@ -71,7 +71,8 @@ describe('Adversarial QA suite', () => {
       />
     );
 
-    await user.type(screen.getAllByPlaceholderText('Ex: 012')[0], '012');
+    await user.click(screen.getByRole('button', { name: /Nova Entrega: Kit Fixo/i }));
+    await user.type(screen.getByLabelText(/Código do Chromebook/i), '012');
     await user.type(
       screen.getByPlaceholderText(/Nome completo do aluno/i),
       'Marina Oliveira'
@@ -169,8 +170,8 @@ describe('Adversarial QA suite', () => {
     expect(mockClient.storage.from).toHaveBeenCalledTimes(2);
   });
 
-  it('rejects out-of-range tags (000, -1, 501, 999) and media path traversal across schemas and QR parser', () => {
-    for (const badCode of ['000', '-1', '501', '999', 'ABC', '']) {
+  it('rejects dangerous/invalid codes, oversized batches, and media path traversal across schemas and QR parser', () => {
+    for (const badCode of ['', '-1', '=SUM(1)', '+1', '@CMD', 'A'.repeat(41), 'BAD<TAG>']) {
       expect(
         createEquipmentInputSchema.safeParse({
           type: 'chromebook',
@@ -191,9 +192,22 @@ describe('Adversarial QA suite', () => {
       }).success
     ).toBe(false);
 
-    for (const badTag of ['CB-000', 'CB-501', 'CAR-999', 'CB--5', 'CB-12-X-34']) {
+    expect(
+      batchCreateEquipmentsInputSchema.safeParse({
+        type: 'chromebook',
+        startNum: 100,
+        endNum: 600,
+        model: 'Lenovo',
+      }).success
+    ).toBe(false);
+
+    for (const badTag of ['-5', '=CMD', '+1', '@SUM(1)', 'javascript:alert(1)', '<svg>', 'A'.repeat(41)]) {
       expect(parseScannedEquipmentTag(badTag).valid).toBe(false);
     }
+
+    expect(parseScannedEquipmentTag('NXH8YAL001').valid).toBe(true);
+    expect(parseScannedEquipmentTag('A1-B2/3').valid).toBe(true);
+    expect(parseScannedEquipmentTag('1024').valid).toBe(true);
 
     expect(
       deliverEquipmentInputSchema.safeParse({

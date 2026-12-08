@@ -56,8 +56,14 @@ import {
   equipmentCodeSchema,
   equipmentStatusSchema,
   equipmentTypeSchema,
-  formatStrictCode3,
+  isValidEquipmentCode,
+  normalizeEquipmentCode,
 } from '../shared/schemas/inventory';
+
+function parseManualEquipmentCode(raw: string): string {
+  const norm = normalizeEquipmentCode(raw);
+  return isValidEquipmentCode(norm) ? norm : '';
+}
 
 const safeDataImageUrlSchema = z
   .string()
@@ -66,7 +72,10 @@ const safeDataImageUrlSchema = z
   .nullable();
 
 const backupEquipmentSchema = z.object({
-  id: z.string().regex(/^(CB|CAR)-(00[1-9]|0[1-9]\d|[1-4]\d{2}|500)$/),
+  id: z
+    .string()
+    .regex(/^(CB|CAR)-[A-Z0-9][A-Z0-9._/ -]{0,39}$/)
+    .refine((v) => !v.includes('..')),
   code: equipmentCodeSchema,
   type: equipmentTypeSchema,
   status: equipmentStatusSchema,
@@ -117,7 +126,7 @@ import {
 } from '../types';
 import {
   createId,
-  formatCode3,
+  extractEquipmentCode,
   getEquipmentLabel,
   makeEquipmentId,
 } from '../utils/formatters';
@@ -602,7 +611,7 @@ export function useAppStore(user: AuthenticatedStaffUser) {
           skipped: 0,
           error:
             parsed.error.issues[0]?.message ??
-            'Informe um intervalo válido estritamente entre 001 e 500.',
+            'Informe um intervalo inteiro positivo válido (máximo de 500 itens por lote).',
         };
       }
 
@@ -622,7 +631,7 @@ export function useAppStore(user: AuthenticatedStaffUser) {
       let skipped = 0;
 
       for (let n = parsed.data.startNum; n <= parsed.data.endNum; n++) {
-        const code = formatStrictCode3(n);
+        const code = String(n);
         const id = makeEquipmentId(parsed.data.type, code);
         if (existingIds.has(id)) {
           skipped++;
@@ -636,7 +645,7 @@ export function useAppStore(user: AuthenticatedStaffUser) {
           model:
             parsed.data.model ||
             (parsed.data.type === 'chromebook' ? 'Chromebook Escolar' : 'Carregador USB-C'),
-          serialNumber: `ANGLO-${id}`,
+          serialNumber: code,
           currentAssignmentId: null,
           fixedOwnerAssignmentId: null,
           linkedReserveEquipmentId: null,
@@ -652,7 +661,7 @@ export function useAppStore(user: AuthenticatedStaffUser) {
 
       const label = type === 'chromebook' ? 'Chromebooks' : 'Carregadores';
       commitWithUndo(
-        `Cadastro em lote de ${newItems.length} ${label} (${formatCode3(startNum)}–${formatCode3(endNum)})`,
+        `Cadastro em lote de ${newItems.length} ${label} (${startNum} a ${endNum})`,
         (draft) => {
           draft.equipments.push(...newItems);
           draft.history.unshift({
@@ -660,7 +669,7 @@ export function useAppStore(user: AuthenticatedStaffUser) {
             timestamp: now,
             action: 'batch_created',
             equipmentId: newItems[0].id,
-            details: `Cadastro em lote: ${newItems.length} ${label} de ${formatCode3(startNum)} até ${formatCode3(endNum)}.`,
+            details: `Cadastro em lote: ${newItems.length} ${label} de ${startNum} até ${endNum}.`,
             operator: operatorEmail,
           });
         }
@@ -679,7 +688,7 @@ export function useAppStore(user: AuthenticatedStaffUser) {
       serialNumber: string,
       notes: string
     ): Promise<{ ok: boolean; equipment?: Equipment; error?: string }> => {
-      const normalizedCode = formatCode3(rawCode);
+      const normalizedCode = normalizeEquipmentCode(rawCode);
       const parsed = createEquipmentInputSchema.safeParse({
         type,
         code: normalizedCode,
@@ -692,13 +701,13 @@ export function useAppStore(user: AuthenticatedStaffUser) {
           ok: false,
           error:
             parsed.error.issues[0]?.message ??
-            'Informe um código numérico válido estritamente entre 001 e 500.',
+            'Informe um código válido (até 40 caracteres alfanuméricos seguros).',
         };
       }
       const code = parsed.data.code;
       const id = makeEquipmentId(parsed.data.type, code);
       if (state.equipments.some((e) => e.id === id)) {
-        return { ok: false, error: `O item ${id} já está cadastrado no inventário.` };
+        return { ok: false, error: `O equipamento ${code} já está cadastrado no inventário.` };
       }
 
       const client = getSupabaseClient();
@@ -723,7 +732,7 @@ export function useAppStore(user: AuthenticatedStaffUser) {
         model:
           model.trim() ||
           (type === 'chromebook' ? 'Chromebook Escolar' : 'Carregador USB-C'),
-        serialNumber: serialNumber.trim() || `ANGLO-${id}`,
+        serialNumber: serialNumber.trim() || code,
         currentAssignmentId: null,
         fixedOwnerAssignmentId: null,
         linkedReserveEquipmentId: null,
@@ -759,9 +768,9 @@ export function useAppStore(user: AuthenticatedStaffUser) {
       conflict?: boolean;
       queued?: boolean;
     }> => {
-      const code = formatCode3(payload.equipmentCode);
+      const code = parseManualEquipmentCode(payload.equipmentCode);
       if (!code) {
-        return { ok: false, error: 'Informe um código de Chromebook válido entre 001 e 500.' };
+        return { ok: false, error: 'Informe um código de Chromebook válido.' };
       }
       if (!payload.borrowerName.trim()) {
         return { ok: false, error: 'Informe o nome da pessoa que está retirando o equipamento.' };
@@ -774,9 +783,9 @@ export function useAppStore(user: AuthenticatedStaffUser) {
         let chCode: string | null = null;
         let expectedChargerVersion: number | null = null;
         if (payload.chargerCode && payload.chargerCode.trim()) {
-          chCode = formatCode3(payload.chargerCode);
+          chCode = parseManualEquipmentCode(payload.chargerCode);
           if (!chCode) {
-            return { ok: false, error: 'Código do carregador inválido (use 001 a 500).' };
+            return { ok: false, error: 'Código do carregador inválido.' };
           }
           const chTag = makeEquipmentId('charger', chCode);
           expectedChargerVersion = remoteVersionByTagRef.current.get(chTag) ?? null;
@@ -791,11 +800,11 @@ export function useAppStore(user: AuthenticatedStaffUser) {
                 'Para o motivo "Fixo quebrou / Manutenção", informe o código do Chromebook Fixo que entrará em manutenção.',
             };
           }
-          const fixedCode = formatCode3(payload.linkedFixedCode);
+          const fixedCode = parseManualEquipmentCode(payload.linkedFixedCode);
           if (!fixedCode) {
             return {
               ok: false,
-              error: 'Código do Chromebook Fixo inválido (use 001 a 500).',
+              error: 'Código do Chromebook Fixo inválido.',
             };
           }
           linkedFixedCode = fixedCode;
@@ -836,7 +845,7 @@ export function useAppStore(user: AuthenticatedStaffUser) {
           }
           const queuedItem = await enqueueSyncItem({
             id: mutationId,
-            summary: `Entrega ${payload.mode === 'fixed' ? 'Kit Fixo' : 'Reserva'} Chrome ${code} para ${payload.borrowerName.trim()}`,
+            summary: `Entrega ${payload.mode === 'fixed' ? 'Kit Fixo' : 'Reserva'} Chromebook ${code} para ${payload.borrowerName.trim()}`,
             payload: { type: 'deliver_equipment', data: remoteInput },
           });
           if (mountedRef.current) {
@@ -893,9 +902,9 @@ export function useAppStore(user: AuthenticatedStaffUser) {
 
       let chargerId: string | null = null;
       if (payload.chargerCode && payload.chargerCode.trim()) {
-        const chCode = formatCode3(payload.chargerCode);
+        const chCode = parseManualEquipmentCode(payload.chargerCode);
         if (!chCode) {
-          return { ok: false, error: 'Código do carregador inválido (use 001 a 500).' };
+          return { ok: false, error: 'Código do carregador inválido.' };
         }
         chargerId = makeEquipmentId('charger', chCode);
         const existingCharger = state.equipments.find((e) => e.id === chargerId);
@@ -925,7 +934,13 @@ export function useAppStore(user: AuthenticatedStaffUser) {
               'Para o motivo "Fixo quebrou / Manutenção", informe o código do Chromebook Fixo que entrará em manutenção.',
           };
         }
-        const fixedCode = formatCode3(payload.linkedFixedCode);
+        const fixedCode = parseManualEquipmentCode(payload.linkedFixedCode);
+        if (!fixedCode) {
+          return {
+            ok: false,
+            error: 'Código do Chromebook Fixo inválido.',
+          };
+        }
         const candidateFixedId = makeEquipmentId('chromebook', fixedCode);
         const fixedEq = state.equipments.find((e) => e.id === candidateFixedId);
         if (!fixedEq) {
@@ -958,7 +973,7 @@ export function useAppStore(user: AuthenticatedStaffUser) {
           : payload.reason ?? 'class_single';
 
       commitWithUndo(
-        `Entrega de Chrome ${code} (${payload.mode === 'fixed' ? 'Fixo' : 'Reserva'}) para ${payload.borrowerName.trim()}`,
+        `Entrega de Chromebook ${code} (${payload.mode === 'fixed' ? 'Fixo' : 'Reserva'}) para ${payload.borrowerName.trim()}`,
         (draft) => {
           let eq = draft.equipments.find((e) => e.id === eqId);
           if (!eq) {
@@ -968,7 +983,7 @@ export function useAppStore(user: AuthenticatedStaffUser) {
               type: 'chromebook',
               status: targetStatus,
               model: 'Chromebook Escolar',
-              serialNumber: `ANGLO-${eqId}`,
+              serialNumber: code,
               currentAssignmentId: assignmentId,
               fixedOwnerAssignmentId: payload.mode === 'fixed' ? assignmentId : null,
               linkedReserveEquipmentId: null,
@@ -987,7 +1002,7 @@ export function useAppStore(user: AuthenticatedStaffUser) {
           }
 
           if (chargerId) {
-            const chCode = formatCode3(payload.chargerCode ?? '');
+            const chCode = parseManualEquipmentCode(payload.chargerCode ?? '');
             let ch = draft.equipments.find((e) => e.id === chargerId);
             if (!ch) {
               ch = {
@@ -996,7 +1011,7 @@ export function useAppStore(user: AuthenticatedStaffUser) {
                 type: 'charger',
                 status: targetStatus,
                 model: 'Carregador USB-C',
-                serialNumber: `ANGLO-${chargerId}`,
+                serialNumber: chCode,
                 currentAssignmentId: assignmentId,
                 fixedOwnerAssignmentId: payload.mode === 'fixed' ? assignmentId : null,
                 linkedReserveEquipmentId: null,
@@ -1066,7 +1081,7 @@ export function useAppStore(user: AuthenticatedStaffUser) {
             equipmentId: eqId,
             chargerId,
             borrowerName: newAssignment.borrowerName,
-            details: `${payload.mode === 'fixed' ? 'Entrega de Kit Fixo' : 'Empréstimo Reserva'}: Chrome ${code}${chargerId ? ` + Carregador ${formatCode3(chargerId)}` : ''} para ${newAssignment.borrowerName}${linkedFixedEqId ? ` (substituindo Fixo ${formatCode3(linkedFixedEqId)})` : ''}.`,
+            details: `${payload.mode === 'fixed' ? 'Entrega de Kit Fixo' : 'Empréstimo Reserva'}: Chromebook ${code}${chargerId ? ` + Carregador ${extractEquipmentCode(chargerId)}` : ''} para ${newAssignment.borrowerName}${linkedFixedEqId ? ` (substituindo Fixo ${extractEquipmentCode(linkedFixedEqId)})` : ''}.`,
             operator: operatorEmail,
           });
         }
@@ -1098,7 +1113,7 @@ export function useAppStore(user: AuthenticatedStaffUser) {
             return { ok: false, error: 'Sessão encerrada.' };
           }
           await enqueueSyncItem({
-            summary: `Devolução de ${reserveEquipmentId}`,
+            summary: `Devolução de ${extractEquipmentCode(reserveEquipmentId)}`,
             payload: {
               type: 'return_equipment',
               data: {
@@ -1161,7 +1176,7 @@ export function useAppStore(user: AuthenticatedStaffUser) {
 
       commitWithUndo(
         alsoRestoreFixed && linkedFixedId
-          ? `Devolução do Reserva ${reserveEq.code} e retorno do Fixo ${formatCode3(linkedFixedId)}`
+          ? `Devolução do Reserva ${reserveEq.code} e retorno do Fixo ${extractEquipmentCode(linkedFixedId)}`
           : `Devolução de ${getEquipmentLabel(reserveEq)} (${activeAsg.borrowerName})`,
         (draft) => {
           const rEq = draft.equipments.find((e) => e.id === reserveEq.id);
@@ -1225,7 +1240,7 @@ export function useAppStore(user: AuthenticatedStaffUser) {
             equipmentId: reserveEq.id,
             chargerId: activeAsg.chargerId,
             borrowerName: activeAsg.borrowerName,
-            details: `Devolução de ${getEquipmentLabel(reserveEq)}${activeAsg.chargerId ? ` + Carregador ${formatCode3(activeAsg.chargerId)}` : ''} por ${activeAsg.borrowerName}.`,
+            details: `Devolução de ${getEquipmentLabel(reserveEq)}${activeAsg.chargerId ? ` + Carregador ${extractEquipmentCode(activeAsg.chargerId)}` : ''} por ${activeAsg.borrowerName}.`,
             operator: operatorEmail,
           });
         }
@@ -1270,7 +1285,7 @@ export function useAppStore(user: AuthenticatedStaffUser) {
             return { ok: false, error: 'Sessão encerrada.' };
           }
           await enqueueSyncItem({
-            summary: `Envio de ${equipmentId} para manutenção`,
+            summary: `Envio de ${extractEquipmentCode(equipmentId)} para manutenção`,
             payload: {
               type: 'send_to_maintenance',
               data: {
@@ -1414,7 +1429,7 @@ export function useAppStore(user: AuthenticatedStaffUser) {
             return { ok: false, error: 'Sessão encerrada.' };
           }
           await enqueueSyncItem({
-            summary: `Conclusão de manutenção de ${equipmentId}`,
+            summary: `Conclusão de manutenção de ${extractEquipmentCode(equipmentId)}`,
             payload: {
               type: 'finish_maintenance',
               data: {
@@ -1534,10 +1549,9 @@ export function useAppStore(user: AuthenticatedStaffUser) {
 
         let chargerCode: string | null = null;
         if (payload.chargerCode.trim()) {
-          const chCode = formatCode3(payload.chargerCode);
-          const chNum = parseInt(chCode, 10);
-          if (!chCode || Number.isNaN(chNum) || chNum < 1) {
-            return { ok: false, error: 'Número de carregador inválido.' };
+          const chCode = parseManualEquipmentCode(payload.chargerCode);
+          if (!chCode) {
+            return { ok: false, error: 'Código de carregador inválido.' };
           }
           chargerCode = chCode;
         }
@@ -1653,10 +1667,9 @@ export function useAppStore(user: AuthenticatedStaffUser) {
 
       let nextChargerId: string | null = null;
       if (payload.chargerCode.trim()) {
-        const chCode = formatCode3(payload.chargerCode);
-        const chNum = parseInt(chCode, 10);
-        if (!chCode || Number.isNaN(chNum) || chNum < 1) {
-          return { ok: false, error: 'Número de carregador inválido.' };
+        const chCode = parseManualEquipmentCode(payload.chargerCode);
+        if (!chCode) {
+          return { ok: false, error: 'Código de carregador inválido.' };
         }
         nextChargerId = makeEquipmentId('charger', chCode);
         const existingCh = state.equipments.find((e) => e.id === nextChargerId);
@@ -1690,7 +1703,7 @@ export function useAppStore(user: AuthenticatedStaffUser) {
 
         // Vincula novo carregador se informado
         if (nextChargerId) {
-          const chCode = formatCode3(payload.chargerCode);
+          const chCode = parseManualEquipmentCode(payload.chargerCode);
           const chStatus = asg.mode === 'fixed' ? 'fixed_in_use' : 'reserve_in_use';
           let newCh = draft.equipments.find((e) => e.id === nextChargerId);
           if (!newCh) {
@@ -1700,7 +1713,7 @@ export function useAppStore(user: AuthenticatedStaffUser) {
               type: 'charger',
               status: chStatus,
               model: 'Carregador USB-C',
-              serialNumber: `ANGLO-${nextChargerId}`,
+              serialNumber: chCode,
               currentAssignmentId: asg.id,
               fixedOwnerAssignmentId: asg.mode === 'fixed' ? asg.id : null,
               linkedReserveEquipmentId: null,
@@ -1736,7 +1749,7 @@ export function useAppStore(user: AuthenticatedStaffUser) {
           equipmentId: asg.equipmentId,
           chargerId: nextChargerId,
           borrowerName: asg.borrowerName,
-          details: `Cadastro atualizado para ${asg.borrowerName} (${formatCode3(asg.equipmentId)}).`,
+          details: `Cadastro atualizado para ${asg.borrowerName} (${extractEquipmentCode(asg.equipmentId)}).`,
           operator: operatorEmail,
         });
       });
@@ -1782,7 +1795,7 @@ export function useAppStore(user: AuthenticatedStaffUser) {
 
       const now = new Date().toISOString();
       commitWithUndo(
-        `Exclusão do registro de ${target.borrowerName} (${formatCode3(target.equipmentId)})`,
+        `Exclusão do registro de ${target.borrowerName} (${extractEquipmentCode(target.equipmentId)})`,
         (draft) => {
           // Soft-close assignment instead of erasing custody history
           draft.assignments = draft.assignments.map((a) =>
@@ -1900,7 +1913,7 @@ export function useAppStore(user: AuthenticatedStaffUser) {
 
       const now = new Date().toISOString();
       commitWithUndo(
-        `Anonimização LGPD de registro encerrado (${formatCode3(target.equipmentId)})`,
+        `Anonimização LGPD de registro encerrado (${extractEquipmentCode(target.equipmentId)})`,
         (draft) => {
           const asg = draft.assignments.find((a) => a.id === assignmentId);
           if (asg) {
@@ -1919,7 +1932,7 @@ export function useAppStore(user: AuthenticatedStaffUser) {
             timestamp: now,
             action: 'edited',
             equipmentId: target.equipmentId,
-            details: `Dados pessoais de registro encerrado (${formatCode3(target.equipmentId)}) anonimizados conforme LGPD.`,
+            details: `Dados pessoais de registro encerrado (${extractEquipmentCode(target.equipmentId)}) anonimizados conforme LGPD.`,
             operator: operatorEmail,
           });
         }
@@ -2003,7 +2016,7 @@ export function useAppStore(user: AuthenticatedStaffUser) {
               ? `${getEquipmentLabel(targets[0])} excluído do inventário.`
               : `${targets.length} equipamentos excluídos do inventário (${targets
                   .slice(0, 5)
-                  .map((t) => t.id)
+                  .map((t) => t.code)
                   .join(', ')}${targets.length > 5 ? '...' : ''}).`,
           operator: operatorEmail,
         });

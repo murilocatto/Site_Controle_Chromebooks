@@ -4,8 +4,11 @@ import userEvent from '@testing-library/user-event';
 import { LoginView } from './LoginView';
 
 describe('LoginView', () => {
-  it('never renders hardcoded credentials, demo auto-fill or self-signup buttons', () => {
-    render(<LoginView isConfigured={true} onLogin={vi.fn()} />);
+  it('never renders hardcoded credentials, demo auto-fill, self-signup buttons, or 001..500 limit copy', () => {
+    const { container } = render(<LoginView isConfigured={true} onLogin={vi.fn()} />);
+
+    const renderedText = container.textContent ?? '';
+    expect(renderedText).not.toMatch(/001[–-]500|001 a 500|CB-001|CAR-001|004|099/);
 
     expect(screen.queryByText(/preencher acesso/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/acesso inicial/i)).not.toBeInTheDocument();
