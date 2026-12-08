@@ -80,7 +80,7 @@ describe('zipBuilder', () => {
   });
 
   it('enforces PKZIP 2.0 entry count, filename byte length, and 250 MB archive bounds', () => {
-    expect(MAX_ZIP_ENTRIES).toBe(0xffff);
+    expect(MAX_ZIP_ENTRIES).toBe(0xfffe);
     expect(MAX_ZIP_NAME_BYTES).toBe(0xffff);
     expect(MAX_ZIP_TOTAL_BYTES).toBe(250 * 1024 * 1024);
 

@@ -11,6 +11,16 @@ export const CUSTODY_MEDIA_PATH_REGEX =
 export const SAFE_CUSTODY_DATA_URL_REGEX =
   /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/;
 
+export const MAX_CUSTODY_DATA_URL_CHARS = 7_000_000;
+
+export const safeCustodyDataUrlSchema = z
+  .string()
+  .max(MAX_CUSTODY_DATA_URL_CHARS, 'Arquivo de mídia excede o limite máximo de 5 MB.')
+  .regex(
+    SAFE_CUSTODY_DATA_URL_REGEX,
+    'Formato de imagem inválido. Permitido apenas JPEG, PNG ou WebP em base64.'
+  );
+
 export const uuidSchema = z.string().uuid('Identificador UUID inválido.');
 
 export const custodyMediaPathSchema = z
@@ -81,8 +91,8 @@ export const deliverEquipmentInputSchema = z
       .default(''),
     photoPath: custodyMediaPathSchema.nullable().optional(),
     signaturePath: custodyMediaPathSchema.nullable().optional(),
-    photoDataUrl: z.string().nullable().optional(),
-    signatureDataUrl: z.string().nullable().optional(),
+    photoDataUrl: safeCustodyDataUrlSchema.nullable().optional(),
+    signatureDataUrl: safeCustodyDataUrlSchema.nullable().optional(),
     signatureTimestamp: z.string().nullable().optional(),
     clientMutationId: uuidSchema.nullable().optional(),
     expectedEquipmentVersion: z.number().int().min(1).nullable().optional(),
@@ -95,6 +105,7 @@ export const deliverEquipmentInputSchema = z
       .optional()
       .default(''),
   })
+  .strict()
   .superRefine((data, ctx) => {
     if (data.mode === 'fixed') {
       if (data.deliveryContractAccepted !== true) {
@@ -135,35 +146,37 @@ export const deliverEquipmentInputSchema = z
     }
   });
 
-export const updateAssignmentInputSchema = z.object({
-  assignmentId: uuidSchema,
-  borrowerName: z
-    .string()
-    .trim()
-    .min(2, 'Nome do solicitante deve ter pelo menos 2 caracteres.')
-    .max(120, 'Nome do solicitante deve ter no máximo 120 caracteres.'),
-  ra: z.string().trim().max(40, 'RA deve ter no máximo 40 caracteres.').optional().default(''),
-  classOrSector: z
-    .string()
-    .trim()
-    .max(80, 'Turma/Setor deve ter no máximo 80 caracteres.')
-    .optional()
-    .default(''),
-  profileType: deliveryProfileTypeSchema.optional().default(''),
-  chargerCode: optionalEquipmentCodeSchema,
-  notes: z
-    .string()
-    .trim()
-    .max(500, 'Observações devem ter no máximo 500 caracteres.')
-    .optional()
-    .default(''),
-  photoPath: custodyMediaPathSchema.nullable().optional(),
-  signaturePath: custodyMediaPathSchema.nullable().optional(),
-  photoDataUrl: z.string().nullable().optional(),
-  signatureDataUrl: z.string().nullable().optional(),
-  signatureTimestamp: z.string().nullable().optional(),
-  expectedVersion: z.number().int().min(1).nullable().optional(),
-});
+export const updateAssignmentInputSchema = z
+  .object({
+    assignmentId: uuidSchema,
+    borrowerName: z
+      .string()
+      .trim()
+      .min(2, 'Nome do solicitante deve ter pelo menos 2 caracteres.')
+      .max(120, 'Nome do solicitante deve ter no máximo 120 caracteres.'),
+    ra: z.string().trim().max(40, 'RA deve ter no máximo 40 caracteres.').optional().default(''),
+    classOrSector: z
+      .string()
+      .trim()
+      .max(80, 'Turma/Setor deve ter no máximo 80 caracteres.')
+      .optional()
+      .default(''),
+    profileType: deliveryProfileTypeSchema.optional().default(''),
+    chargerCode: optionalEquipmentCodeSchema,
+    notes: z
+      .string()
+      .trim()
+      .max(500, 'Observações devem ter no máximo 500 caracteres.')
+      .optional()
+      .default(''),
+    photoPath: custodyMediaPathSchema.nullable().optional(),
+    signaturePath: custodyMediaPathSchema.nullable().optional(),
+    photoDataUrl: safeCustodyDataUrlSchema.nullable().optional(),
+    signatureDataUrl: safeCustodyDataUrlSchema.nullable().optional(),
+    signatureTimestamp: z.string().nullable().optional(),
+    expectedVersion: z.number().int().min(1).nullable().optional(),
+  })
+  .strict();
 
 export const returnEquipmentInputSchema = z
   .object({
@@ -188,16 +201,10 @@ export const returnEquipmentInputSchema = z
       .optional()
       .default(''),
     returnSignaturePath: custodyMediaPathSchema.nullable().optional(),
-    returnSignatureDataUrl: z
-      .string()
-      .regex(
-        SAFE_CUSTODY_DATA_URL_REGEX,
-        'Assinatura de devolução em formato de imagem inválido.'
-      )
-      .nullable()
-      .optional(),
+    returnSignatureDataUrl: safeCustodyDataUrlSchema.nullable().optional(),
     returnSignatureTimestamp: z.string().nullable().optional(),
   })
+  .strict()
   .superRefine((data, ctx) => {
     if (data.mode === 'fixed') {
       if (data.returnContractAccepted !== true) {

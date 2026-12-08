@@ -2,24 +2,103 @@
 @tailwind components;
 @tailwind utilities;
 
+:root {
+  /* Institutional Anglo accent (restrained, functional) */
+  --anglo-navy: #0f294a;
+  --anglo-navy-hover: #163a6b;
+  --anglo-primary: #005490;
+  --anglo-red: #be123c;
+  --anglo-red-hover: #9f1239;
+
+  /* Quiet neutral layers */
+  --surface-page: #ffffff;
+  --surface-rail: #f7f8fa;
+  --surface-hover: #f3f4f6;
+  --surface-subtle: #f9fafb;
+  --border-subtle: #e5e7eb;
+  --border-strong: #d1d5db;
+  --ink-primary: #111827;
+  --ink-secondary: #4b5563;
+  --ink-muted: #6b7280;
+
+  /* Motion */
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --duration-fast: 140ms;
+  --duration-base: 200ms;
+}
+
 @layer base {
   html {
+    overflow-x: clip;
     -webkit-tap-highlight-color: transparent;
-    accent-color: #0f294a;
+    accent-color: var(--anglo-navy);
+    scrollbar-width: thin;
+    scrollbar-color: #d1d5db transparent;
+    font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
   }
+
   body {
+    overflow-x: clip;
     overscroll-behavior-y: contain;
-    caret-color: #0f294a;
+    caret-color: var(--anglo-primary);
+    background-color: var(--surface-page);
+    color: var(--ink-primary);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
   }
+
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+    letter-spacing: -0.02em;
+  }
+
   a {
     text-underline-offset: 3px;
   }
+
+  button,
+  a,
+  select,
+  input[type='checkbox'],
+  input[type='radio'] {
+    touch-action: manipulation;
+  }
+
+  ::selection {
+    background-color: #dbeafe;
+    color: #0f294a;
+  }
+
+  :where(button, a, input, select, textarea, summary, [tabindex]):focus-visible {
+    outline: 2px solid var(--anglo-primary);
+    outline-offset: 2px;
+  }
+}
+
+.safe-area-top {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+
+.safe-area-bottom {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
 }
 
 .signature-canvas {
   touch-action: none;
   user-select: none;
   -webkit-user-select: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+  }
 }
 
 ::-webkit-scrollbar {
@@ -30,9 +109,9 @@
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: #cbd5e1;
+  background: #d1d5db;
   border-radius: 9999px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #94a3b8;
+  background: #9ca3af;
 }

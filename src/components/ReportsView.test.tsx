@@ -366,7 +366,6 @@ describe('ReportsView', () => {
 
   it('enforces admin-only returned contract cleanup without affecting active contracts or operator view', async () => {
     const user = userEvent.setup();
-    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true);
     const onDeleteReturnedAssignments = vi.fn().mockResolvedValue({
       ok: true,
       deleted: 1,
@@ -427,7 +426,7 @@ describe('ReportsView', () => {
       within(returnedArticle).getByRole('button', { name: 'Excluir Devolvido' })
     ).toBeInTheDocument();
 
-    // Batch select & delete only returned IDs
+    // Batch select & delete only returned IDs via accessible ConfirmDialog
     await user.click(
       screen.getByRole('button', { name: 'Selecionar devolvidos do filtro (1)' })
     );
@@ -435,23 +434,29 @@ describe('ReportsView', () => {
       screen.getByRole('button', { name: 'Excluir Devolvidos Selecionados (1)' })
     );
 
-    expect(confirmSpy).toHaveBeenCalledTimes(1);
+    const batchDialog = screen.getByRole('dialog', { name: /excluir contratos devolvidos/i });
+    await user.click(
+      within(batchDialog).getByRole('button', { name: 'Excluir 1 contrato(s)' })
+    );
+
     expect(onDeleteReturnedAssignments).toHaveBeenCalledWith(['asg-2']);
     expect(await screen.findByRole('status')).toHaveTextContent(
       '1 contrato(s) devolvido(s) excluído(s).'
     );
 
-    // Single returned card delete
+    // Single returned card delete via accessible ConfirmDialog
     await user.click(
       within(returnedArticle).getByRole('button', { name: 'Excluir Devolvido' })
     );
-    expect(confirmSpy).toHaveBeenCalledTimes(2);
+    const singleDialog = screen.getByRole('dialog', { name: /excluir contrato devolvido/i });
+    await user.click(
+      within(singleDialog).getByRole('button', { name: 'Confirmar exclusão' })
+    );
     expect(onDeleteReturnedAssignments).toHaveBeenLastCalledWith(['asg-2']);
   });
 
   it('drops hidden returned selection when switching filters and falls back to ALL when last filtered year item is deleted', async () => {
     const user = userEvent.setup();
-    vi.spyOn(window, 'confirm').mockReturnValue(true);
     const onDeleteReturnedAssignments = vi.fn().mockResolvedValue({
       ok: true,
       deleted: 1,
@@ -504,9 +509,13 @@ describe('ReportsView', () => {
       screen.getByRole('button', { name: 'Excluir Devolvidos Selecionados (0)' })
     ).toBeDisabled();
 
-    // Switch back to 2024, delete the last 2024 item, and rerender without it
+    // Switch back to 2024, delete the last 2024 item via ConfirmDialog, and rerender without it
     await user.selectOptions(yearSelect, '2024');
     await user.click(screen.getByRole('button', { name: 'Excluir Devolvido' }));
+    const confirmModal = screen.getByRole('dialog', { name: /excluir contrato devolvido/i });
+    await user.click(
+      within(confirmModal).getByRole('button', { name: 'Confirmar exclusão' })
+    );
     expect(onDeleteReturnedAssignments).toHaveBeenCalledWith(['asg-ret-2024']);
 
     rerender(

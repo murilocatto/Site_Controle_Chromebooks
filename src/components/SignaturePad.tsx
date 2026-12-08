@@ -8,6 +8,8 @@ interface SignaturePadProps {
   label?: string;
 }
 
+const CANVAS_HEIGHT = 220;
+
 export const SignaturePad: React.FC<SignaturePadProps> = ({
   value,
   onChange,
@@ -19,7 +21,28 @@ export const SignaturePad: React.FC<SignaturePadProps> = ({
   const hasStrokeRef = useRef(false);
   const lastEmittedValueRef = useRef<string | null>(null);
   const initializedRef = useRef(false);
+  const lastCssWidthRef = useRef<number>(0);
   const [hasInk, setHasInk] = useState<boolean>(Boolean(value));
+
+  const setupCanvasContext = (canvas: HTMLCanvasElement, cssWidth: number) => {
+    const dpr = Math.max(window.devicePixelRatio || 1, 1);
+    const width = Math.max(Math.round(cssWidth) || 520, 300);
+    canvas.width = Math.round(width * dpr);
+    canvas.height = Math.round(CANVAS_HEIGHT * dpr);
+    lastCssWidthRef.current = width;
+
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(0, 0, width, CANVAS_HEIGHT);
+    ctx.lineWidth = 2.8;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.strokeStyle = '#0F294A';
+    return { ctx, width };
+  };
 
   // Inicializa o canvas em alta resolução e carrega assinatura existente apenas quando o valor muda externamente.
   useEffect(() => {
@@ -31,22 +54,10 @@ export const SignaturePad: React.FC<SignaturePadProps> = ({
     const canvas = canvasRef.current;
     if (!canvas) return;
     const rect = canvas.getBoundingClientRect();
-    const dpr = Math.max(window.devicePixelRatio || 1, 1);
-    const width = Math.max(rect.width || 520, 300);
-    const height = 220;
+    const setup = setupCanvasContext(canvas, rect.width || 520);
+    if (!setup) return;
+    const { ctx, width } = setup;
 
-    canvas.width = Math.round(width * dpr);
-    canvas.height = Math.round(height * dpr);
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.fillStyle = '#FFFFFF';
-    ctx.fillRect(0, 0, width, height);
-    ctx.lineWidth = 2.8;
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-    ctx.strokeStyle = '#0F294A';
     initializedRef.current = true;
     lastEmittedValueRef.current = value;
 
@@ -57,7 +68,7 @@ export const SignaturePad: React.FC<SignaturePadProps> = ({
       }
       img.onload = () => {
         if (cancelled) return;
-        ctx.drawImage(img, 0, 0, width, height);
+        ctx.drawImage(img, 0, 0, width, CANVAS_HEIGHT);
         hasStrokeRef.current = true;
         setHasInk(true);
       };
@@ -76,14 +87,51 @@ export const SignaturePad: React.FC<SignaturePadProps> = ({
     };
   }, [value]);
 
+  // Preserve drawn strokes & accurate pointer mapping when viewport rotates or resizes
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas || typeof ResizeObserver === 'undefined') return;
+
+    const observer = new ResizeObserver((entries) => {
+      const entry = entries[0];
+      if (!entry) return;
+      const nextWidth = Math.max(Math.round(entry.contentRect.width), 300);
+      if (
+        !initializedRef.current ||
+        drawingRef.current ||
+        Math.abs(nextWidth - lastCssWidthRef.current) < 4
+      ) {
+        return;
+      }
+
+      const snapshot = hasStrokeRef.current ? canvas.toDataURL('image/png') : null;
+      const setup = setupCanvasContext(canvas, nextWidth);
+      if (!setup) return;
+
+      if (snapshot) {
+        const img = new Image();
+        img.onload = () => {
+          setup.ctx.drawImage(img, 0, 0, setup.width, CANVAS_HEIGHT);
+        };
+        img.src = snapshot;
+      }
+    });
+
+    observer.observe(canvas);
+    return () => observer.disconnect();
+  }, []);
+
   const getCoordinates = (
     e: React.PointerEvent<HTMLCanvasElement>
   ): { x: number; y: number } => {
     const canvas = canvasRef.current!;
     const rect = canvas.getBoundingClientRect();
+    const logicalWidth = lastCssWidthRef.current || rect.width || 520;
+    const scaleX = rect.width > 0 ? logicalWidth / rect.width : 1;
+    const scaleY = rect.height > 0 ? CANVAS_HEIGHT / rect.height : 1;
     return {
-      x: e.clientX - rect.left,
-      y: e.clientY - rect.top,
+      x: (e.clientX - rect.left) * scaleX,
+      y: (e.clientY - rect.top) * scaleY,
     };
   };
 
@@ -149,7 +197,7 @@ export const SignaturePad: React.FC<SignaturePadProps> = ({
     const rect = canvas.getBoundingClientRect();
     const width = Math.max(rect.width || 520, 300);
     ctx.fillStyle = '#FFFFFF';
-    ctx.fillRect(0, 0, width, 220);
+    ctx.fillRect(0, 0, width, CANVAS_HEIGHT);
     hasStrokeRef.current = false;
     setHasInk(false);
     lastEmittedValueRef.current = null;
@@ -159,15 +207,15 @@ export const SignaturePad: React.FC<SignaturePadProps> = ({
   return (
     <div className="space-y-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="flex items-center gap-1.5 text-sm font-semibold text-slate-700">
-          <PenTool className="h-4 w-4 text-anglo-blue" aria-hidden="true" />
+        <p className="flex items-center gap-1.5 text-sm font-semibold text-slate-800">
+          <PenTool className="h-4 w-4 text-anglo-primary" aria-hidden="true" />
           {label}
         </p>
         <button
           type="button"
           disabled={disabled}
           onClick={handleClear}
-          className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
+          className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-800 transition-colors duration-150 hover:bg-slate-50 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50"
         >
           <Eraser className="h-3.5 w-3.5" aria-hidden="true" />
           Limpar assinatura
@@ -181,6 +229,8 @@ export const SignaturePad: React.FC<SignaturePadProps> = ({
       >
         <canvas
           ref={canvasRef}
+          role="img"
+          aria-label={hasInk ? 'Assinatura digital preenchida' : 'Área para desenhar assinatura digital'}
           onPointerDown={handlePointerDown}
           onPointerMove={handlePointerMove}
           onPointerUp={finishStroke}

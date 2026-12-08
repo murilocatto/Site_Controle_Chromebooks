@@ -22,6 +22,7 @@ export function crc32(bytes: Uint8Array): number {
 }
 
 const UNSAFE_ZIP_SEGMENT_CHARS = /[<>:"|?*]/g;
+const WINDOWS_RESERVED_BASENAME_REGEX = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i;
 
 function stripControlChars(input: string): string {
   let out = '';
@@ -51,7 +52,12 @@ export function sanitizeZipEntryPath(rawPath: string): string {
     if (!trimmed || trimmed === '.' || trimmed === '..') {
       continue;
     }
-    cleanSegments.push(trimmed);
+    const dotIdx = trimmed.indexOf('.');
+    const baseName = dotIdx >= 0 ? trimmed.slice(0, dotIdx) : trimmed;
+    const safeSegment = WINDOWS_RESERVED_BASENAME_REGEX.test(baseName)
+      ? `_${trimmed}`
+      : trimmed;
+    cleanSegments.push(safeSegment);
   }
 
   return cleanSegments.length > 0 ? cleanSegments.join('/') : 'documento.pdf';
@@ -99,7 +105,7 @@ function getDosDateTime(date: Date = new Date()): { dosTime: number; dosDate: nu
   return { dosTime, dosDate };
 }
 
-export const MAX_ZIP_ENTRIES = 0xffff;
+export const MAX_ZIP_ENTRIES = 0xfffe;
 export const MAX_ZIP_NAME_BYTES = 0xffff;
 export const MAX_ZIP_TOTAL_BYTES = 250 * 1024 * 1024;
 

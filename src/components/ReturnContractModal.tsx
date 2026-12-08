@@ -1,11 +1,12 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { CheckCircle2, FileText, RotateCcw, ShieldCheck, X } from 'lucide-react';
+import React, { useRef, useState } from 'react';
+import { CheckCircle2, FileText, RotateCcw, ShieldCheck } from 'lucide-react';
 import {
   ANGLO_INSTITUTION,
   FIXED_CONTRACT_VERSION,
   FIXED_RETURN_CONTRACT,
   RETURN_CONDITION_OPTIONS,
 } from '../features/deliveries/contractTemplates';
+import { Modal } from '../shared/components/Modal';
 import type {
   Assignment,
   Equipment,
@@ -77,7 +78,7 @@ const ReturnContractDialog: React.FC<ReturnContractDialogProps> = ({
   onConfirmReturn,
   onDownloadReturnPdf,
 }) => {
-  const closeBtnRef = useRef<HTMLButtonElement | null>(null);
+  const acceptCheckboxRef = useRef<HTMLInputElement | null>(null);
   const [condition, setCondition] = useState<Exclude<ReturnCondition, ''>>('good');
   const [chargerReturned, setChargerReturned] = useState<boolean>(
     Boolean(assignment.chargerId)
@@ -106,25 +107,6 @@ const ReturnContractDialog: React.FC<ReturnContractDialogProps> = ({
       (extractEquipmentCode(assignment.chargerId) || assignment.chargerId)
     : '';
 
-  useEffect(() => {
-    const prev = document.activeElement as HTMLElement | null;
-    closeBtnRef.current?.focus();
-    return () => {
-      prev?.focus();
-    };
-  }, []);
-
-  useEffect(() => {
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        event.stopImmediatePropagation();
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown, true);
-    return () => window.removeEventListener('keydown', handleKeyDown, true);
-  }, [onClose]);
-
   const handleConditionChange = (nextCondition: Exclude<ReturnCondition, ''>) => {
     setCondition(nextCondition);
     if (assignment.chargerId) {
@@ -148,6 +130,7 @@ const ReturnContractDialog: React.FC<ReturnContractDialogProps> = ({
 
     if (!contractAccepted) {
       setError('Confirme o Termo de Devolução para concluir o encerramento do Kit Fixo.');
+      acceptCheckboxRef.current?.focus();
       return;
     }
 
@@ -208,34 +191,18 @@ const ReturnContractDialog: React.FC<ReturnContractDialogProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/75 p-3 sm:p-5">
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="return-contract-modal-title"
-        className="flex max-h-[90vh] w-full max-w-xl flex-col overflow-hidden rounded-3xl bg-white shadow-2xl"
-      >
-        <div className="flex shrink-0 items-center justify-between bg-anglo-navy px-5 py-4 text-white">
-          <div className="min-w-0">
-            <h3 id="return-contract-modal-title" className="text-base font-extrabold">
-              {FIXED_RETURN_CONTRACT.title}
-            </h3>
-            <p className="text-xs text-blue-100">
-              Chromebook {equipmentCode} • Versão {FIXED_CONTRACT_VERSION}
-            </p>
-          </div>
-          <button
-            ref={closeBtnRef}
-            type="button"
-            onClick={onClose}
-            aria-label="Fechar termo de devolução"
-            className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-xl text-blue-100 hover:bg-white/15 hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
-          >
-            <X className="h-5 w-5" aria-hidden="true" />
-          </button>
-        </div>
-
-        <div className="flex-1 space-y-4 overflow-y-auto p-5">
+    <Modal
+      open
+      onClose={onClose}
+      title={FIXED_RETURN_CONTRACT.title}
+      subtitle={`Chromebook ${equipmentCode} · Versão ${FIXED_CONTRACT_VERSION}`}
+      titleId="return-contract-modal-title"
+      closeLabel="Fechar termo de devolução"
+      maxWidthClass="max-w-xl"
+      zIndexClass="z-[60]"
+      disableClose={submitting}
+    >
+      <div className="space-y-4">
           {completed ? (
             <div role="status" className="space-y-4">
               <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-emerald-950">
@@ -291,7 +258,7 @@ const ReturnContractDialog: React.FC<ReturnContractDialogProps> = ({
                     className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-anglo-navy px-4 py-2.5 text-xs font-bold text-white transition hover:bg-anglo-blue focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-anglo-navy disabled:opacity-50"
                   >
                     <FileText className="h-4 w-4" aria-hidden="true" />
-                    {busyPdf ? 'Gerando PDF...' : 'Baixar PDF do Termo de Devolução'}
+                    {busyPdf ? 'Gerando PDF…' : 'Baixar PDF do Termo de Devolução'}
                   </button>
                 )}
                 <button
@@ -377,6 +344,7 @@ const ReturnContractDialog: React.FC<ReturnContractDialogProps> = ({
                 </label>
                 <select
                   id="return-condition"
+                  name="returnCondition"
                   value={condition}
                   onChange={(e) =>
                     handleConditionChange(
@@ -437,11 +405,12 @@ const ReturnContractDialog: React.FC<ReturnContractDialogProps> = ({
                 </label>
                 <textarea
                   id="return-notes"
+                  name="returnNotes"
                   rows={2}
                   maxLength={500}
                   value={notes}
                   onChange={(e) => setNotes(e.target.value)}
-                  placeholder="Descreva avarias identificadas, falta de carregador ou observações da conferência..."
+                  placeholder="Descreva avarias identificadas, falta de carregador ou observações da conferência…"
                   className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-500 focus:border-anglo-blue focus:outline-none focus:ring-2 focus:ring-anglo-blue/20"
                 />
               </div>
@@ -457,7 +426,9 @@ const ReturnContractDialog: React.FC<ReturnContractDialogProps> = ({
                 className="flex min-h-[44px] cursor-pointer items-center gap-3 rounded-xl border border-slate-300 bg-slate-50 px-3.5 py-2.5 text-xs font-bold text-slate-900"
               >
                 <input
+                  ref={acceptCheckboxRef}
                   id="return-contract-accepted"
+                  name="returnContractAccepted"
                   type="checkbox"
                   checked={contractAccepted}
                   onChange={(e) => {
@@ -496,14 +467,13 @@ const ReturnContractDialog: React.FC<ReturnContractDialogProps> = ({
                 >
                   <RotateCcw className="h-4 w-4" aria-hidden="true" />
                   {submitting
-                    ? 'Registrando Devolução...'
+                    ? 'Registrando Devolução…'
                     : 'Confirmar Devolução e Salvar Termo'}
                 </button>
               </div>
             </form>
           )}
-        </div>
       </div>
-    </div>
+    </Modal>
   );
 };

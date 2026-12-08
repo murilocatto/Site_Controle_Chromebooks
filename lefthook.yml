@@ -14,4 +14,4 @@ commit-msg:
   commands:
     conventional-commits:
       run: >-
-        pwsh -NoProfile -Command "$msg = Get-Content -Raw '{1}'; if ($msg -notmatch '^(feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert)(\([a-z0-9._/-]+\))?!?: .+') { Write-Error 'Commit message must follow Conventional Commits (e.g., feat(auth): add login).'; exit 1 }"
+        node -e "const fs=require('fs');const msg=fs.readFileSync(process.argv[1],'utf8').trim();if(!/^(feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert)(\([a-z0-9._/-]+\))?!?: .+/.test(msg)){console.error('Commit message must follow Conventional Commits (e.g., feat(auth): add login).');process.exit(1);}" "{1}"

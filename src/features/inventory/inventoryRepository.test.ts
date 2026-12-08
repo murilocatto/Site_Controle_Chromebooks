@@ -101,11 +101,8 @@ describe('inventoryRepository', () => {
       updated_at: '2026-12-07T00:00:00.000Z',
       deleted_at: null,
     };
-    const single = vi.fn().mockResolvedValue({ data: insertedRow, error: null });
-    const select = vi.fn().mockReturnValue({ single });
-    const insert = vi.fn().mockReturnValue({ select });
-    const from = vi.fn().mockReturnValue({ insert });
-    const client = { from } as unknown as SupabaseClient;
+    const rpc = vi.fn().mockResolvedValue({ data: insertedRow, error: null });
+    const client = { rpc } as unknown as SupabaseClient;
 
     const res = await createRemoteEquipment(client, {
       type: 'chromebook',
@@ -116,12 +113,11 @@ describe('inventoryRepository', () => {
     });
 
     expect(res.ok).toBe(true);
-    expect(insert).toHaveBeenCalledWith({
-      type: 'chromebook',
-      code: '042',
-      status: 'available',
-      wmac: '',
-      notes: 'Modelo: Lenovo 100e\nTela ok',
+    expect(rpc).toHaveBeenCalledWith('create_equipment', {
+      p_type: 'chromebook',
+      p_code: '042',
+      p_wmac: '',
+      p_notes: 'Modelo: Lenovo 100e\nTela ok',
     });
     if (res.ok) {
       const mapped = mapRemoteRowToEquipment(res.data);
@@ -146,11 +142,8 @@ describe('inventoryRepository', () => {
       updated_at: '2026-12-07T00:00:00.000Z',
       deleted_at: null,
     };
-    const single = vi.fn().mockResolvedValue({ data: insertedRow, error: null });
-    const select = vi.fn().mockReturnValue({ single });
-    const insert = vi.fn().mockReturnValue({ select });
-    const from = vi.fn().mockReturnValue({ insert });
-    const client = { from } as unknown as SupabaseClient;
+    const rpc = vi.fn().mockResolvedValue({ data: insertedRow, error: null });
+    const client = { rpc } as unknown as SupabaseClient;
 
     const badWmac = await createRemoteEquipment(client, {
       type: 'chromebook',
@@ -161,7 +154,7 @@ describe('inventoryRepository', () => {
       notes: '',
     });
     expect(badWmac.ok).toBe(false);
-    expect(from).not.toHaveBeenCalled();
+    expect(rpc).not.toHaveBeenCalled();
 
     const res = await createRemoteEquipment(client, {
       type: 'chromebook',
@@ -172,12 +165,11 @@ describe('inventoryRepository', () => {
       notes: '',
     });
     expect(res.ok).toBe(true);
-    expect(insert).toHaveBeenCalledWith({
-      type: 'chromebook',
-      code: '043',
-      status: 'available',
-      wmac: 'AA:BB:CC:DD:EE:FF',
-      notes: '',
+    expect(rpc).toHaveBeenCalledWith('create_equipment', {
+      p_type: 'chromebook',
+      p_code: '043',
+      p_wmac: 'AA:BB:CC:DD:EE:FF',
+      p_notes: '',
     });
     if (res.ok) {
       expect(mapRemoteRowToEquipment(res.data).wmac).toBe('AA:BB:CC:DD:EE:FF');

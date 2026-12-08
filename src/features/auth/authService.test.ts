@@ -537,7 +537,9 @@ describe('authService', () => {
         limiter
       );
       expect(res.ok).toBe(true);
-      expect(res.message).toBe('Senha alterada com sucesso.');
+      expect(res.message).toBe(
+        'Senha alterada com sucesso. As demais sessões foram encerradas.'
+      );
       expect(spies.signInWithPassword).toHaveBeenCalledWith({
         email: 'ti@anglopinda.com.br',
         password: 'Senha12345',

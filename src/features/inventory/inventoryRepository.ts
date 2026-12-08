@@ -95,21 +95,37 @@ export function mapRemoteRowToEquipment(row: RemoteEquipmentRow): Equipment {
   };
 }
 
+const REMOTE_PAGE_SIZE = 1000;
+const MAX_REMOTE_PAGES = 50;
+
 export async function listRemoteEquipments(
   client: SupabaseClient
 ): Promise<{ ok: true; data: RemoteEquipmentRow[] } | { ok: false; error: string }> {
-  const { data, error } = await client
-    .from('equipments')
-    .select('id, type, code, tag, status, wmac, notes, version, deleted_at, created_at, updated_at')
-    .is('deleted_at', null)
-    .order('type', { ascending: true })
-    .order('code', { ascending: true });
+  const allRows: RemoteEquipmentRow[] = [];
 
-  if (error) {
-    return { ok: false, error: 'Não foi possível carregar o inventário do servidor.' };
+  for (let page = 0; page < MAX_REMOTE_PAGES; page += 1) {
+    const from = page * REMOTE_PAGE_SIZE;
+    const to = from + REMOTE_PAGE_SIZE - 1;
+    const { data, error } = await client
+      .from('equipments')
+      .select('id, type, code, tag, status, wmac, notes, version, deleted_at, created_at, updated_at')
+      .is('deleted_at', null)
+      .order('type', { ascending: true })
+      .order('code', { ascending: true })
+      .range(from, to);
+
+    if (error) {
+      return { ok: false, error: 'Não foi possível carregar o inventário do servidor.' };
+    }
+
+    const batch = (data ?? []) as RemoteEquipmentRow[];
+    allRows.push(...batch);
+    if (batch.length < REMOTE_PAGE_SIZE) {
+      break;
+    }
   }
 
-  return { ok: true, data: (data ?? []) as RemoteEquipmentRow[] };
+  return { ok: true, data: allRows };
 }
 
 export async function createRemoteEquipment(
@@ -125,27 +141,34 @@ export async function createRemoteEquipment(
   }
 
   const combinedNotes = encodeEquipmentNotes(parsed.data.model, parsed.data.notes);
+  const safeWmac = parsed.data.type === 'chromebook' ? parsed.data.wmac : '';
 
-  const { data, error } = await client
-    .from('equipments')
-    .insert({
-      type: parsed.data.type,
-      code: parsed.data.code,
-      status: 'available',
-      wmac: parsed.data.wmac,
-      notes: combinedNotes,
-    })
-    .select('id, type, code, tag, status, wmac, notes, version, deleted_at, created_at, updated_at')
-    .single();
+  const { data, error } = await client.rpc('create_equipment', {
+    p_type: parsed.data.type,
+    p_code: parsed.data.code,
+    p_wmac: safeWmac,
+    p_notes: combinedNotes,
+  });
 
   if (error) {
     if (error.code === '23505') {
       return { ok: false, error: `Código ${parsed.data.code} já cadastrado.` };
     }
+    if (error.code === '42501') {
+      return { ok: false, error: 'Apenas membros ativos da TI podem cadastrar equipamentos.' };
+    }
+    if (error.code === '22023') {
+      return { ok: false, error: error.message || 'Dados inválidos para cadastro de equipamento.' };
+    }
     return { ok: false, error: 'Não foi possível cadastrar o equipamento no servidor.' };
   }
 
-  return { ok: true, data: data as RemoteEquipmentRow };
+  const row = (Array.isArray(data) ? data[0] : data) as RemoteEquipmentRow | null;
+  if (!row) {
+    return { ok: false, error: 'Não foi possível cadastrar o equipamento no servidor.' };
+  }
+
+  return { ok: true, data: row };
 }
 
 export async function batchCreateRemoteEquipments(

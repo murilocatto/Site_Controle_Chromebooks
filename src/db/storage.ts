@@ -33,6 +33,9 @@ export function getAppDB(): Promise<IDBPDatabase> {
           db.createObjectStore(STORE_SYNC_QUEUE, { keyPath: 'id' });
         }
       },
+    }).catch((err) => {
+      dbPromise = null;
+      throw err;
     });
   }
   return dbPromise;

@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { custodyMediaPathSchema, uuidSchema } from '../../shared/schemas/delivery';
+import { hasValidImageMagicBytes } from '../../utils/imageUtils';
 
 export const CUSTODY_MEDIA_BUCKET = 'custody-media';
 export const MAX_CUSTODY_MEDIA_BYTES = 5 * 1024 * 1024;
@@ -76,6 +77,12 @@ export function dataUrlToValidatedBlob(dataUrl: string): ValidatedMediaBlob {
   const bytes = new Uint8Array(buffer);
   for (let i = 0; i < binary.length; i += 1) {
     bytes[i] = binary.charCodeAt(i);
+  }
+
+  if (!hasValidImageMagicBytes(bytes, mimeType)) {
+    throw new Error(
+      'Conteúdo da imagem não corresponde ao formato declarado (JPEG, PNG ou WebP).'
+    );
   }
 
   return {
@@ -263,6 +270,11 @@ export async function fetchSignedImageAsDataUrl(
     }
 
     if (blob.size <= 0 || blob.size > MAX_CUSTODY_MEDIA_BYTES) {
+      return null;
+    }
+
+    const headerBytes = new Uint8Array(await blob.slice(0, 12).arrayBuffer());
+    if (!hasValidImageMagicBytes(headerBytes, rawMime)) {
       return null;
     }
 

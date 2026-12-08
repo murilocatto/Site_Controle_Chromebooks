@@ -1,34 +1,35 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
-  ArrowLeft,
+  ArrowLeftRight,
   Database,
   Download,
+  FileText,
+  HardDrive,
   Laptop,
-  LogOut,
+  LayoutGrid,
   RefreshCw,
   RotateCcw,
   ShieldCheck,
   Smartphone,
   Trash2,
   Upload,
-  UserCog,
   WifiOff,
-  X,
 } from 'lucide-react';
-import { AccountSettingsModal } from './components/AccountSettingsModal';
 import { DashboardHome } from './components/DashboardHome';
 import { DeleteAssignmentModal } from './components/DeleteAssignmentModal';
 import { DeliveryFormView } from './components/DeliveryFormView';
 import { EditAssignmentModal } from './components/EditAssignmentModal';
 import { EquipmentDetailModal } from './components/EquipmentDetailModal';
 import { InventoryView } from './components/InventoryView';
-import { LoginView } from './components/LoginView';
 import { ReportsView } from './components/ReportsView';
 import { ReturnContractModal } from './components/ReturnContractModal';
 import { SyncConflictModal } from './components/SyncConflictModal';
-import type { AuthActionResult } from './features/auth/authService';
-import { useAuth } from './features/auth/useAuth';
+import { ConfirmDialog, type ConfirmDialogState } from './shared/components/ConfirmDialog';
+import { Modal } from './shared/components/Modal';
+import { PrivacyNoticeModal } from './shared/components/PrivacyNoticeModal';
+import { Toast, type ToastMessage, type ToastTone } from './shared/components/Toast';
+import { WorkspaceSkeleton } from './shared/components/WorkspaceSkeleton';
 import type { AuthenticatedStaffUser } from './shared/schemas/auth';
 import { useAppStore } from './store/useAppStore';
 import { ActiveView, Assignment, ReturnContractPayload } from './types';
@@ -42,82 +43,39 @@ interface BeforeInstallPromptEvent extends Event {
   userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
 }
 
+const DIRECT_OPERATOR: AuthenticatedStaffUser = {
+  id: 'anglo-ti-direct',
+  email: 'ti@anglopinda.com.br',
+  name: 'TI Anglo Pinda',
+  role: 'admin',
+};
+
 export function App() {
-  const auth = useAuth();
-
-  if (auth.loading) {
-    return (
-      <div className="flex min-h-screen items-center justify-center bg-anglo-ice">
-        <div className="text-center">
-          <div className="mx-auto h-9 w-9 animate-spin rounded-full border-4 border-anglo-navy border-t-transparent" />
-          <p className="mt-3 text-sm font-semibold text-anglo-navy">
-            Carregando Anglo ChromeControl...
-          </p>
-        </div>
-      </div>
-    );
-  }
-
-  if (auth.recoveryMode || !auth.user) {
-    return (
-      <LoginView
-        isConfigured={auth.isConfigured}
-        onLogin={auth.login}
-        recoveryMode={auth.recoveryMode}
-        initialNotice={auth.authNotice}
-        initialError={auth.authError}
-        onClearInitialMessages={auth.clearAuthMessages}
-        onRequestPasswordReset={auth.requestPasswordReset}
-        onCompletePasswordRecovery={auth.completePasswordRecovery}
-        onCancelRecovery={auth.cancelPasswordRecovery}
-      />
-    );
-  }
-
-  return (
-    <AuthenticatedWorkspace
-      key={auth.user.id}
-      user={auth.user}
-      onLogout={auth.logout}
-      onChangePassword={auth.changePassword}
-      onChangeEmail={auth.changeEmail}
-    />
-  );
+  return <Workspace user={DIRECT_OPERATOR} />;
 }
 
-interface AuthenticatedWorkspaceProps {
+interface WorkspaceProps {
   user: AuthenticatedStaffUser;
-  onLogout: () => Promise<void>;
-  onChangePassword: (
-    currentPassword: string,
-    newPassword: string,
-    confirmPassword: string
-  ) => Promise<AuthActionResult>;
-  onChangeEmail: (currentPassword: string, newEmail: string) => Promise<AuthActionResult>;
 }
 
-function AuthenticatedWorkspace({
-  user,
-  onLogout,
-  onChangePassword,
-  onChangeEmail,
-}: AuthenticatedWorkspaceProps) {
+function Workspace({ user }: WorkspaceProps) {
   const store = useAppStore(user);
   const [view, setView] = useState<ActiveView>('dashboard');
+  const [openDeliveryFormOnMount, setOpenDeliveryFormOnMount] = useState(false);
   const [inventoryPresetFilter, setInventoryPresetFilter] = useState<string>('all');
   const [selectedEquipmentId, setSelectedEquipmentId] = useState<string | null>(null);
   const [editingAssignment, setEditingAssignment] = useState<Assignment | null>(null);
   const [deletingAssignment, setDeletingAssignment] = useState<Assignment | null>(null);
   const [returningFixedAssignment, setReturningFixedAssignment] =
     useState<Assignment | null>(null);
-  const [accountModalOpen, setAccountModalOpen] = useState(false);
   const [backupModalOpen, setBackupModalOpen] = useState(false);
+  const [privacyModalOpen, setPrivacyModalOpen] = useState(false);
   const [syncModalOpen, setSyncModalOpen] = useState(false);
   const [purgingMedia, setPurgingMedia] = useState(false);
-  const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const [confirmDialog, setConfirmDialog] = useState<ConfirmDialogState | null>(null);
+  const [toast, setToast] = useState<ToastMessage | null>(null);
   const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
 
-  const handleCloseAccountModal = useCallback(() => setAccountModalOpen(false), []);
   const handleCloseEquipmentDetail = useCallback(() => setSelectedEquipmentId(null), []);
   const handleCloseReturnContract = useCallback(() => setReturningFixedAssignment(null), []);
 
@@ -125,7 +83,8 @@ function AuthenticatedWorkspace({
   const failedCount = store.syncQueue.filter((item) => item.status === 'failed').length;
   const pendingCount = store.syncQueue.filter((item) => item.status === 'pending').length;
   const prevConflictCountRef = useRef(0);
-  const backupCloseBtnRef = useRef<HTMLButtonElement | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
+  const toastIdRef = useRef(0);
 
   useEffect(() => {
     if (conflictCount > prevConflictCountRef.current) {
@@ -144,35 +103,35 @@ function AuthenticatedWorkspace({
   }, []);
 
   useEffect(() => {
-    if (!backupModalOpen) return;
-    backupCloseBtnRef.current?.focus();
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        setBackupModalOpen(false);
+    return () => {
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
       }
     };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [backupModalOpen]);
+  }, []);
 
-  const showToast = (msg: string) => {
-    setToastMsg(msg);
-    setTimeout(() => {
-      setToastMsg((cur) => (cur === msg ? null : cur));
-    }, 4500);
-  };
+  const showToast = useCallback((text: string, tone: ToastTone = 'info') => {
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
+    }
+    const id = ++toastIdRef.current;
+    setToast({ id, text, tone });
+    toastTimerRef.current = window.setTimeout(() => {
+      setToast((cur) => (cur?.id === id ? null : cur));
+      toastTimerRef.current = null;
+    }, 4000);
+  }, []);
+
+  const dismissToast = useCallback(() => {
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
+      toastTimerRef.current = null;
+    }
+    setToast(null);
+  }, []);
 
   if (store.loading) {
-    return (
-      <div className="flex min-h-screen items-center justify-center bg-anglo-ice">
-        <div className="text-center">
-          <div className="mx-auto h-9 w-9 animate-spin rounded-full border-4 border-anglo-navy border-t-transparent" />
-          <p className="mt-3 text-sm font-semibold text-anglo-navy">
-            Carregando Anglo ChromeControl...
-          </p>
-        </div>
-      </div>
-    );
+    return <WorkspaceSkeleton label="Carregando Chromebooks Anglo Pinda…" />;
   }
 
   const selectedEquipment = selectedEquipmentId
@@ -183,6 +142,7 @@ function AuthenticatedWorkspace({
     if (nextView === 'inventory') {
       setInventoryPresetFilter(presetFilter ?? 'all');
     }
+    setOpenDeliveryFormOnMount(presetFilter === 'new');
     setView(nextView);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
@@ -190,17 +150,18 @@ function AuthenticatedWorkspace({
   const handleUndo = () => {
     const latest = store.undoStack[0];
     if (!latest) return;
-    if (
-      !window.confirm(
-        `Desfazer o último lançamento?\n\n"${latest.description}"`
-      )
-    ) {
-      return;
-    }
-    const res = store.undoLastAction();
-    if (res.ok) {
-      showToast(`Desfeito: ${res.description}`);
-    }
+    setConfirmDialog({
+      title: 'Desfazer último lançamento',
+      description: `Reverter "${latest.description}"?`,
+      confirmLabel: 'Desfazer',
+      tone: 'warning',
+      onConfirm: () => {
+        const res = store.undoLastAction();
+        if (res.ok) {
+          showToast(`Desfeito: ${res.description}`, 'success');
+        }
+      },
+    });
   };
 
   const handleReturn = async (equipmentId: string, restoreFixed: boolean) => {
@@ -208,13 +169,14 @@ function AuthenticatedWorkspace({
     if (res.ok) {
       showToast(
         res.queued
-          ? 'Sem conexão: devolução salva na fila offline para envio automático.'
+          ? 'Sem conexão: devolução salva na fila offline.'
           : restoreFixed
-            ? 'Reserva devolvida e Chrome Fixo retornado para o titular!'
-            : 'Devolução registrada com sucesso.'
+            ? 'Reserva devolvida e fixo restaurado ao titular.'
+            : 'Devolução registrada.',
+        res.queued ? 'info' : 'success'
       );
     } else if (res.error) {
-      showToast(res.error);
+      showToast(res.error, 'error');
     }
   };
 
@@ -226,7 +188,7 @@ function AuthenticatedWorkspace({
         history: store.history,
       });
     } catch {
-      showToast('Não foi possível gerar o PDF do Termo de Entrega.');
+      showToast('Não foi possível gerar o PDF do termo de entrega.', 'error');
     }
   };
 
@@ -238,7 +200,7 @@ function AuthenticatedWorkspace({
         history: store.history,
       });
     } catch {
-      showToast('Não foi possível gerar o PDF do Termo de Devolução.');
+      showToast('Não foi possível gerar o PDF do termo de devolução.', 'error');
     }
   };
 
@@ -250,20 +212,20 @@ function AuthenticatedWorkspace({
     if (res.ok) {
       showToast(
         res.queued
-          ? 'Sem conexão: devolução e termo salvos na fila offline.'
-          : 'Devolução e Termo registrados com sucesso.'
+          ? 'Sem conexão: devolução salva na fila offline.'
+          : 'Devolução e termo salvos.',
+        res.queued ? 'info' : 'success'
       );
     } else if (res.error) {
-      showToast(res.error);
+      showToast(res.error, 'error');
     }
     return res;
   };
 
   const handleExportBackup = () => {
-    if (user.role !== 'admin') return;
     const payload = {
       exportedAt: new Date().toISOString(),
-      school: 'Colégio Anglo Emílio Ribas - Anglo Pindamonhangaba',
+      school: 'Anglo Pinda · Colégio Emílio Ribas Educação Bilíngue',
       equipments: store.equipments,
       assignments: store.assignments,
       history: store.history,
@@ -274,9 +236,10 @@ function AuthenticatedWorkspace({
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `Anglo_Backup_TI_${new Date().toISOString().slice(0, 10)}.json`;
+    a.download = `Anglo_Backup_Chromebooks_${new Date().toISOString().slice(0, 10)}.json`;
     a.click();
     URL.revokeObjectURL(url);
+    showToast('Backup exportado.', 'success');
   };
 
   const handleImportBackup = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -287,9 +250,9 @@ function AuthenticatedWorkspace({
     const res = store.importBackupJson(text);
     if (res.ok) {
       setBackupModalOpen(false);
-      showToast('Backup restaurado com sucesso!');
+      showToast('Backup restaurado.', 'success');
     } else {
-      showToast(res.error ?? 'Falha ao importar backup.');
+      showToast(res.error ?? 'Falha ao importar backup.', 'error');
     }
   };
 
@@ -299,210 +262,261 @@ function AuthenticatedWorkspace({
     const choice = await installPrompt.userChoice;
     if (choice.outcome === 'accepted') {
       setInstallPrompt(null);
-      showToast('Aplicativo instalado!');
+      showToast('Aplicativo instalado.', 'success');
     }
   };
 
+  const navItems: Array<{
+    id: ActiveView;
+    label: string;
+    mobileLabel: string;
+    icon: React.ComponentType<{ className?: string }>;
+    count?: number;
+  }> = [
+    { id: 'dashboard', label: 'Resumo', mobileLabel: 'Resumo', icon: LayoutGrid },
+    {
+      id: 'fixed',
+      label: 'Kits fixos',
+      mobileLabel: 'Fixos',
+      icon: Laptop,
+      count: store.kpis.fixedInUse,
+    },
+    {
+      id: 'reserve',
+      label: 'Reservas',
+      mobileLabel: 'Reservas',
+      icon: ArrowLeftRight,
+      count: store.kpis.reserveInUse,
+    },
+    {
+      id: 'inventory',
+      label: 'Inventário',
+      mobileLabel: 'Inventário',
+      icon: HardDrive,
+      count: store.equipments.length,
+    },
+    { id: 'reports', label: 'Relatórios', mobileLabel: 'Relatórios', icon: FileText },
+  ];
+
   return (
-    <div className="min-h-screen bg-anglo-ice pb-12">
-      {/* Cabeçalho Institucional */}
-      <header className="sticky top-0 z-30 border-b border-slate-800/10 bg-anglo-navy text-white shadow-md">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
-          <div className="flex min-w-0 items-center gap-3">
-            {view !== 'dashboard' ? (
-              <button
-                type="button"
-                onClick={() => handleNavigate('dashboard')}
-                aria-label="Voltar ao Início"
-                className="flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-xl bg-white/10 text-white transition hover:bg-white/20 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
-                title="Voltar ao Início"
-              >
-                <ArrowLeft className="h-5 w-5" aria-hidden="true" />
-              </button>
-            ) : (
-              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-anglo-red text-white shadow">
-                <Laptop className="h-5 w-5" aria-hidden="true" />
-              </div>
-            )}
+    <div className="flex min-h-screen flex-col bg-white text-slate-900 lg:flex-row">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[80] focus:rounded-lg focus:border focus:border-slate-300 focus:bg-white focus:px-3.5 py-2 focus:text-xs focus:font-semibold focus:text-slate-900 focus:shadow-lg"
+      >
+        Pular para o conteúdo
+      </a>
+
+      {/* Barra lateral limpa (Desktop) */}
+      <aside className="hidden w-60 shrink-0 border-r border-slate-200 bg-[#F7F8FA] lg:block">
+        <div className="sticky top-0 flex h-screen flex-col justify-between">
+          <div className="flex flex-col p-4">
+          <div className="flex items-center gap-2.5 px-2 pb-5 pt-1">
+            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-anglo-navy text-white">
+              <Laptop className="h-4 w-4" aria-hidden="true" />
+            </span>
             <div className="min-w-0">
-              <div className="flex items-center gap-2">
-                <h1 className="text-sm font-extrabold tracking-tight sm:text-base">
-                  Colégio Anglo Emílio Ribas
-                </h1>
-                <span className="hidden rounded-full bg-white/15 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-blue-100 sm:inline-block">
-                  TI Pindamonhangaba
-                </span>
-              </div>
-              <p className="truncate text-[11px] text-blue-200">
-                Operador: {user.email}
+              <p className="truncate text-sm font-semibold tracking-tight text-slate-900">
+                Chromebooks
               </p>
+              <p className="truncate text-xs text-slate-500">Anglo Pinda</p>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            {store.isRemote && !store.isOnline && (
-              <span
-                role="status"
-                className="inline-flex items-center gap-1 rounded-full border border-amber-300 bg-amber-100 px-2.5 py-1 text-[11px] font-extrabold text-amber-950"
-              >
-                <WifiOff className="h-3.5 w-3.5" aria-hidden="true" />
-                Offline
-              </span>
-            )}
-
-            {store.isRemote && store.syncQueue.length > 0 && (
-              <button
-                type="button"
-                onClick={() => setSyncModalOpen(true)}
-                className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-extrabold transition ${
-                  conflictCount > 0 || failedCount > 0
-                    ? 'border-rose-300 bg-rose-100 text-rose-950 hover:bg-rose-200'
-                    : 'border-amber-300 bg-amber-100 text-amber-950 hover:bg-amber-200'
-                }`}
-              >
-                <RefreshCw
-                  className={`h-3.5 w-3.5 ${store.syncing ? 'animate-spin' : ''}`}
-                  aria-hidden="true"
-                />
-                {conflictCount > 0
-                  ? `${conflictCount} conflito(s)`
-                  : failedCount > 0
-                    ? `${failedCount} falha(s)`
-                    : `${pendingCount} pendente(s)`}
-              </button>
-            )}
-
-            {installPrompt && (
-              <button
-                type="button"
-                onClick={handleInstallPwa}
-                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-emerald-700 px-3.5 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-emerald-800"
-              >
-                <Smartphone className="h-3.5 w-3.5" aria-hidden="true" />
-                Instalar App
-              </button>
-            )}
-
-            {!store.isRemote && (
-              <button
-                type="button"
-                disabled={store.undoStack.length === 0}
-                onClick={handleUndo}
-                title={
-                  store.undoStack[0]
-                    ? `Desfazer: ${store.undoStack[0].description}`
-                    : 'Nenhuma ação recente para desfazer'
-                }
-                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-white/20 bg-white/10 px-3 py-2 text-xs font-bold text-white transition hover:bg-white/20 disabled:cursor-not-allowed disabled:opacity-40"
-              >
-                <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-                <span className="hidden sm:inline">Desfazer último lançamento</span>
-                <span className="sm:hidden">Desfazer</span>
-              </button>
-            )}
-
-            {(!store.isRemote || user.role === 'admin') && (
-              <button
-                type="button"
-                onClick={() => setBackupModalOpen(true)}
-                aria-label={store.isRemote ? 'Backup e LGPD' : 'Backup e Configurações'}
-                className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 rounded-xl border border-white/20 bg-white/10 px-3 py-2 text-xs font-bold text-white transition hover:bg-white/20 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
-                title={store.isRemote ? 'Persistência e LGPD' : 'Backup e Configurações'}
-              >
-                <Database className="h-4 w-4" aria-hidden="true" />
-                <span className="hidden md:inline">
-                  {store.isRemote ? 'Backup / LGPD' : 'Backup'}
-                </span>
-              </button>
-            )}
-
-            <button
-              type="button"
-              onClick={() => setAccountModalOpen(true)}
-              aria-label="Minha Conta"
-              title="Minha Conta"
-              className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 rounded-xl border border-white/20 bg-white/10 px-3 py-2 text-xs font-bold text-white transition hover:bg-white/20 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
-            >
-              <UserCog className="h-4 w-4" aria-hidden="true" />
-              <span className="hidden md:inline">Minha Conta</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => void onLogout()}
-              aria-label="Sair"
-              className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 rounded-xl bg-anglo-red px-3 py-2 text-xs font-bold text-white transition hover:bg-anglo-redHover focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
-            >
-              <LogOut className="h-4 w-4" aria-hidden="true" />
-              <span className="hidden sm:inline">Sair</span>
-            </button>
-          </div>
+          <nav aria-label="Navegação principal" className="space-y-0.5">
+            {navItems.map((item) => {
+              const Icon = item.icon;
+              const active = view === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  aria-current={active ? 'page' : undefined}
+                  onClick={() => handleNavigate(item.id)}
+                  className={`flex min-h-[44px] w-full items-center justify-between gap-2 rounded-lg px-2.5 text-sm transition-colors duration-150 ${
+                    active
+                      ? 'bg-white font-semibold text-slate-950 shadow-[0_1px_2px_rgba(15,23,42,0.06)] ring-1 ring-slate-200/80'
+                      : 'font-medium text-slate-600 hover:bg-slate-200/60 hover:text-slate-900'
+                  }`}
+                >
+                  <span className="flex items-center gap-2.5 truncate">
+                    <Icon
+                      className={`h-4 w-4 shrink-0 ${active ? 'text-anglo-navy' : 'text-slate-400'}`}
+                      aria-hidden="true"
+                    />
+                    <span className="truncate">{item.label}</span>
+                  </span>
+                  {item.count !== undefined && (
+                    <span
+                      className={`text-xs tabular-nums ${
+                        active ? 'font-semibold text-slate-700' : 'text-slate-500'
+                      }`}
+                    >
+                      {item.count}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </nav>
         </div>
 
-        {/* Barra de navegação rápida */}
-        <nav aria-label="Navegação principal" className="relative border-t border-white/10 bg-anglo-blue/50">
-          <div className="mx-auto flex max-w-7xl gap-1.5 overflow-x-auto px-4 py-1.5 sm:px-6">
-            {(
-              [
-                ['dashboard', 'Painel Inicial'],
-                ['fixed', 'Kits Fixos'],
-                ['reserve', 'Diário / Reserva'],
-                ['inventory', 'Inventário Geral'],
-                ['reports', 'Relatórios'],
-              ] as Array<[ActiveView, string]>
-            ).map(([id, label]) => (
-              <button
-                key={id}
-                type="button"
-                aria-current={view === id ? 'page' : undefined}
-                onClick={() => handleNavigate(id)}
-                className={`inline-flex min-h-[44px] shrink-0 items-center rounded-xl px-3.5 py-2 text-xs font-bold transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white ${
-                  view === id
-                    ? 'bg-white text-anglo-navy shadow-sm'
-                    : 'text-blue-100 hover:bg-white/10 hover:text-white'
-                }`}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-        </nav>
+        <div className="space-y-1 border-t border-slate-200 p-3">
+          {store.isRemote && !store.isOnline && (
+            <div
+              role="status"
+              className="mb-1 flex items-center gap-2 rounded-lg bg-amber-50 px-2.5 py-2 text-xs font-medium text-amber-900 ring-1 ring-amber-200"
+            >
+              <WifiOff className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              Sem conexão
+            </div>
+          )}
+
+          {store.isRemote && store.syncQueue.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setSyncModalOpen(true)}
+              className={`flex min-h-[44px] w-full items-center gap-2 rounded-lg px-2.5 text-xs font-semibold tabular-nums transition-colors duration-150 ${
+                conflictCount > 0 || failedCount > 0
+                  ? 'bg-rose-50 text-rose-800 hover:bg-rose-100'
+                  : 'bg-amber-50 text-amber-900 hover:bg-amber-100'
+              }`}
+            >
+              <RefreshCw
+                className={`h-3.5 w-3.5 shrink-0 ${store.syncing ? 'animate-spin' : ''}`}
+                aria-hidden="true"
+              />
+              {conflictCount > 0
+                ? `${conflictCount} conflito(s)`
+                : failedCount > 0
+                  ? `${failedCount} falha(s)`
+                  : `${pendingCount} pendente(s)`}
+            </button>
+          )}
+
+          {installPrompt && (
+            <button
+              type="button"
+              onClick={handleInstallPwa}
+              className="flex min-h-[44px] w-full items-center gap-2 rounded-lg px-2.5 text-xs font-medium text-emerald-800 transition-colors duration-150 hover:bg-emerald-50"
+            >
+              <Smartphone className="h-4 w-4 shrink-0" aria-hidden="true" />
+              Instalar aplicativo
+            </button>
+          )}
+
+          {!store.isRemote && (
+            <button
+              type="button"
+              disabled={store.undoStack.length === 0}
+              onClick={handleUndo}
+              title={
+                store.undoStack[0]
+                  ? `Desfazer: ${store.undoStack[0].description}`
+                  : 'Nada para desfazer'
+              }
+              className="flex min-h-[44px] w-full items-center gap-2 rounded-lg px-2.5 text-xs font-medium text-slate-600 transition-colors duration-150 hover:bg-slate-200/60 hover:text-slate-900 disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              <RotateCcw className="h-4 w-4 shrink-0" aria-hidden="true" />
+              Desfazer último
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={() => setBackupModalOpen(true)}
+            className="flex min-h-[44px] w-full items-center gap-2 rounded-lg px-2.5 text-xs font-medium text-slate-600 transition-colors duration-150 hover:bg-slate-200/60 hover:text-slate-900"
+          >
+            <Database className="h-4 w-4 shrink-0" aria-hidden="true" />
+            Backup e dados
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setPrivacyModalOpen(true)}
+            className="flex min-h-[44px] w-full items-center gap-2 rounded-lg px-2.5 text-xs font-medium text-slate-600 transition-colors duration-150 hover:bg-slate-200/60 hover:text-slate-900"
+          >
+            <ShieldCheck className="h-4 w-4 shrink-0" aria-hidden="true" />
+            Privacidade (LGPD)
+          </button>
+        </div>
+        </div>
+      </aside>
+
+      {/* Cabeçalho compacto translúcido (Mobile) */}
+      <header className="sticky top-0 z-30 flex h-14 items-center justify-between border-b border-slate-200 bg-white/90 px-4 backdrop-blur-md safe-area-top lg:hidden">
+        <div className="flex min-w-0 items-center gap-2">
+          <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-anglo-navy text-white">
+            <Laptop className="h-3.5 w-3.5" aria-hidden="true" />
+          </span>
+          <span className="truncate text-sm font-semibold text-slate-900">
+            Chromebooks · Anglo Pinda
+          </span>
+        </div>
+
+        <div className="flex items-center gap-1">
+          {!store.isRemote && store.undoStack.length > 0 && (
+            <button
+              type="button"
+              onClick={handleUndo}
+              aria-label="Desfazer último lançamento"
+              className="inline-flex h-11 w-11 items-center justify-center rounded-lg text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+            >
+              <RotateCcw className="h-4 w-4" aria-hidden="true" />
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => setBackupModalOpen(true)}
+            aria-label="Backup e dados"
+            className="inline-flex h-11 w-11 items-center justify-center rounded-lg text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+          >
+            <Database className="h-4 w-4" aria-hidden="true" />
+          </button>
+        </div>
       </header>
 
-      {/* Conteúdo Principal */}
-      <main className="mx-auto max-w-7xl px-4 pt-6 sm:px-6">
+      {/* Área Principal */}
+      <main
+        id="main-content"
+        className="mx-auto w-full max-w-5xl flex-1 px-4 pb-24 pt-6 sm:px-8 sm:pt-8 lg:pb-12"
+      >
         {store.loadError && (
           <div
             role="alert"
-            className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-rose-300 bg-rose-50 px-4 py-3.5 text-sm text-rose-950"
+            className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-950"
           >
             <div className="flex items-start gap-2.5">
-              <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-rose-700" aria-hidden="true" />
+              <AlertTriangle
+                className="mt-0.5 h-4 w-4 shrink-0 text-rose-700"
+                aria-hidden="true"
+              />
               <div>
-                <p className="font-extrabold">Falha ao sincronizar com o servidor</p>
-                <p className="text-xs font-medium text-rose-900">{store.loadError}</p>
+                <p className="font-semibold">Erro ao sincronizar</p>
+                <p className="text-xs text-rose-800">{store.loadError}</p>
               </div>
             </div>
             <button
               type="button"
               disabled={store.reloadingRemote}
               onClick={() => void store.retryLoadRemote()}
-              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-rose-800 px-4 py-2 text-xs font-bold text-white transition hover:bg-rose-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-900 disabled:opacity-50"
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg bg-rose-700 px-3.5 text-xs font-semibold text-white hover:bg-rose-800 disabled:opacity-50"
             >
               <RefreshCw
-                className={`h-4 w-4 ${store.reloadingRemote ? 'animate-spin' : ''}`}
+                className={`h-3.5 w-3.5 ${store.reloadingRemote ? 'animate-spin' : ''}`}
                 aria-hidden="true"
               />
-              {store.reloadingRemote ? 'Recarregando...' : 'Recarregar dados'}
+              {store.reloadingRemote ? 'Recarregando…' : 'Tentar novamente'}
             </button>
           </div>
         )}
+
         {view === 'dashboard' && (
           <DashboardHome
             kpis={store.kpis}
             equipments={store.equipments}
             assignments={store.assignments}
-            canDelete={user.role === 'admin'}
+            canDelete={true}
             onNavigate={handleNavigate}
             onReturnReserveAndRestoreFixed={handleReturn}
             onOpenEquipment={(eq) => setSelectedEquipmentId(eq.id)}
@@ -512,11 +526,12 @@ function AuthenticatedWorkspace({
 
         {view === 'fixed' && (
           <DeliveryFormView
-            key="fixed"
+            key={`fixed-${openDeliveryFormOnMount ? 'open' : 'closed'}`}
             mode="fixed"
+            initialFormOpen={openDeliveryFormOnMount}
             equipments={store.equipments}
             assignments={store.assignments}
-            canDelete={user.role === 'admin'}
+            canDelete={true}
             onDeliver={store.deliverEquipment}
             onReturnEquipment={handleReturn}
             onOpenEquipment={(eq) => setSelectedEquipmentId(eq.id)}
@@ -529,11 +544,12 @@ function AuthenticatedWorkspace({
 
         {view === 'reserve' && (
           <DeliveryFormView
-            key="reserve"
+            key={`reserve-${openDeliveryFormOnMount ? 'open' : 'closed'}`}
             mode="reserve"
+            initialFormOpen={openDeliveryFormOnMount}
             equipments={store.equipments}
             assignments={store.assignments}
-            canDelete={user.role === 'admin'}
+            canDelete={true}
             onDeliver={store.deliverEquipment}
             onReturnEquipment={handleReturn}
             onOpenEquipment={(eq) => setSelectedEquipmentId(eq.id)}
@@ -552,13 +568,13 @@ function AuthenticatedWorkspace({
             onBatchCreate={store.batchCreateEquipments}
             onCreateSingle={store.createSingleEquipment}
             onImportEquipments={store.importEquipmentsBatch}
-            canDelete={user.role === 'admin'}
+            canDelete={true}
             onDeleteEquipments={async (ids) => {
               const res = await store.deleteEquipments(ids);
               if (res.deleted > 0) {
-                showToast(`${res.deleted} equipamento(s) excluído(s).`);
+                showToast(`${res.deleted} item(ns) excluído(s).`, 'success');
               } else if (res.error) {
-                showToast(res.error);
+                showToast(res.error, 'error');
               }
             }}
           />
@@ -569,14 +585,14 @@ function AuthenticatedWorkspace({
             equipments={store.equipments}
             assignments={store.assignments}
             history={store.history}
-            canDelete={user.role === 'admin'}
+            canDelete={true}
             onDeleteAssignmentPrompt={(asg) => setDeletingAssignment(asg)}
             onDeleteReturnedAssignments={async (ids) => {
               const res = await store.deleteReturnedAssignments(ids);
               if (res.ok) {
-                showToast(`${res.deleted} contrato(s) devolvido(s) excluído(s).`);
+                showToast(`${res.deleted} contrato(s) excluído(s).`, 'success');
               } else if (res.error) {
-                showToast(res.error);
+                showToast(res.error, 'error');
               }
               return res;
             }}
@@ -584,14 +600,39 @@ function AuthenticatedWorkspace({
         )}
       </main>
 
+      {/* Navegação inferior estilo app nativo (Mobile) */}
+      <nav
+        aria-label="Navegação inferior"
+        className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 border-t border-slate-200 bg-white/95 backdrop-blur-md safe-area-bottom lg:hidden"
+      >
+        {navItems.map((item) => {
+          const Icon = item.icon;
+          const active = view === item.id;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              aria-current={active ? 'page' : undefined}
+              onClick={() => handleNavigate(item.id)}
+              className={`flex min-h-[54px] flex-col items-center justify-center gap-0.5 px-1 text-[11px] transition-colors duration-150 ${
+                active ? 'font-semibold text-anglo-navy' : 'font-medium text-slate-500'
+              }`}
+            >
+              <Icon className="h-4 w-4" aria-hidden="true" />
+              <span className="truncate">{item.mobileLabel}</span>
+            </button>
+          );
+        })}
+      </nav>
+
       {/* Ficha Detalhada */}
       <EquipmentDetailModal
-        key={selectedEquipment?.id ?? 'none'}
+        key={selectedEquipment ? `eq-${selectedEquipment.id}` : 'eq-none'}
         equipment={selectedEquipment}
         equipments={store.equipments}
         assignments={store.assignments}
         history={store.history}
-        hasChildModalOpen={Boolean(returningFixedAssignment || editingAssignment)}
+        hasChildModalOpen={Boolean(returningFixedAssignment || editingAssignment || confirmDialog)}
         onClose={handleCloseEquipmentDetail}
         onReturn={handleReturn}
         onSendMaintenance={async (eqId, note) => {
@@ -599,9 +640,10 @@ function AuthenticatedWorkspace({
           showToast(
             res.ok
               ? res.queued
-                ? 'Sem conexão: envio para manutenção salvo na fila offline.'
+                ? 'Sem conexão: manutenção salva na fila offline.'
                 : 'Enviado para manutenção.'
-              : res.error ?? 'Erro.'
+              : res.error ?? 'Erro.',
+            res.ok ? (res.queued ? 'info' : 'success') : 'error'
           );
         }}
         onFinishMaintenance={async (eqId, returnOwner) => {
@@ -609,30 +651,28 @@ function AuthenticatedWorkspace({
           showToast(
             res.ok
               ? res.queued
-                ? 'Sem conexão: conclusão de manutenção salva na fila offline.'
-                : 'Manutenção finalizada.'
-              : res.error ?? 'Erro.'
+                ? 'Sem conexão: conclusão salva na fila offline.'
+                : 'Manutenção concluída.'
+              : res.error ?? 'Erro.',
+            res.ok ? (res.queued ? 'info' : 'success') : 'error'
           );
         }}
         onEditAssignment={(asg) => setEditingAssignment(asg)}
         onUpdateEquipment={async (eqId, payload) => {
           const res = await store.updateEquipmentDetails(eqId, payload);
           if (res.ok) {
-            showToast('Dados do equipamento atualizados com sucesso!');
+            showToast('Equipamento atualizado.', 'success');
           } else if (res.conflict) {
-            showToast(
-              res.error ??
-                'Conflito de versão: outro operador alterou o equipamento e os dados foram atualizados.'
-            );
+            showToast(res.error ?? 'Conflito de versão ao salvar equipamento.', 'error');
           }
           return res;
         }}
         onDeleteEquipment={async (eqId) => {
           const res = await store.deleteEquipments([eqId]);
           if (res.deleted > 0) {
-            showToast('Equipamento excluído do inventário.');
+            showToast('Equipamento excluído.', 'success');
           } else if (res.error) {
-            showToast(res.error);
+            showToast(res.error, 'error');
           }
         }}
         onDeleteAssignment={async (asgId) => {
@@ -640,21 +680,21 @@ function AuthenticatedWorkspace({
           showToast(
             res.ok
               ? 'Registro excluído e equipamento liberado.'
-              : res.error ?? 'Erro ao excluir registro.'
+              : res.error ?? 'Erro ao excluir registro.',
+            res.ok ? 'success' : 'error'
           );
         }}
         onAnonymizeAssignment={async (asgId) => {
           const res = await store.anonymizeReturnedAssignment(asgId);
           showToast(
-            res.ok
-              ? 'Dados pessoais anonimizados conforme LGPD.'
-              : res.error ?? 'Erro ao anonimizar registro.'
+            res.ok ? 'Dados anonimizados.' : res.error ?? 'Erro ao anonimizar.',
+            res.ok ? 'success' : 'error'
           );
         }}
         onRequestFixedReturn={(asg) => setReturningFixedAssignment(asg)}
         onExportDeliveryContract={handleExportDeliveryContract}
         onExportReturnContract={handleExportReturnContract}
-        canDelete={user.role === 'admin'}
+        canDelete={true}
       />
 
       {/* Modal Termo de Devolução (Kit Fixo) */}
@@ -666,148 +706,116 @@ function AuthenticatedWorkspace({
         onDownloadReturnPdf={handleExportReturnContract}
       />
 
-      {/* Modal Escolher o que Excluir (registro, Chromebook e/ou carregador) */}
+      {/* Modal Excluir Registro / Equipamentos */}
       <DeleteAssignmentModal
         assignment={deletingAssignment}
-        canDelete={user.role === 'admin'}
+        canDelete={true}
         onClose={() => setDeletingAssignment(null)}
         onDeleteRecordOnly={async (asgId) => {
           const res = await store.deleteAssignment(asgId);
           showToast(
-            res.ok
-              ? 'Registro excluído e equipamentos liberados.'
-              : res.error ?? 'Erro ao excluir.'
+            res.ok ? 'Registro excluído.' : res.error ?? 'Erro ao excluir.',
+            res.ok ? 'success' : 'error'
           );
         }}
         onDeleteEquipments={async (ids) => {
           const res = await store.deleteEquipments(ids);
           if (res.deleted > 0) {
-            showToast(`${res.deleted} item(ns) excluído(s) do inventário.`);
+            showToast(`${res.deleted} item(ns) excluído(s).`, 'success');
           } else if (res.error) {
-            showToast(res.error);
+            showToast(res.error, 'error');
           }
         }}
       />
 
-      {/* Modal Editar / Completar Cadastro */}
+      {/* Modal Editar Cadastro */}
       <EditAssignmentModal
-        key={editingAssignment?.id ?? 'none'}
+        key={editingAssignment ? `edit-${editingAssignment.id}` : 'edit-none'}
         assignment={editingAssignment}
         onClose={() => setEditingAssignment(null)}
         onSave={async (payload) => {
           const res = await store.updateAssignmentDetails(payload);
           if (res.ok) {
             showToast(
-              res.queued
-                ? 'Sem conexão: alteração salva na fila offline para envio automático.'
-                : 'Cadastro atualizado com sucesso!'
+              res.queued ? 'Alteração salva na fila offline.' : 'Cadastro salvo.',
+              res.queued ? 'info' : 'success'
             );
           } else if (res.conflict) {
             setEditingAssignment(null);
             showToast(
-              res.error ??
-                'Conflito de versão: outro operador alterou o registro e os dados foram atualizados. Abra novamente para editar.'
+              res.error ?? 'Conflito de versão: os dados foram recarregados.',
+              'error'
             );
           }
           return res;
         }}
       />
 
-      {/* Modal Minha Conta */}
-      <AccountSettingsModal
-        open={accountModalOpen}
-        user={user}
-        onClose={handleCloseAccountModal}
-        onChangePassword={onChangePassword}
-        onChangeEmail={onChangeEmail}
-      />
+      {/* Modal Backup e Dados */}
+      <Modal
+        open={backupModalOpen}
+        onClose={() => setBackupModalOpen(false)}
+        title="Backup e dados"
+        titleId="backup-lgpd-modal-title"
+        closeLabel="Fechar backup"
+        maxWidthClass="max-w-md"
+        hasChildModalOpen={Boolean(confirmDialog || privacyModalOpen)}
+      >
+        <div className="space-y-4 text-xs text-slate-600">
+          <p className="leading-relaxed">
+            {store.isRemote
+              ? 'Os dados são salvos no banco Supabase com histórico de alterações e mídias privadas.'
+              : 'Os dados, fotos e assinaturas ficam salvos neste navegador (IndexedDB). Exporte um arquivo JSON de tempos em tempos.'}
+          </p>
 
-      {/* Modal Backup / Dados */}
-      {backupModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/75 p-4">
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="backup-lgpd-modal-title"
-            className="w-full max-w-md overflow-hidden rounded-3xl bg-white shadow-2xl"
-          >
-            <div className="flex items-center justify-between bg-anglo-navy px-5 py-4 text-white">
-              <h3 id="backup-lgpd-modal-title" className="text-base font-extrabold">
-                {store.isRemote ? 'Backup / LGPD' : 'Backup e Dados Locais'}
-              </h3>
+          <div className="flex flex-col gap-2">
+            <button
+              type="button"
+              onClick={handleExportBackup}
+              className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg bg-anglo-navy px-4 text-xs font-semibold text-white transition-colors duration-150 hover:bg-anglo-blue active:scale-[0.98]"
+            >
+              <Download className="h-4 w-4" aria-hidden="true" />
+              Exportar backup (.json)
+            </button>
+
+            {!store.isRemote && (
+              <label className="inline-flex min-h-[44px] cursor-pointer items-center justify-center gap-2 rounded-lg border border-slate-300 bg-white px-4 text-xs font-semibold text-slate-800 transition-colors duration-150 hover:bg-slate-50">
+                <Upload className="h-4 w-4" aria-hidden="true" />
+                Restaurar backup (.json)
+                <input
+                  type="file"
+                  accept="application/json"
+                  onChange={handleImportBackup}
+                  className="hidden"
+                />
+              </label>
+            )}
+
+            <button
+              type="button"
+              onClick={() => setPrivacyModalOpen(true)}
+              className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg border border-slate-200 bg-white px-4 text-xs font-medium text-slate-700 transition-colors duration-150 hover:bg-slate-50"
+            >
+              <ShieldCheck className="h-4 w-4" aria-hidden="true" />
+              Aviso de privacidade (LGPD)
+            </button>
+          </div>
+
+          {store.isRemote && (
+            <div className="border-t border-slate-200 pt-3">
+              <p className="mb-2 font-semibold text-slate-800">Retenção de mídias (180 dias)</p>
               <button
-                ref={backupCloseBtnRef}
                 type="button"
-                onClick={() => setBackupModalOpen(false)}
-                aria-label="Fechar modal de backup"
-                className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl text-blue-100 hover:bg-white/15 hover:text-white"
-              >
-                <X className="h-5 w-5" aria-hidden="true" />
-              </button>
-            </div>
-            <div className="space-y-4 p-5 text-xs text-slate-600">
-              {store.isRemote ? (
-                <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-3.5 text-emerald-900">
-                  <p className="flex items-center gap-1.5 font-extrabold">
-                    <ShieldCheck className="h-4 w-4 text-emerald-700" aria-hidden="true" />
-                    Persistência segura ativa no Supabase
-                  </p>
-                  <p className="mt-1 text-[11px] leading-relaxed text-emerald-800">
-                    Equipamentos, entregas, mídias privadas (URLs assinadas de 60s) e
-                    histórico de auditoria são armazenados com controle de versão e
-                    auditoria imutável no servidor.
-                  </p>
-                </div>
-              ) : (
-                <p>
-                  Os dados (incluindo fotos e assinaturas) são salvos automaticamente no
-                  navegador via <strong>IndexedDB</strong>. Faça um backup JSON periódico
-                  para segurança.
-                </p>
-              )}
-
-              <div className="flex flex-col gap-2">
-                {user.role === 'admin' && (
-                  <button
-                    type="button"
-                    onClick={handleExportBackup}
-                    className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-anglo-navy px-4 py-2.5 text-xs font-bold text-white hover:bg-anglo-blue"
-                  >
-                    <Download className="h-4 w-4" aria-hidden="true" />
-                    Baixar Backup Completo (.json)
-                  </button>
-                )}
-
-                {!store.isRemote && user.role === 'admin' && (
-                  <label className="inline-flex min-h-[44px] cursor-pointer items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-xs font-bold text-slate-800 hover:bg-slate-50">
-                    <Upload className="h-4 w-4" aria-hidden="true" />
-                    Restaurar Backup (.json)
-                    <input
-                      type="file"
-                      accept="application/json"
-                      onChange={handleImportBackup}
-                      className="hidden"
-                    />
-                  </label>
-                )}
-              </div>
-
-              {store.isRemote && user.role === 'admin' && (
-                <div className="border-t border-slate-100 pt-3">
-                  <p className="mb-2 font-bold text-slate-700">
-                    Conformidade LGPD (Retenção de Mídias)
-                  </p>
-                  <button
-                    type="button"
-                    disabled={purgingMedia}
-                    onClick={async () => {
-                      if (
-                        !window.confirm(
-                          'Expurgar fotos e assinaturas de devoluções com retenção vencida (180 dias)?'
-                        )
-                      ) {
-                        return;
-                      }
+                disabled={purgingMedia}
+                onClick={() => {
+                  setConfirmDialog({
+                    title: 'Expurgar mídias vencidas',
+                    description:
+                      'Remover fotos e assinaturas de devoluções com mais de 180 dias?',
+                    consequence: 'Os arquivos serão apagados permanentemente do Storage.',
+                    confirmLabel: 'Expurgar mídias',
+                    tone: 'warning',
+                    onConfirm: async () => {
                       setPurgingMedia(true);
                       try {
                         const res = await store.purgeExpiredCustodyMedia();
@@ -815,73 +823,78 @@ function AuthenticatedWorkspace({
                           const count = res.purgedCount ?? 0;
                           showToast(
                             count > 0
-                              ? `${count} arquivo(s) de mídia expirado(s) removido(s).`
-                              : 'Nenhuma mídia expirada encontrada para expurgo.'
+                              ? `${count} arquivo(s) removido(s).`
+                              : 'Nenhuma mídia vencida encontrada.',
+                            'success'
                           );
                         } else {
-                          showToast(res.error ?? 'Erro ao expurgar mídias expiradas.');
+                          showToast(res.error ?? 'Erro ao expurgar mídias.', 'error');
                         }
                       } finally {
                         setPurgingMedia(false);
                       }
-                    }}
-                    className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-amber-300 bg-amber-50 px-4 py-2.5 text-xs font-bold text-amber-950 hover:bg-amber-100 disabled:opacity-50"
-                  >
-                    <Trash2 className="h-4 w-4" aria-hidden="true" />
-                    {purgingMedia
-                      ? 'Expurgando mídias...'
-                      : 'Expurgar Mídias Expiradas (LGPD 180 dias)'}
-                  </button>
-                </div>
-              )}
-
-              {!store.isRemote && user.role === 'admin' && (
-                <div className="border-t border-slate-100 pt-3">
-                  <p className="mb-2 font-bold text-slate-700">Ambiente de Testes / Início Limpo</p>
-                  <div className="flex gap-2">
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        if (
-                          window.confirm(
-                            'Restaurar os 20 Chromebooks e 20 carregadores de demonstração?'
-                          )
-                        ) {
-                          await store.resetDemo();
-                          setBackupModalOpen(false);
-                          showToast('Dados de demonstração restaurados.');
-                        }
-                      }}
-                      className="inline-flex min-h-[44px] flex-1 items-center justify-center rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-bold text-amber-950 hover:bg-amber-100"
-                    >
-                      Restaurar Demo
-                    </button>
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        if (
-                          window.confirm(
-                            'ATENÇÃO: Isso apagará todos os registros locais para começar do zero. Confirmar?'
-                          )
-                        ) {
-                          await store.clearDatabase();
-                          setBackupModalOpen(false);
-                          showToast('Banco local zerado.');
-                        }
-                      }}
-                      className="inline-flex min-h-[44px] flex-1 items-center justify-center rounded-xl border border-rose-300 bg-rose-50 px-3 py-2 text-xs font-bold text-rose-900 hover:bg-rose-100"
-                    >
-                      Zerar Tudo
-                    </button>
-                  </div>
-                </div>
-              )}
+                    },
+                  });
+                }}
+                className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg border border-amber-300 bg-amber-50 px-4 text-xs font-semibold text-amber-950 hover:bg-amber-100 disabled:opacity-50"
+              >
+                <Trash2 className="h-4 w-4" aria-hidden="true" />
+                {purgingMedia ? 'Removendo…' : 'Expurgar mídias expiradas'}
+              </button>
             </div>
-          </div>
-        </div>
-      )}
+          )}
 
-      {/* Modal de Sincronização Offline e Resolução de Conflitos */}
+          {!store.isRemote && (
+            <div className="border-t border-slate-200 pt-3">
+              <p className="mb-2 font-semibold text-slate-800">Dados locais</p>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setConfirmDialog({
+                      title: 'Restaurar dados de exemplo',
+                      description: 'Substituir os registros locais pelos 20 itens de exemplo?',
+                      confirmLabel: 'Restaurar exemplo',
+                      tone: 'warning',
+                      onConfirm: async () => {
+                        await store.resetDemo();
+                        setBackupModalOpen(false);
+                        showToast('Dados de exemplo restaurados.', 'success');
+                      },
+                    });
+                  }}
+                  className="inline-flex min-h-[44px] items-center justify-center rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                >
+                  Restaurar exemplo
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setConfirmDialog({
+                      title: 'Apagar todos os dados locais',
+                      description: 'Remover todos os equipamentos, entregas e histórico deste navegador?',
+                      consequence: 'Faça um backup antes se precisar manter os registros.',
+                      confirmLabel: 'Zerar banco local',
+                      tone: 'danger',
+                      onConfirm: async () => {
+                        await store.clearDatabase();
+                        setBackupModalOpen(false);
+                        showToast('Banco local zerado.', 'success');
+                      },
+                    });
+                  }}
+                  className="inline-flex min-h-[44px] items-center justify-center rounded-lg border border-rose-200 bg-rose-50 px-3 text-xs font-semibold text-rose-800 hover:bg-rose-100"
+                >
+                  Zerar banco local
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      </Modal>
+
+      <PrivacyNoticeModal open={privacyModalOpen} onClose={() => setPrivacyModalOpen(false)} />
+
       <SyncConflictModal
         open={syncModalOpen}
         items={store.syncQueue}
@@ -890,39 +903,35 @@ function AuthenticatedWorkspace({
         onClose={() => setSyncModalOpen(false)}
         onDiscard={async (id) => {
           await store.discardSyncItem(id);
-          showToast('Alteração local descartada. Versão do servidor mantida.');
+          showToast('Alteração local descartada.', 'info');
         }}
         onRetryWithLatest={async (id) => {
           const res = await store.retrySyncItemWithLatestVersion(id);
           if (!res) {
-            showToast('Não foi possível reenviar agora. Verifique a conexão e tente novamente.');
+            showToast('Não foi possível reenviar agora.', 'error');
           } else if (res.conflicts > 0) {
-            showToast('Novo conflito detectado ao reenviar. Revise os detalhes na fila.');
+            showToast('Novo conflito detectado. Revise na fila.', 'error');
           } else if (res.failed > 0) {
-            showToast('O reenvio falhou no servidor. Revise o motivo exibido na fila.');
+            showToast('O reenvio falhou. Revise o motivo na fila.', 'error');
           } else if (res.synced > 0) {
-            showToast('Alteração reenviada e sincronizada com o servidor.');
+            showToast('Sincronizado com o servidor.', 'success');
           }
         }}
         onSyncNow={async () => {
           const res = await store.syncNow();
           if (res.conflicts > 0) {
             setSyncModalOpen(true);
-            showToast(`${res.conflicts} conflito(s) detectado(s). Revise antes de prosseguir.`);
+            showToast(`${res.conflicts} conflito(s) encontrado(s).`, 'error');
           } else if (res.synced > 0) {
-            showToast(`${res.synced} operação(ões) sincronizada(s) com o servidor.`);
+            showToast(`${res.synced} operação(ões) sincronizada(s).`, 'success');
           } else if (res.failed > 0) {
-            showToast(`${res.failed} operação(ões) falhou(aram) na sincronização.`);
+            showToast(`${res.failed} operação(ões) falhou(aram).`, 'error');
           }
         }}
       />
 
-      {/* Toast de feedback */}
-      {toastMsg && (
-        <div className="fixed bottom-4 right-4 z-50 max-w-sm rounded-2xl bg-slate-900 px-4 py-3 text-xs font-semibold text-white shadow-xl">
-          {toastMsg}
-        </div>
-      )}
+      <ConfirmDialog dialog={confirmDialog} onClose={() => setConfirmDialog(null)} />
+      <Toast toast={toast} onDismiss={dismissToast} />
     </div>
   );
 }

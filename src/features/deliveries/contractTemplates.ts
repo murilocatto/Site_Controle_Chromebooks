@@ -4,7 +4,7 @@ export const FIXED_CONTRACT_VERSION = 'v2.0';
 
 export const ANGLO_INSTITUTION = {
   legalName: 'ORGANIZAÇÃO GAMA ATIVIDADES EDUCACIONAIS LTDA. - COLÉGIO ANGLO',
-  shortName: 'Colégio Anglo Emílio Ribas',
+  shortName: 'Anglo Pinda · Colégio Emílio Ribas Educação Bilíngue',
   unitName: 'Anglo Pindamonhangaba',
   address: 'Av. Antônio Pinheiro Júnior, nº 1500, CEP 12412-010, Pindamonhangaba/SP',
   cnpj: '06.219.875/0001-65',
@@ -86,7 +86,7 @@ export const FIXED_DELIVERY_CONTRACT: {
 } = {
   title: 'TERMO DE COMODATO',
   subtitle:
-    'Colégio Anglo Emílio Ribas (Organização Gama Atividades Educacionais Ltda.) - CNPJ 06.219.875/0001-65',
+    'Anglo Pinda · Colégio Emílio Ribas Educação Bilíngue (Organização Gama Atividades Educacionais Ltda.) - CNPJ 06.219.875/0001-65',
   preamble: [
     'CONSIDERANDO que o Chromebook disponibilizado possui finalidade estritamente educacional e é customizado com conteúdo pedagógico para apoio às atividades escolares do aluno;',
     'CONSIDERANDO que o equipamento integra regime de comodato celebrado entre a COMODANTE e a SOMOS SISTEMAS DE ENSINO S/A, sendo cedido a título gratuito ao COMODATÁRIO durante o vínculo regular do aluno;',
