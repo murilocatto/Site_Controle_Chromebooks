@@ -9,6 +9,7 @@ import {
   staffProfileRowSchema,
 } from '../../shared/schemas/auth';
 import { clearLegacyLocalSession, clearLocalCacheOnLogout } from '../../db/storage';
+import { logSecurityEvent } from '../../shared/security/securityLogger';
 import { clearSignedUrlCache } from '../deliveries/custodyMediaService';
 import { clearSyncQueue } from '../sync/syncQueue';
 
@@ -405,6 +406,7 @@ export async function signInStaff(
 ): Promise<LoginResult> {
   const remaining = limiter.getRemainingLockSeconds();
   if (remaining > 0) {
+    logSecurityEvent('auth.login.locked', 'warn', { retryAfterSeconds: remaining });
     return {
       ok: false,
       error: `Muitas tentativas consecutivas. Aguarde ${remaining}s para tentar novamente.`,
@@ -436,6 +438,7 @@ export async function signInStaff(
 
   if (error || !data.user) {
     const lockSec = limiter.recordFailure();
+    logSecurityEvent('auth.login.failure', 'warn', { locked: lockSec > 0 });
     return {
       ok: false,
       error:
@@ -454,15 +457,25 @@ export async function signInStaff(
       } finally {
         await clearAuthLocalCache();
       }
-      limiter.recordFailure();
+      const lockSec = limiter.recordFailure();
+      logSecurityEvent('auth.login.failure', 'warn', {
+        reason: 'profile_denied',
+        locked: lockSec > 0,
+      });
+      // Anti-enumeration: identical message for invalid credentials and inactive/unprofiled accounts
       return {
         ok: false,
-        error: 'Conta sem permissão ativa na equipe de TI. Solicite liberação ao administrador.',
+        error:
+          lockSec > 0
+            ? `E-mail ou senha inválidos. Novo acesso liberado em ${lockSec}s.`
+            : 'E-mail ou senha inválidos.',
+        retryAfterSeconds: lockSec > 0 ? lockSec : undefined,
       };
     }
 
     limiter.reset();
     clearPendingRecoveryFlag();
+    logSecurityEvent('auth.login.success', 'info', { role: profile.role });
     return { ok: true, user: profile };
   } catch {
     await client.auth.signOut().catch(() => {});
@@ -489,6 +502,7 @@ export async function signOutStaff(client: SupabaseClient | null): Promise<void>
   } finally {
     clearPendingRecoveryFlag();
     await clearAuthLocalCache();
+    logSecurityEvent('auth.logout', 'info');
   }
 }
 
@@ -529,6 +543,7 @@ export async function requestPasswordReset(
 
   // Throttle repeated reset requests regardless of whether the address exists
   const lockSec = limiter.recordFailure();
+  logSecurityEvent('auth.password_reset.requested', 'info');
 
   if (error) {
     const errObj = error as { status?: number; code?: string };
@@ -589,6 +604,7 @@ export async function completePasswordRecovery(
 
   // Force a fresh login with the new password so profiles.active is verified server-side
   await signOutStaff(client).catch(() => clearAuthLocalCache());
+  logSecurityEvent('auth.password_recovery.completed', 'info');
 
   return {
     ok: true,
@@ -632,6 +648,7 @@ export async function changeOwnPassword(
 ): Promise<AuthActionResult> {
   const remaining = limiter.getRemainingLockSeconds();
   if (remaining > 0) {
+    logSecurityEvent('auth.login.locked', 'warn', { retryAfterSeconds: remaining });
     return {
       ok: false,
       error: `Muitas tentativas consecutivas. Aguarde ${remaining}s para tentar novamente.`,
@@ -685,10 +702,14 @@ export async function changeOwnPassword(
     };
   }
 
+  // Revoke other active sessions after password rotation (seguranca-dev.md #9)
+  await client.auth.signOut({ scope: 'others' }).catch(() => {});
+
   limiter.reset();
+  logSecurityEvent('auth.password.changed', 'info');
   return {
     ok: true,
-    message: 'Senha alterada com sucesso.',
+    message: 'Senha alterada com sucesso. As demais sessões foram encerradas.',
   };
 }
 
@@ -702,6 +723,7 @@ export async function changeOwnEmail(
 ): Promise<AuthActionResult> {
   const remaining = limiter.getRemainingLockSeconds();
   if (remaining > 0) {
+    logSecurityEvent('auth.login.locked', 'warn', { retryAfterSeconds: remaining });
     return {
       ok: false,
       error: `Muitas tentativas consecutivas. Aguarde ${remaining}s para tentar novamente.`,
@@ -759,6 +781,7 @@ export async function changeOwnEmail(
   }
 
   limiter.reset();
+  logSecurityEvent('auth.email.change_requested', 'info');
   return {
     ok: true,
     message:

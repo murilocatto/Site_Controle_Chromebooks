@@ -694,6 +694,75 @@ begin
   if found then
     raise exception 'FAIL: operator updated public.profiles directly';
   end if;
+
+  -- Migration 0009 hardening checks:
+  -- 1. Direct INSERT on public.equipments is revoked for authenticated (must use create_equipment RPC)
+  begin
+    insert into public.equipments (type, code, status, notes)
+    values ('chromebook', 'BYPASS-001', 'fixed_in_use', 'should fail');
+    raise exception 'FAIL: authenticated performed direct INSERT on public.equipments';
+  exception
+    when insufficient_privilege then null;
+  end;
+
+  -- 2. create_equipment RPC creates available equipment and strips wmac on chargers
+  perform public.create_equipment('charger', 'chg-0009', 'AA:BB:CC:DD:EE:FF', 'Fonte 0009');
+  select status into v_status from public.equipments where type = 'charger' and code = 'CHG-0009' and deleted_at is null;
+  if v_status <> 'available' then
+    raise exception 'FAIL: create_equipment charger status expected available, got %', v_status;
+  end if;
+
+  -- 3. Returning a damaged fixed Chromebook sets status = 'maintenance' (never 'available')
+  perform public.create_equipment('chromebook', 'dmg-0009', 'AA:BB:CC:11:22:33', '');
+  perform public.deliver_equipment(
+    'fixed',
+    'DMG-0009',
+    null,
+    'Aluno Dano 0009',
+    '2026999',
+    '8B',
+    'student',
+    'fixed_kit',
+    null,
+    '',
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    true,
+    'v2.0'
+  );
+  select id into v_cleanup_eq_id from public.equipments where type = 'chromebook' and code = 'DMG-0009' and deleted_at is null;
+  perform public.return_equipment(
+    v_cleanup_eq_id,
+    false,
+    null,
+    'damaged',
+    true,
+    'Tela trincada na devolução',
+    true,
+    'v2.0',
+    null,
+    null,
+    true
+  );
+  select status into v_status from public.equipments where id = v_cleanup_eq_id;
+  if v_status <> 'maintenance' then
+    raise exception 'FAIL: damaged fixed return did not move Chromebook to maintenance (got %)', v_status;
+  end if;
+
+  -- 4. Anon cannot execute security helper functions
+  reset role;
+  execute 'set local role anon';
+  begin
+    perform public.is_active_admin();
+    raise exception 'FAIL: anon executed is_active_admin()';
+  exception
+    when insufficient_privilege then null;
+  end;
+
   reset role;
 end $$;
 

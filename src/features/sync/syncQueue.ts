@@ -184,8 +184,17 @@ export async function enqueueSyncItem(
   try {
     const db = await getAppDB();
     await db.put(STORE_SYNC_QUEUE, record);
-  } catch {
-    memoryFallbackQueue.set(record.id, structuredClone(record));
+  } catch (err) {
+    if (typeof indexedDB === 'undefined') {
+      memoryFallbackQueue.set(record.id, structuredClone(record));
+    } else if (err instanceof DOMException && err.name === 'QuotaExceededError') {
+      throw new Error(
+        'Armazenamento offline cheio no navegador. Libere espaço ou sincronize os itens pendentes.',
+        { cause: err }
+      );
+    } else {
+      memoryFallbackQueue.set(record.id, structuredClone(record));
+    }
   }
 
   return record;
@@ -201,7 +210,9 @@ export async function updateSyncItem(item: SyncQueueItem): Promise<void> {
 }
 
 export async function removeSyncItem(id: string): Promise<void> {
-  removedIdsInCurrentEpoch.add(id);
+  if (activeFlushPromise) {
+    removedIdsInCurrentEpoch.add(id);
+  }
   try {
     const db = await getAppDB();
     await db.delete(STORE_SYNC_QUEUE, id);
@@ -370,6 +381,7 @@ export async function flushSyncQueue(
 
   activeFlushPromise = runFlush().finally(() => {
     activeFlushPromise = null;
+    removedIdsInCurrentEpoch.clear();
   });
 
   return activeFlushPromise;

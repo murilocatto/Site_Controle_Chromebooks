@@ -3,21 +3,24 @@ import {
   AlertCircle,
   ArrowLeft,
   CheckCircle2,
-  Eye,
-  EyeOff,
+  KeyRound,
   Loader2,
-  Lock,
   Mail,
   ShieldAlert,
+  ShieldCheck,
 } from 'lucide-react';
 import type { AuthActionResult, LoginResult } from '../features/auth/authService';
+import { PasswordInput } from '../shared/components/PasswordInput';
+import { PrivacyNoticeModal } from '../shared/components/PrivacyNoticeModal';
+import { MIN_NEW_PASSWORD_LENGTH } from '../shared/schemas/auth';
 
-type LoginMode = 'login' | 'forgot' | 'recovery';
+type LoginMode = 'login' | 'forgot' | 'recovery' | 'mfa';
 
 interface LoginViewProps {
   isConfigured: boolean;
   onLogin: (email: string, password: string) => Promise<LoginResult>;
   recoveryMode?: boolean;
+  mfaChallengeMode?: boolean;
   initialNotice?: string | null;
   initialError?: string | null;
   onClearInitialMessages?: () => void;
@@ -27,35 +30,44 @@ interface LoginViewProps {
     confirmPassword: string
   ) => Promise<AuthActionResult>;
   onCancelRecovery?: () => Promise<void>;
+  onVerifyMfaChallenge?: (code: string) => Promise<AuthActionResult>;
+  onCancelMfa?: () => Promise<void>;
 }
 
 export const LoginView: React.FC<LoginViewProps> = ({
   isConfigured,
   onLogin,
   recoveryMode = false,
+  mfaChallengeMode = false,
   initialNotice = null,
   initialError = null,
   onClearInitialMessages,
   onRequestPasswordReset,
   onCompletePasswordRecovery,
   onCancelRecovery,
+  onVerifyMfaChallenge,
+  onCancelMfa,
 }) => {
   const [mode, setMode] = useState<LoginMode>('login');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [showPassword, setShowPassword] = useState(false);
 
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
-  const [showNewPassword, setShowNewPassword] = useState(false);
-  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
+  const [mfaCode, setMfaCode] = useState('');
 
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [cooldownSeconds, setCooldownSeconds] = useState(0);
+  const [privacyOpen, setPrivacyOpen] = useState(false);
 
-  const effectiveMode: LoginMode = recoveryMode ? 'recovery' : mode;
+  const effectiveMode: LoginMode = recoveryMode
+    ? 'recovery'
+    : mfaChallengeMode
+      ? 'mfa'
+      : mode;
+
   const modeHeadingRef = useRef<HTMLHeadingElement | null>(null);
   const prevEffectiveModeRef = useRef<LoginMode>(effectiveMode);
 
@@ -153,6 +165,28 @@ export const LoginView: React.FC<LoginViewProps> = ({
     }
   };
 
+  const handleMfaSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (submitting || !onVerifyMfaChallenge) return;
+
+    setSubmitting(true);
+    setError(null);
+    setNotice(null);
+
+    try {
+      const res = await onVerifyMfaChallenge(mfaCode);
+      if (res.ok) {
+        setMfaCode('');
+      } else {
+        setError(res.error ?? 'Código 2FA inválido.');
+      }
+    } catch {
+      setError('Falha de comunicação com o servidor de autenticação.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
   const handleOpenForgot = () => {
     setError(null);
     setNotice(null);
@@ -183,6 +217,19 @@ export const LoginView: React.FC<LoginViewProps> = ({
     }
   };
 
+  const handleCancelMfaClick = async () => {
+    if (submitting) return;
+    setSubmitting(true);
+    setError(null);
+    setMfaCode('');
+    try {
+      await onCancelMfa?.();
+      setMode('login');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
   const activeError = error ?? (effectiveMode === 'login' ? initialError : null);
   const activeNotice = notice ?? (effectiveMode === 'login' ? initialNotice : null);
   const isSubmitDisabled = submitting || cooldownSeconds > 0 || !isConfigured;
@@ -190,7 +237,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
   return (
     <main className="grid min-h-screen grid-cols-1 bg-anglo-ice lg:grid-cols-12">
       {/* Institutional left column (compact on mobile so login CTA stays above 844px fold) */}
-      <section className="flex flex-col justify-between bg-anglo-navy px-5 py-5 text-white sm:px-8 lg:col-span-5 lg:px-12 lg:py-12">
+      <section className="flex flex-col justify-between bg-anglo-navy px-5 py-5 text-white safe-area-top sm:px-8 lg:col-span-5 lg:px-12 lg:py-12">
         <div>
           <div className="flex items-center gap-3">
             <svg
@@ -204,10 +251,11 @@ export const LoginView: React.FC<LoginViewProps> = ({
             >
               <rect width="36" height="36" rx="8" fill="#163A6B" />
               <rect x="7" y="10" width="22" height="14" rx="2" stroke="#FFFFFF" strokeWidth="2" />
-              <path d="M4 27H32" stroke="#C8102E" strokeWidth="2.5" strokeLinecap="round" />
+              <circle cx="18" cy="17" r="2.6" fill="#7BAA4D" />
+              <path d="M4 27H32" stroke="#3280C1" strokeWidth="2.5" strokeLinecap="round" />
             </svg>
             <span className="text-sm font-semibold tracking-tight text-white">
-              Colégio Anglo Emílio Ribas
+              Anglo Pinda · Colégio Emílio Ribas
             </span>
           </div>
 
@@ -215,7 +263,8 @@ export const LoginView: React.FC<LoginViewProps> = ({
             Anglo ChromeControl
           </h1>
           <p className="mt-2 max-w-md text-sm leading-relaxed text-[#D7E2F0] lg:mt-4 lg:text-base">
-            Controle patrimonial de Chromebooks e carregadores da unidade Anglo Pindamonhangaba.
+            Controle patrimonial de Chromebooks e carregadores da unidade Anglo Pinda · Colégio
+            Emílio Ribas Educação Bilíngue.
           </p>
         </div>
 
@@ -223,7 +272,8 @@ export const LoginView: React.FC<LoginViewProps> = ({
           <div>
             <dt className="font-semibold text-white">Acesso restrito</dt>
             <dd className="mt-1 leading-relaxed">
-              Contas institucionais do setor de TI com autorização por papel no servidor.
+              Contas institucionais do setor de TI com autorização por papel e suporte a 2FA no
+              servidor.
             </dd>
           </div>
           <div>
@@ -237,7 +287,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
 
       {/* Operational login form column */}
       <section className="flex flex-col items-center justify-start px-5 py-6 sm:px-8 lg:col-span-7 lg:justify-center lg:px-16 lg:py-10">
-        <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 sm:p-8">
+        <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
           {effectiveMode === 'login' && (
             <>
               <h2
@@ -278,7 +328,23 @@ export const LoginView: React.FC<LoginViewProps> = ({
                 Definir nova senha
               </h2>
               <p className="mt-1.5 text-sm text-slate-600">
-                Crie uma nova senha com pelo menos 8 caracteres. Após salvar, faça login novamente.
+                Crie uma nova senha com pelo menos {MIN_NEW_PASSWORD_LENGTH} caracteres. Após
+                salvar, faça login novamente.
+              </p>
+            </>
+          )}
+
+          {effectiveMode === 'mfa' && (
+            <>
+              <h2
+                ref={modeHeadingRef}
+                tabIndex={-1}
+                className="text-xl font-bold tracking-[-0.015em] text-slate-900 focus:outline-none sm:text-2xl"
+              >
+                Verificação em 2 etapas
+              </h2>
+              <p className="mt-1.5 text-sm text-slate-600">
+                Digite o código de 6 dígitos exibido no seu aplicativo autenticador.
               </p>
             </>
           )}
@@ -316,6 +382,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
 
           {activeError && (
             <div
+              id="login-form-error"
               role="alert"
               aria-live="assertive"
               className="mt-4 flex items-start gap-2.5 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-sm text-rose-900"
@@ -344,62 +411,41 @@ export const LoginView: React.FC<LoginViewProps> = ({
                       required
                       autoComplete="email"
                       inputMode="email"
+                      spellCheck={false}
+                      aria-invalid={Boolean(activeError) || undefined}
+                      aria-describedby={activeError ? 'login-form-error' : undefined}
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
-                      placeholder="nome@escola.com.br"
-                      className="h-11 w-full rounded-xl border border-slate-500 bg-white pl-10 pr-3.5 text-sm text-slate-900 placeholder:text-slate-500 focus:border-anglo-navy focus:outline-none focus:ring-2 focus:ring-anglo-navy/25"
+                      placeholder="nome@anglopinda.com.br"
+                      className="h-11 w-full rounded-xl border border-slate-400 bg-white pl-10 pr-3.5 text-sm text-slate-900 placeholder:text-slate-500 focus:border-anglo-primary focus:outline-none focus:ring-2 focus:ring-anglo-primary/25"
                     />
                   </div>
                 </div>
 
-                <div>
-                  <label
-                    htmlFor="login-password"
-                    className="block text-sm font-semibold text-slate-800"
-                  >
-                    Senha
-                  </label>
-                  <div className="relative mt-1.5 flex h-11 items-center overflow-hidden rounded-xl border border-slate-500 bg-white focus-within:border-anglo-navy focus-within:ring-2 focus-within:ring-anglo-navy/25">
-                    <Lock
-                      className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-600"
-                      aria-hidden="true"
-                    />
-                    <input
-                      id="login-password"
-                      name="password"
-                      type={showPassword ? 'text' : 'password'}
-                      required
-                      minLength={8}
-                      autoComplete="current-password"
-                      value={password}
-                      onChange={(e) => setPassword(e.target.value)}
-                      placeholder="Digite sua senha"
-                      className="h-full w-full border-0 bg-transparent pl-10 pr-2 text-sm text-slate-900 placeholder:text-slate-500 focus:outline-none"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setShowPassword((prev) => !prev)}
-                      aria-label={showPassword ? 'Ocultar senha' : 'Mostrar senha'}
-                      className="inline-flex h-11 w-11 shrink-0 items-center justify-center text-slate-700 hover:bg-slate-100 hover:text-slate-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-anglo-navy"
-                    >
-                      {showPassword ? (
-                        <EyeOff className="h-4 w-4" aria-hidden="true" />
-                      ) : (
-                        <Eye className="h-4 w-4" aria-hidden="true" />
-                      )}
-                    </button>
-                  </div>
-                </div>
+                <PasswordInput
+                  id="login-password"
+                  name="password"
+                  label="Senha"
+                  value={password}
+                  onChange={setPassword}
+                  autoComplete="current-password"
+                  placeholder="Digite sua senha"
+                  minLength={8}
+                  invalid={Boolean(activeError)}
+                  describedBy={activeError ? 'login-form-error' : undefined}
+                  showLabel="Mostrar senha"
+                  hideLabel="Ocultar senha"
+                />
 
                 <button
                   type="submit"
                   disabled={isSubmitDisabled}
-                  className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-anglo-navy px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-anglo-blue focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-anglo-navy disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-700"
+                  className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-anglo-navy px-4 py-2.5 text-sm font-semibold text-white transition-colors duration-150 hover:bg-anglo-blue active:scale-[0.98] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-anglo-navy disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-700"
                 >
                   {submitting ? (
                     <>
                       <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-                      Validando acesso...
+                      Validando acesso…
                     </>
                   ) : cooldownSeconds > 0 ? (
                     <span className="tabular-nums">Aguarde {cooldownSeconds}s</span>
@@ -410,13 +456,23 @@ export const LoginView: React.FC<LoginViewProps> = ({
               </form>
 
               <div className="mt-4 border-t border-slate-100 pt-3">
-                <button
-                  type="button"
-                  onClick={handleOpenForgot}
-                  className="inline-flex min-h-[44px] items-center text-sm font-semibold text-anglo-navy underline decoration-anglo-navy/60 underline-offset-4 hover:decoration-anglo-navy focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-anglo-navy"
-                >
-                  Esqueci minha senha
-                </button>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <button
+                    type="button"
+                    onClick={handleOpenForgot}
+                    className="inline-flex min-h-[44px] items-center text-sm font-semibold text-anglo-navy underline decoration-anglo-navy/60 underline-offset-4 hover:decoration-anglo-navy focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-anglo-navy"
+                  >
+                    Esqueci minha senha
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPrivacyOpen(true)}
+                    className="inline-flex min-h-[44px] items-center gap-1 text-xs font-semibold text-slate-600 underline decoration-slate-400 underline-offset-4 hover:text-anglo-navy focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-anglo-navy"
+                  >
+                    <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
+                    Privacidade (LGPD)
+                  </button>
+                </div>
                 <p className="mt-1 text-xs leading-relaxed text-slate-600">
                   Precisa de acesso? Solicite ao administrador de TI da unidade.
                 </p>
@@ -442,10 +498,13 @@ export const LoginView: React.FC<LoginViewProps> = ({
                     required
                     autoComplete="email"
                     inputMode="email"
+                    spellCheck={false}
+                    aria-invalid={Boolean(activeError) || undefined}
+                    aria-describedby={activeError ? 'login-form-error' : undefined}
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
-                    placeholder="nome@escola.com.br"
-                    className="h-11 w-full rounded-xl border border-slate-500 bg-white pl-10 pr-3.5 text-sm text-slate-900 placeholder:text-slate-500 focus:border-anglo-navy focus:outline-none focus:ring-2 focus:ring-anglo-navy/25"
+                    placeholder="nome@anglopinda.com.br"
+                    className="h-11 w-full rounded-xl border border-slate-400 bg-white pl-10 pr-3.5 text-sm text-slate-900 placeholder:text-slate-500 focus:border-anglo-primary focus:outline-none focus:ring-2 focus:ring-anglo-primary/25"
                   />
                 </div>
               </div>
@@ -453,12 +512,12 @@ export const LoginView: React.FC<LoginViewProps> = ({
               <button
                 type="submit"
                 disabled={isSubmitDisabled || !onRequestPasswordReset}
-                className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-anglo-navy px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-anglo-blue focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-anglo-navy disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-700"
+                className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-anglo-navy px-4 py-2.5 text-sm font-semibold text-white transition-colors duration-150 hover:bg-anglo-blue active:scale-[0.98] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-anglo-navy disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-700"
               >
                 {submitting ? (
                   <>
                     <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-                    Enviando...
+                    Enviando…
                   </>
                 ) : cooldownSeconds > 0 ? (
                   <span className="tabular-nums">Aguarde {cooldownSeconds}s</span>
@@ -470,7 +529,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
               <button
                 type="button"
                 onClick={handleBackToLogin}
-                className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-4 text-sm font-semibold text-slate-800 transition hover:bg-slate-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-anglo-navy"
+                className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-4 text-sm font-semibold text-slate-800 transition-colors duration-150 hover:bg-slate-50 active:scale-[0.98] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-anglo-navy"
               >
                 <ArrowLeft className="h-4 w-4" aria-hidden="true" />
                 Voltar ao login
@@ -480,97 +539,45 @@ export const LoginView: React.FC<LoginViewProps> = ({
 
           {effectiveMode === 'recovery' && (
             <form onSubmit={handleRecoverySubmit} noValidate className="mt-5 space-y-4">
-              <div>
-                <label
-                  htmlFor="recovery-new-password"
-                  className="block text-sm font-semibold text-slate-800"
-                >
-                  Nova senha
-                </label>
-                <div className="relative mt-1.5 flex h-11 items-center overflow-hidden rounded-xl border border-slate-500 bg-white focus-within:border-anglo-navy focus-within:ring-2 focus-within:ring-anglo-navy/25">
-                  <Lock
-                    className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-600"
-                    aria-hidden="true"
-                  />
-                  <input
-                    id="recovery-new-password"
-                    name="newPassword"
-                    type={showNewPassword ? 'text' : 'password'}
-                    required
-                    minLength={8}
-                    autoComplete="new-password"
-                    value={newPassword}
-                    onChange={(e) => setNewPassword(e.target.value)}
-                    placeholder="Mínimo 8 caracteres"
-                    className="h-full w-full border-0 bg-transparent pl-10 pr-2 text-sm text-slate-900 placeholder:text-slate-500 focus:outline-none"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowNewPassword((prev) => !prev)}
-                    aria-label={showNewPassword ? 'Ocultar nova senha' : 'Mostrar nova senha'}
-                    className="inline-flex h-11 w-11 shrink-0 items-center justify-center text-slate-700 hover:bg-slate-100 hover:text-slate-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-anglo-navy"
-                  >
-                    {showNewPassword ? (
-                      <EyeOff className="h-4 w-4" aria-hidden="true" />
-                    ) : (
-                      <Eye className="h-4 w-4" aria-hidden="true" />
-                    )}
-                  </button>
-                </div>
-              </div>
+              <PasswordInput
+                id="recovery-new-password"
+                name="newPassword"
+                label="Nova senha"
+                value={newPassword}
+                onChange={setNewPassword}
+                autoComplete="new-password"
+                placeholder={`Mínimo ${MIN_NEW_PASSWORD_LENGTH} caracteres`}
+                minLength={MIN_NEW_PASSWORD_LENGTH}
+                invalid={Boolean(activeError)}
+                describedBy={activeError ? 'login-form-error' : undefined}
+                showLabel="Mostrar nova senha"
+                hideLabel="Ocultar nova senha"
+              />
 
-              <div>
-                <label
-                  htmlFor="recovery-confirm-password"
-                  className="block text-sm font-semibold text-slate-800"
-                >
-                  Confirmar nova senha
-                </label>
-                <div className="relative mt-1.5 flex h-11 items-center overflow-hidden rounded-xl border border-slate-500 bg-white focus-within:border-anglo-navy focus-within:ring-2 focus-within:ring-anglo-navy/25">
-                  <Lock
-                    className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-600"
-                    aria-hidden="true"
-                  />
-                  <input
-                    id="recovery-confirm-password"
-                    name="confirmPassword"
-                    type={showConfirmPassword ? 'text' : 'password'}
-                    required
-                    minLength={8}
-                    autoComplete="new-password"
-                    value={confirmPassword}
-                    onChange={(e) => setConfirmPassword(e.target.value)}
-                    placeholder="Repita a nova senha"
-                    className="h-full w-full border-0 bg-transparent pl-10 pr-2 text-sm text-slate-900 placeholder:text-slate-500 focus:outline-none"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowConfirmPassword((prev) => !prev)}
-                    aria-label={
-                      showConfirmPassword
-                        ? 'Ocultar confirmação de senha'
-                        : 'Mostrar confirmação de senha'
-                    }
-                    className="inline-flex h-11 w-11 shrink-0 items-center justify-center text-slate-700 hover:bg-slate-100 hover:text-slate-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-anglo-navy"
-                  >
-                    {showConfirmPassword ? (
-                      <EyeOff className="h-4 w-4" aria-hidden="true" />
-                    ) : (
-                      <Eye className="h-4 w-4" aria-hidden="true" />
-                    )}
-                  </button>
-                </div>
-              </div>
+              <PasswordInput
+                id="recovery-confirm-password"
+                name="confirmPassword"
+                label="Confirmar nova senha"
+                value={confirmPassword}
+                onChange={setConfirmPassword}
+                autoComplete="new-password"
+                placeholder="Repita a nova senha"
+                minLength={MIN_NEW_PASSWORD_LENGTH}
+                invalid={Boolean(activeError)}
+                describedBy={activeError ? 'login-form-error' : undefined}
+                showLabel="Mostrar confirmação de senha"
+                hideLabel="Ocultar confirmação de senha"
+              />
 
               <button
                 type="submit"
                 disabled={submitting || !isConfigured || !onCompletePasswordRecovery}
-                className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-anglo-navy px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-anglo-blue focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-anglo-navy disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-700"
+                className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-anglo-navy px-4 py-2.5 text-sm font-semibold text-white transition-colors duration-150 hover:bg-anglo-blue active:scale-[0.98] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-anglo-navy disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-700"
               >
                 {submitting ? (
                   <>
                     <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-                    Salvando senha...
+                    Salvando senha…
                   </>
                 ) : (
                   'Salvar nova senha'
@@ -581,9 +588,63 @@ export const LoginView: React.FC<LoginViewProps> = ({
                 type="button"
                 disabled={submitting}
                 onClick={() => void handleCancelRecoveryClick()}
-                className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-4 text-sm font-semibold text-slate-800 transition hover:bg-slate-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-anglo-navy disabled:opacity-50"
+                className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-4 text-sm font-semibold text-slate-800 transition-colors duration-150 hover:bg-slate-50 active:scale-[0.98] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-anglo-navy disabled:opacity-50"
               >
                 Cancelar e voltar ao login
+              </button>
+            </form>
+          )}
+
+          {effectiveMode === 'mfa' && (
+            <form onSubmit={handleMfaSubmit} noValidate className="mt-5 space-y-4">
+              <div>
+                <label htmlFor="mfa-totp-code" className="block text-sm font-semibold text-slate-800">
+                  Código do autenticador (6 dígitos)
+                </label>
+                <div className="relative mt-1.5">
+                  <KeyRound
+                    className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-600"
+                    aria-hidden="true"
+                  />
+                  <input
+                    id="mfa-totp-code"
+                    name="totpCode"
+                    type="text"
+                    required
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    spellCheck={false}
+                    maxLength={6}
+                    value={mfaCode}
+                    onChange={(e) => setMfaCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                    placeholder="000000"
+                    className="h-11 w-full rounded-xl border border-slate-400 bg-white pl-10 pr-3.5 font-mono text-base tracking-[0.25em] text-slate-900 placeholder:text-slate-500 tabular-nums focus:border-anglo-primary focus:outline-none focus:ring-2 focus:ring-anglo-primary/25"
+                  />
+                </div>
+              </div>
+
+              <button
+                type="submit"
+                disabled={submitting || mfaCode.length !== 6}
+                className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-anglo-navy px-4 py-2.5 text-sm font-semibold text-white transition-colors duration-150 hover:bg-anglo-blue active:scale-[0.98] disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-700"
+              >
+                {submitting ? (
+                  <>
+                    <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                    Verificando…
+                  </>
+                ) : (
+                  'Confirmar código'
+                )}
+              </button>
+
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={() => void handleCancelMfaClick()}
+                className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-4 text-sm font-semibold text-slate-800 transition-colors duration-150 hover:bg-slate-50 active:scale-[0.98] disabled:opacity-50"
+              >
+                Cancelar e sair
               </button>
             </form>
           )}
@@ -593,6 +654,8 @@ export const LoginView: React.FC<LoginViewProps> = ({
           Acesso restrito ao setor de TI com auditoria no servidor e termos protegidos por LGPD.
         </p>
       </section>
+
+      <PrivacyNoticeModal open={privacyOpen} onClose={() => setPrivacyOpen(false)} />
     </main>
   );
 };

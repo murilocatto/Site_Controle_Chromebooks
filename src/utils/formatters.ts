@@ -77,13 +77,13 @@ export function getStatusLabel(status: EquipmentStatus): string {
 export function getStatusBadgeClasses(status: EquipmentStatus): string {
   switch (status) {
     case 'available':
-      return 'bg-emerald-50 text-emerald-700 border-emerald-200';
+      return 'bg-emerald-50 text-emerald-800 border-emerald-200';
     case 'fixed_in_use':
-      return 'bg-blue-50 text-blue-700 border-blue-200';
+      return 'bg-blue-50 text-blue-800 border-blue-200';
     case 'reserve_in_use':
-      return 'bg-amber-50 text-amber-800 border-amber-200';
+      return 'bg-amber-50 text-amber-900 border-amber-200';
     case 'maintenance':
-      return 'bg-rose-50 text-rose-700 border-rose-200';
+      return 'bg-rose-50 text-rose-800 border-rose-200';
   }
 }
 
@@ -106,11 +106,14 @@ export function getReasonLabel(reason: LoanReason): string {
   }
 }
 
+const SCHOOL_TIME_ZONE = 'America/Sao_Paulo';
+
 export function formatDateTimeBR(iso: string | null | undefined): string {
   if (!iso) return '—';
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return '—';
   return d.toLocaleString('pt-BR', {
+    timeZone: SCHOOL_TIME_ZONE,
     day: '2-digit',
     month: '2-digit',
     year: 'numeric',
@@ -123,7 +126,9 @@ export function formatDateBR(iso: string | null | undefined): string {
   if (!iso) return '—';
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return '—';
-  return d.toLocaleDateString('pt-BR');
+  return d.toLocaleDateString('pt-BR', {
+    timeZone: SCHOOL_TIME_ZONE,
+  });
 }
 
 /**

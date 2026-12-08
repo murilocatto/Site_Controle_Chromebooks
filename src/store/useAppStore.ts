@@ -225,6 +225,7 @@ export function useAppStore(user: AuthenticatedStaffUser) {
   const syncingRef = useRef(false);
   const syncQueueRef = useRef<SyncQueueItem[]>([]);
   const mountedRef = useRef(true);
+  const refreshSeqRef = useRef(0);
   const remoteAssignmentByIdRef = useRef<Map<string, HydratedAssignment>>(new Map());
   const [state, setState] = useState<PersistedAppState>({
     equipments: [],
@@ -247,6 +248,9 @@ export function useAppStore(user: AuthenticatedStaffUser) {
 
   const refreshRemoteState = useCallback(
     async (client: SupabaseClient, shouldCommit?: () => boolean): Promise<boolean> => {
+      const seq = ++refreshSeqRef.current;
+      const isLatest = () =>
+        mountedRef.current && seq === refreshSeqRef.current && (!shouldCommit || shouldCommit());
       try {
         const [eqRes, asgRes, logRes] = await Promise.all([
           listRemoteEquipments(client),
@@ -254,7 +258,7 @@ export function useAppStore(user: AuthenticatedStaffUser) {
           listRecentRemoteAuditLogs(client, 150),
         ]);
         if (!eqRes.ok || !asgRes.ok) {
-          if (mountedRef.current) {
+          if (isLatest()) {
             setLoadError(
               (!eqRes.ok ? eqRes.error : null) ??
                 (!asgRes.ok ? asgRes.error : null) ??
@@ -263,7 +267,7 @@ export function useAppStore(user: AuthenticatedStaffUser) {
           }
           return false;
         }
-        if (!mountedRef.current || (shouldCommit && !shouldCommit())) {
+        if (!isLatest()) {
           return false;
         }
 
@@ -292,11 +296,11 @@ export function useAppStore(user: AuthenticatedStaffUser) {
           assignments: hydrated.assignments,
           history: hydrated.history,
         };
-        if (!mountedRef.current || (shouldCommit && !shouldCommit())) {
+        if (!isLatest()) {
           return false;
         }
         await saveRemoteMetadataCache(nextRemoteState);
-        if (!mountedRef.current || (shouldCommit && !shouldCommit())) {
+        if (!isLatest()) {
           return false;
         }
 
@@ -307,7 +311,7 @@ export function useAppStore(user: AuthenticatedStaffUser) {
         });
         return true;
       } catch {
-        if (mountedRef.current) {
+        if (isLatest()) {
           setLoadError('Falha ao conectar com o servidor. Tente recarregar os dados.');
         }
         return false;
@@ -533,6 +537,24 @@ export function useAppStore(user: AuthenticatedStaffUser) {
               photoPath: reconciledPhotoPath,
               signaturePath: reconciledSignaturePath,
               expectedVersion: latestVersion,
+            },
+          },
+        };
+      } else if (target.payload.type === 'deliver_equipment') {
+        const eqTag = makeEquipmentId('chromebook', target.payload.data.equipmentCode);
+        const latestEqVer = remoteVersionByTagRef.current.get(eqTag) ?? null;
+        const chargerCode = target.payload.data.chargerCode?.trim() ?? '';
+        const latestChargerVer = chargerCode
+          ? (remoteVersionByTagRef.current.get(makeEquipmentId('charger', chargerCode)) ?? null)
+          : null;
+        updatedItem = {
+          ...updatedItem,
+          payload: {
+            type: 'deliver_equipment',
+            data: {
+              ...target.payload.data,
+              expectedEquipmentVersion: latestEqVer,
+              expectedChargerVersion: latestChargerVer,
             },
           },
         };
@@ -2507,40 +2529,90 @@ export function useAppStore(user: AuthenticatedStaffUser) {
     };
   }, [state.equipments]);
 
-  return {
-    loading,
-    isRemote: Boolean(getSupabaseClient()),
-    isOnline,
-    loadError,
-    reloadingRemote,
-    retryLoadRemote,
-    syncQueue,
-    syncing,
-    syncNow,
-    discardSyncItem,
-    retrySyncItemWithLatestVersion,
-    equipments: state.equipments,
-    assignments: state.assignments,
-    history: state.history,
-    undoStack: state.undoStack,
-    kpis,
-    undoLastAction,
-    batchCreateEquipments,
-    createSingleEquipment,
-    updateEquipmentDetails,
-    importEquipmentsBatch,
-    deliverEquipment,
-    returnReserveAndRestoreFixed,
-    sendToMaintenance,
-    finishMaintenance,
-    updateAssignmentDetails,
-    deleteAssignment,
-    deleteReturnedAssignments,
-    deleteEquipments,
-    purgeExpiredCustodyMedia,
-    anonymizeReturnedAssignment,
-    importBackupJson,
-    resetDemo,
-    clearDatabase,
-  };
+  const equipmentById = useMemo(() => {
+    const map = new Map<string, Equipment>();
+    for (const eq of state.equipments) {
+      map.set(eq.id, eq);
+    }
+    return map;
+  }, [state.equipments]);
+
+  const isRemote = Boolean(getSupabaseClient());
+
+  return useMemo(
+    () => ({
+      loading,
+      isRemote,
+      isOnline,
+      loadError,
+      reloadingRemote,
+      retryLoadRemote,
+      syncQueue,
+      syncing,
+      syncNow,
+      discardSyncItem,
+      retrySyncItemWithLatestVersion,
+      equipments: state.equipments,
+      equipmentById,
+      assignments: state.assignments,
+      history: state.history,
+      undoStack: state.undoStack,
+      kpis,
+      undoLastAction,
+      batchCreateEquipments,
+      createSingleEquipment,
+      updateEquipmentDetails,
+      importEquipmentsBatch,
+      deliverEquipment,
+      returnReserveAndRestoreFixed,
+      sendToMaintenance,
+      finishMaintenance,
+      updateAssignmentDetails,
+      deleteAssignment,
+      deleteReturnedAssignments,
+      deleteEquipments,
+      purgeExpiredCustodyMedia,
+      anonymizeReturnedAssignment,
+      importBackupJson,
+      resetDemo,
+      clearDatabase,
+    }),
+    [
+      loading,
+      isRemote,
+      isOnline,
+      loadError,
+      reloadingRemote,
+      retryLoadRemote,
+      syncQueue,
+      syncing,
+      syncNow,
+      discardSyncItem,
+      retrySyncItemWithLatestVersion,
+      state.equipments,
+      equipmentById,
+      state.assignments,
+      state.history,
+      state.undoStack,
+      kpis,
+      undoLastAction,
+      batchCreateEquipments,
+      createSingleEquipment,
+      updateEquipmentDetails,
+      importEquipmentsBatch,
+      deliverEquipment,
+      returnReserveAndRestoreFixed,
+      sendToMaintenance,
+      finishMaintenance,
+      updateAssignmentDetails,
+      deleteAssignment,
+      deleteReturnedAssignments,
+      deleteEquipments,
+      purgeExpiredCustodyMedia,
+      anonymizeReturnedAssignment,
+      importBackupJson,
+      resetDemo,
+      clearDatabase,
+    ]
+  );
 }

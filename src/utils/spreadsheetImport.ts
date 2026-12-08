@@ -176,6 +176,10 @@ export function parseCsvRows(rawText: string): string[][] {
     currentField += ch;
   }
 
+  if (inQuotes) {
+    throw new Error('Arquivo CSV inválido: existem aspas não fechadas.');
+  }
+
   currentRow.push(currentField);
   rows.push(currentRow);
 
@@ -419,11 +423,29 @@ function excelColRefToIndex(cellRef: string | null): number | null {
 function readCellText(cell: Element, sharedStrings: string[]): string {
   const cellType = cell.getAttribute('t');
 
+  if (cellType === 'e') {
+    const vNodes = cell.getElementsByTagNameNS('*', 'v');
+    const errText = vNodes.length > 0 ? vNodes[0].textContent ?? '#ERROR' : '#ERROR';
+    throw new Error(`A planilha contém célula com erro de fórmula (${errText}). Corrija antes de importar.`);
+  }
+
   if (cellType === 'inlineStr') {
     const tNodes = cell.getElementsByTagNameNS('*', 't');
     let text = '';
     for (let i = 0; i < tNodes.length; i += 1) {
-      text += tNodes[i].textContent ?? '';
+      // Skip phonetic guide runs (<rPh>) inside inline strings
+      let parent = tNodes[i].parentNode;
+      let insidePhonetic = false;
+      while (parent && parent !== cell) {
+        if ((parent as Element).localName === 'rPh') {
+          insidePhonetic = true;
+          break;
+        }
+        parent = parent.parentNode;
+      }
+      if (!insidePhonetic) {
+        text += tNodes[i].textContent ?? '';
+      }
     }
     return text;
   }
@@ -494,7 +516,49 @@ export async function parseXlsxRows(buffer: ArrayBuffer): Promise<string[][]> {
   const sharedStringsEntry = entries.find(
     (entry) => normalizeEntryName(entry.filename) === 'xl/sharedstrings.xml'
   );
+
+  // Resolve active first sheet target via xl/workbook.xml + xl/_rels/workbook.xml.rels when available
+  let resolvedSheetPath: string | null = null;
+  const workbookEntry = entries.find(
+    (entry) => normalizeEntryName(entry.filename) === 'xl/workbook.xml'
+  );
+  const relsEntry = entries.find(
+    (entry) => normalizeEntryName(entry.filename) === 'xl/_rels/workbook.xml.rels'
+  );
+  if (workbookEntry && relsEntry) {
+    try {
+      const wbDoc = parseXmlDocument(await extractZipEntryText(bytes, workbookEntry));
+      const relsDoc = parseXmlDocument(await extractZipEntryText(bytes, relsEntry));
+      const firstSheet = wbDoc.getElementsByTagNameNS('*', 'sheet')[0];
+      const relId =
+        firstSheet?.getAttribute('r:id') ??
+        firstSheet?.getAttributeNS(
+          'http://schemas.openxmlformats.org/officeDocument/2006/relationships',
+          'id'
+        );
+      if (relId) {
+        const relNodes = relsDoc.getElementsByTagNameNS('*', 'Relationship');
+        for (let i = 0; i < relNodes.length; i += 1) {
+          if (relNodes[i].getAttribute('Id') === relId) {
+            const target = (relNodes[i].getAttribute('Target') ?? '').replace(/^\/+/, '');
+            if (target) {
+              resolvedSheetPath = target.toLowerCase().startsWith('xl/')
+                ? target.toLowerCase()
+                : `xl/${target.replace(/^\.\//, '')}`.toLowerCase();
+            }
+            break;
+          }
+        }
+      }
+    } catch {
+      resolvedSheetPath = null;
+    }
+  }
+
   const sheet1Entry =
+    (resolvedSheetPath
+      ? entries.find((entry) => normalizeEntryName(entry.filename) === resolvedSheetPath)
+      : undefined) ??
     entries.find(
       (entry) => normalizeEntryName(entry.filename) === 'xl/worksheets/sheet1.xml'
     ) ??
@@ -731,9 +795,21 @@ export async function parseEquipmentImportFile(
   }
 
   try {
-    const rows = lowerName.endsWith('.csv')
-      ? parseCsvRows(await file.text())
-      : await parseXlsxRows(await file.arrayBuffer());
+    let rows: string[][];
+    if (lowerName.endsWith('.csv')) {
+      const buffer = await file.arrayBuffer();
+      const rawBytes = new Uint8Array(buffer);
+      let csvText: string;
+      try {
+        csvText = new TextDecoder('utf-8', { fatal: true }).decode(rawBytes);
+      } catch {
+        // Fallback for Brazilian Excel CSVs saved in Windows-1252 / Latin-1
+        csvText = new TextDecoder('windows-1252').decode(rawBytes);
+      }
+      rows = parseCsvRows(csvText);
+    } else {
+      rows = await parseXlsxRows(await file.arrayBuffer());
+    }
     return parseEquipmentImportRows(rows, defaultType);
   } catch (err) {
     return {

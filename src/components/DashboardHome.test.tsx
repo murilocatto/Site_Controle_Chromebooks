@@ -59,12 +59,12 @@ describe('DashboardHome', () => {
 
     const text = container.textContent ?? '';
     expect(text).not.toMatch(/Botão\s*[123]/i);
-    expect(screen.getByText('Kits Anuais / Fixos')).toBeInTheDocument();
-    expect(screen.getByText('Balcão Rápido')).toBeInTheDocument();
-    expect(screen.getByText('Inventário')).toBeInTheDocument();
-    expect(screen.getByText('Relatórios Oficiais')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Entregar kit fixo/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Emprestar reserva/i })).toBeInTheDocument();
+    expect(screen.getByText('Disponíveis')).toBeInTheDocument();
+    expect(screen.getByText('Manutenção')).toBeInTheDocument();
     expect(
-      screen.queryByRole('region', { name: 'Empréstimos Reserva em Atraso' })
+      screen.queryByRole('region', { name: /Empréstimos reserva em atraso/i })
     ).not.toBeInTheDocument();
   });
 
@@ -146,7 +146,7 @@ describe('DashboardHome', () => {
     );
 
     const overdueRegion = screen.getByRole('region', {
-      name: 'Empréstimos Reserva em Atraso',
+      name: /Empréstimos reserva em atraso/i,
     });
     expect(within(overdueRegion).getByText('Pedro Henrique')).toBeInTheDocument();
     expect(within(overdueRegion).getByText('NXH8YAL010')).toBeInTheDocument();
@@ -154,11 +154,11 @@ describe('DashboardHome', () => {
     expect(within(overdueRegion).queryByText('Mariana Souza')).not.toBeInTheDocument();
     expect(within(overdueRegion).queryByText('5CD2410KLM')).not.toBeInTheDocument();
 
-    await user.click(within(overdueRegion).getByRole('button', { name: 'Abrir Ficha' }));
+    await user.click(within(overdueRegion).getByRole('button', { name: /Abrir ficha/i }));
     expect(onOpenEquipment).toHaveBeenCalledWith(overdueEquipment);
 
     await user.click(
-      within(overdueRegion).getByRole('button', { name: 'Registrar Devolução' })
+      within(overdueRegion).getByRole('button', { name: /Registrar devolução/i })
     );
     expect(onReturnReserveAndRestoreFixed).toHaveBeenCalledWith(
       'CB-NXH8YAL010',

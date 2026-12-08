@@ -1,21 +1,38 @@
-## Estado
-Versao `v1.0.0` (Fatias 1 a 5 completas) validada em todos os 7 gates (`lint`, `typecheck`, 100/100 Vitest, 4/4 Playwright E2E em `1280x720` e `390x844`, `build`, `pnpm audit --audit-level=high` = 0 e `gitleaks` = 0), com `reviewer` PASS e `security-auditor` PASS em todas as fatias e 2 rodadas de `design-critic` concluidas com todos os 5 ajustes finos aplicados apos a Rodada 2. Banco Supabase do usuario sincronizado com as migrations `0001`, `0002` e `0003`.
+# HANDOFF — Anglo ChromeControl (v2.0 Refactor)
 
-## Feito nesta sessao
-- Concluidas e commitadas na branch `refactor/v1` as Fatias 2 (Inventario `001..500` + QR), 3 (Entregas, devolucoes, manutencao, Storage privado 60s e LGPD), 4 (Relatorios seguros com `write-excel-file/browser` + `jspdf@4.2.1`, 0 CVEs High/Critical) e 5 (Fila offline IndexedDB `sync_queue`, limpeza no logout, modal explicito de conflitos `SyncConflictModal`, testes adversariais e docs `README.md`, `docs/SECURITY.md`, `CHANGELOG.md`).
-- Aplicados todos os ajustes finais de acessibilidade, contraste WCAG AA (`bg-emerald-700`, `text-slate-600`, `placeholder:text-slate-500`), alvos de toque `>= 44px`, layout assimetrico em `ReportsView.tsx`, banner de erro remoto com botao de recarga, foco em modais e remocao de `backdrop-blur-sm`.
+**Repositório fork:** `D:\Anglo AI - Local\Projetos\Site_Controle_Chromebooks` (fork de `murilocatto/Site_Controle_Chromebooks` em `vhonorato02`)
+**Data:** 08/12/2026
+**Branch:** `main` (commit local pronto; sem `git push` ou deploy externo sem autorização explícita)
 
-## Proximo passo
-1. Com ok do usuario (Regra 6, limite de 2 rodadas do `design-critic`), commitar Fatia 5 na `refactor/v1`, fazer merge para `main` e criar a tag `v1.0.0` (deploy no Cloudflare Pages somente apos ok explicito).
-2. Abrir chat novo + branch nova para as customizacoes de produto solicitadas pelo usuario a partir da base estavel `v1.0.0`.
+## Decisões explícitas do usuário cumpridas
+1. **Sem login:** removida a tela de login/barreira de autenticação na entrada principal (`src/App.tsx`). A aplicação abre diretamente no painel `Resumo` (modo local IndexedDB sem exigir sessão; módulos de auth/MFA seguem no código e testados para eventual modo remoto).
+2. **Design, UI, UX e microcopy refeitos do zero (zero slop de IA):**
+   - Paleta neutra (`#FFFFFF`, rail `#F7F8FA`, bordas `1px solid #E5E7EB`, acento institucional Anglo Navy `#0F294A`).
+   - Desktop com barra lateral fixa (`240px`) de 5 seções (`Resumo`, `Kits fixos`, `Reservas`, `Inventário`, `Relatórios`) + utilitários no rodapé (`Desfazer último`, `Backup e dados`, `Privacidade (LGPD)`).
+   - Mobile com cabeçalho translúcido e barra de navegação inferior fixa de 5 abas (`>= 44px`).
+   - Zero cards aninhados, zero eyebrows em caixa alta, zero banners/CTAs redundantes, tabela densa no Inventário, faixas contínuas de métricas (`divide-x`), listas com divisores `1px` (`divide-y`) e textos diretos em português.
+3. **Preview ativo:** servidor `vite preview` rodando em `http://127.0.0.1:4173/` com aba aberta no painel Preview do T3 Code.
 
-## Decisoes pendentes
-- Confirmacao do usuario para fechar merge `refactor/v1 -> main` + tag `v1.0.0` e encerrar Fase 9.
-- Lista de mudancas no site desejadas pelo usuario para o proximo chat/branch.
+## Principais entregas técnicas
+- **Banco e segurança:**
+  - Migration `supabase/migrations/0009_hardening_indexes_and_rpcs.sql` + rollback `supabase/rollbacks/0009_hardening_indexes_and_rpcs.down.sql` + smoke RLS `supabase/tests/rls_smoke.sql`.
+  - RPC atômica `create_equipment` em `src/features/inventory/inventoryRepository.ts`.
+  - MFA TOTP (`src/features/auth/mfaService.ts`), logger com redação de PII (`src/shared/security/securityLogger.ts`), headers CSP/HSTS (`vercel.json`, `public/_headers`), CI/CD (`.github/workflows/ci.yml`, `lefthook.yml`).
+  - Zero `window.confirm` no projeto (todos substituídos por `ConfirmDialog` acessível).
+- **Correções de bugs e QA:**
+  - Corrigidos 97 erros de console por chaves React duplicadas (`key="none"`) em `src/App.tsx`.
+  - Corrigidos imports duplicados (`useAuth.ts`), `set-state-in-effect` (`AccountSettingsModal.tsx`), `sanitizePathSegment` (`reports.ts`), `MAX_ZIP_ENTRIES = 0xfffe` (`zipBuilder.ts`), `{ cause: err }` (`syncQueue.ts`) e `pool: 'threads'` no Vitest (`vite.config.ts`) para estabilidade em Windows + Node 26.
+  - Suíte E2E completa `tests/e2e/workspace-smoke.spec.ts` com 22 screenshots reais (`test-results/qa-screenshots/desktop-*.png` e `mobile-*.png`), 0 erros de console, 0 overflow horizontal e alvos de toque `>= 44px`.
 
-## Riscos e dividas conhecidas
-- Tag historica `v0.1.0-legacy` no Git contem a antiga senha hardcoded; manter repositorio privado ou reescrever historico antes de compartilhar externamente.
-- 4 avisos `moderate` em devDependencies (`workbox-build`/`archiver-node`); 0 High/Critical.
+## Verificações executadas
+- `pnpm typecheck` (`tsc -b --noEmit`)
+- `pnpm lint` (`eslint .`)
+- `pnpm test` (`vitest run`, 30 arquivos / 190 testes)
+- `pnpm test:e2e` (`playwright test`, desktop `1280x720` + mobile `390x844`)
+- `pnpm build` (`tsc -b && vite build`)
+- `pnpm audit --prod --audit-level=high` (0 vulnerabilidades High/Critical)
+- Inspeção visual real dos screenshots desktop e mobile após o redesenho.
 
-## Como rodar
-`pnpm install --frozen-lockfile && pnpm dev` (somente `127.0.0.1:5173`)
+## Não executado (aguardando OK explícito)
+- `git push` para o fork remoto no GitHub.
+- Deploy em Vercel / Cloudflare Pages ou aplicação das migrations SQL em instância Supabase de produção.

@@ -601,12 +601,23 @@ describe('PDF media validation & sheet control chars', () => {
       .spyOn(HTMLAnchorElement.prototype, 'click')
       .mockImplementation(() => undefined);
 
+    const scheduledTimers: Array<() => void> = [];
+    const setTimeoutSpy = vi
+      .spyOn(window, 'setTimeout')
+      .mockImplementation(((fn: TimerHandler) => {
+        if (typeof fn === 'function') scheduledTimers.push(fn as () => void);
+        return 1 as unknown as number;
+      }) as typeof window.setTimeout);
+
     await exportContractsBundleZip([activeAsg, returnedAsg], ctx, {
       bundleType: 'both',
     });
 
     expect(createObjectURLSpy).toHaveBeenCalledTimes(1);
     expect(clickSpy).toHaveBeenCalledTimes(1);
+    expect(scheduledTimers.length).toBeGreaterThanOrEqual(1);
+    scheduledTimers.forEach((fn) => fn());
+    setTimeoutSpy.mockRestore();
     expect(revokeObjectURLSpy).toHaveBeenCalledWith('blob:zip-test');
     expect(capturedBlob).not.toBeNull();
     const zipBuffer =

@@ -1,10 +1,12 @@
 # Segurança e LGPD
 
-Documentação dos controles aplicados na versão `1.0.0` do Anglo ChromeControl.
+Documentação dos controles aplicados na versão `2.0.0` do Anglo ChromeControl.
 
-## Autenticação e autorização
+## Modo de acesso e autenticação
 
-- Autenticação via Supabase Auth com verificação no servidor (`getUser()`), cadastro público desativado e `LoginRateLimiter` com backoff exponencial após 3 falhas.
+- **Acesso operacional direto (padrão local):** por decisão operacional, o painel abre diretamente em modo local (IndexedDB no navegador) sem barreira de login para uso interno da equipe de TI, com `ConfirmDialog` acessível em todas as ações destrutivas, aviso de privacidade LGPD e anonimização de vínculos encerrados.
+- **Módulo de autenticação remota e MFA (Supabase):** mantido íntegro e testado (`authService.ts`, `mfaService.ts`, `LoginRateLimiter` com backoff exponencial após 3 falhas, verificação no servidor via `getUser()`, suporte TOTP e reautenticação para alterações sensíveis) caso o ambiente seja publicado com controle de sessão multiusuário.
+- Logger de segurança estruturado (`securityLogger.ts`) com redação automática de campos sensíveis/PII (senhas, tokens, e-mails, RA, nomes e data URLs).
 - Recuperação de senha com resposta neutra anti-enumeração (`ok: true` mesmo em `429` / `over_email_send_rate_limit`), cooldown local de 60s na primeira solicitação (`anglo_reset_rate_limit`, `maxAttempts: 1`, `baseLockSeconds: 60`) e `redirectTo` canônico (`${origin}/`) validado por `isOriginAllowed()`.
 - Isolamento do fluxo `PASSWORD_RECOVERY` entre recarregamentos e abas: a flag `anglo_pending_recovery` em `sessionStorage` e a verificação do claim `amr` do JWT (`recovery` sem `password`) em `getVerifiedSessionUser` impedem a montagem de `AuthenticatedWorkspace` sem invalidar o token temporário antes de `updateUser()`, limpando o cache local (`clearAuthLocalCache()`) imediatamente; ao concluir, a sessão é encerrada para exigir novo login com validação de `profiles.active` no servidor.
 - Troca de senha e troca de e-mail em "Minha Conta" exigem reautenticação prévia via `signInWithPassword` com senha atual e rate limiter dedicado (`anglo_reauth_rate_limit`).

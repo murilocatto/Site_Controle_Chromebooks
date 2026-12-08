@@ -5,6 +5,68 @@ export const DEFAULT_MAX_DIMENSION = 1280;
 export type ImageValidationResult = { ok: true } | { ok: false; error: string };
 
 /**
+ * Verifies real file content magic bytes against the declared image MIME type (JPEG, PNG, or WebP).
+ */
+export function hasValidImageMagicBytes(bytes: Uint8Array, mimeType: string): boolean {
+  const normalized = mimeType.trim().toLowerCase();
+  if (normalized === 'image/jpeg') {
+    return bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
+  }
+  if (normalized === 'image/png') {
+    return (
+      bytes.length >= 8 &&
+      bytes[0] === 0x89 &&
+      bytes[1] === 0x50 &&
+      bytes[2] === 0x4e &&
+      bytes[3] === 0x47 &&
+      bytes[4] === 0x0d &&
+      bytes[5] === 0x0a &&
+      bytes[6] === 0x1a &&
+      bytes[7] === 0x0a
+    );
+  }
+  if (normalized === 'image/webp') {
+    return (
+      bytes.length >= 12 &&
+      bytes[0] === 0x52 &&
+      bytes[1] === 0x49 &&
+      bytes[2] === 0x46 &&
+      bytes[3] === 0x46 &&
+      bytes[8] === 0x57 &&
+      bytes[9] === 0x45 &&
+      bytes[10] === 0x42 &&
+      bytes[11] === 0x50
+    );
+  }
+  return false;
+}
+
+/**
+ * Validates image file header magic bytes asynchronously to prevent spoofed MIME types.
+ */
+export async function validateImageFileMagicBytes(file: File): Promise<ImageValidationResult> {
+  const base = validateImageFile(file);
+  if (!base.ok) return base;
+
+  try {
+    const headerBuf = await file.slice(0, 12).arrayBuffer();
+    const headerBytes = new Uint8Array(headerBuf);
+    if (!hasValidImageMagicBytes(headerBytes, file.type)) {
+      return {
+        ok: false,
+        error: 'Conteúdo do arquivo não corresponde a uma imagem JPEG, PNG ou WebP válida.',
+      };
+    }
+    return { ok: true };
+  } catch {
+    return {
+      ok: false,
+      error: 'Não foi possível verificar o cabeçalho do arquivo de imagem.',
+    };
+  }
+}
+
+/**
  * Computes proportional dimensions constrained by both maxWidth and maxHeight without upscaling.
  */
 export function computeScaledDimensions(
@@ -74,7 +136,7 @@ export async function compressImageFile(
   maxHeight = 1024,
   quality = 0.75
 ): Promise<string> {
-  const validation = validateImageFile(file);
+  const validation = await validateImageFileMagicBytes(file);
   if (!validation.ok) {
     throw new Error(validation.error);
   }

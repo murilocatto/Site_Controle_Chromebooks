@@ -3,6 +3,12 @@ import { getSupabaseClient } from '../../shared/lib/supabase';
 import { getAppEnv, isSupabaseConfigured } from '../../shared/config/env';
 import { isOriginAllowed } from '../../shared/security/cors';
 import type { AuthenticatedStaffUser } from '../../shared/schemas/auth';
+import { logSecurityEvent } from '../../shared/security/securityLogger';
+import {
+  getMfaStatus,
+  verifyTotpMfa,
+  type MfaStatusSummary,
+} from './mfaService';
 import {
   AuthActionResult,
   changeOwnEmail,
@@ -27,6 +33,8 @@ import {
 const EMAIL_CHANGE_CONFIRMED_NOTICE =
   'Confirmação de e-mail processada. Seus dados foram atualizados.';
 const RECOVERY_SUCCESS_NOTICE = 'Senha redefinida com sucesso. Entre com sua nova senha.';
+const IDLE_LOGOUT_NOTICE = 'Sessão encerrada por inatividade. Entre novamente para continuar.';
+const IDLE_TIMEOUT_MS = 4 * 60 * 60 * 1000; // 4 hours (<= 12h admin cap per seguranca-dev.md #9)
 
 function getAuthRedirectUrl(): string | undefined {
   if (typeof window === 'undefined') return undefined;
@@ -53,6 +61,12 @@ export function useAuth() {
   const [initialRecovery] = useState(() => initialCallback.isRecovery || hasPendingRecoveryFlag());
 
   const [user, setUser] = useState<AuthenticatedStaffUser | null>(null);
+  const [mfaStatus, setMfaStatus] = useState<MfaStatusSummary>({
+    currentLevel: null,
+    nextLevel: null,
+    verifiedTotpFactors: [],
+    requiresChallenge: false,
+  });
   const [loading, setLoading] = useState(true);
   const [recoveryMode, setRecoveryMode] = useState(initialRecovery);
   const [authNotice, setAuthNotice] = useState<string | null>(
@@ -114,6 +128,7 @@ export function useAuth() {
       const logoutEpoch = logoutSeqRef.current;
       try {
         const verified = await getVerifiedSessionUser(client);
+        const mfaRes = verified ? await getMfaStatus(client) : null;
         if (
           active &&
           !recoveryModeRef.current &&
@@ -121,6 +136,16 @@ export function useAuth() {
           logoutEpoch === logoutSeqRef.current
         ) {
           setUser(verified);
+          if (mfaRes?.ok) {
+            setMfaStatus(mfaRes.data);
+          } else if (!verified) {
+            setMfaStatus({
+              currentLevel: null,
+              nextLevel: null,
+              verifiedTotpFactors: [],
+              requiresChallenge: false,
+            });
+          }
         }
       } catch (err) {
         // Keep current authenticated state on transient network errors (e.g., temporary offline)
@@ -200,7 +225,12 @@ export function useAuth() {
         return;
       }
 
-      void syncSession();
+      // Defer auth API calls out of Supabase's onAuthStateChange callback to avoid GoTrue navigator.locks deadlock
+      window.setTimeout(() => {
+        if (active) {
+          void syncSession();
+        }
+      }, 0);
     });
 
     return () => {
@@ -221,6 +251,10 @@ export function useAuth() {
     if (res.ok && res.user && !recoveryModeRef.current && logoutEpoch === logoutSeqRef.current) {
       // Advance syncSeq so any redundant SIGNED_IN sync does not race this verified login
       syncSeqRef.current += 1;
+      const mfaRes = await getMfaStatus(client);
+      if (mfaRes.ok) {
+        setMfaStatus(mfaRes.data);
+      }
       setUser(res.user);
       setAuthNotice(null);
       setAuthError(null);
@@ -233,8 +267,77 @@ export function useAuth() {
     logoutSeqRef.current += 1;
     const client = getSupabaseClient();
     setUser(null);
+    setMfaStatus({
+      currentLevel: null,
+      nextLevel: null,
+      verifiedTotpFactors: [],
+      requiresChallenge: false,
+    });
     await signOutStaff(client).catch(() => {});
   }, []);
+
+  const refreshMfaStatus = useCallback(async () => {
+    const client = getSupabaseClient();
+    const res = await getMfaStatus(client);
+    if (res.ok) {
+      setMfaStatus(res.data);
+    }
+    return res;
+  }, []);
+
+  const verifyMfaChallenge = useCallback(
+    async (code: string): Promise<AuthActionResult> => {
+      const factor = mfaStatus.verifiedTotpFactors[0];
+      if (!factor) {
+        return { ok: false, error: 'Nenhum autenticador 2FA configurado para esta conta.' };
+      }
+      const client = getSupabaseClient();
+      const res = await verifyTotpMfa(client, factor.id, code);
+      if (!res.ok) {
+        return { ok: false, error: res.error };
+      }
+      const nextStatus = await getMfaStatus(client);
+      if (nextStatus.ok) {
+        setMfaStatus(nextStatus.data);
+      }
+      return { ok: true, message: 'Verificação em 2 etapas concluída.' };
+    },
+    [mfaStatus.verifiedTotpFactors]
+  );
+
+  // Idle session expiration (4h <= 12h admin policy per seguranca-dev.md #9)
+  useEffect(() => {
+    if (!user || typeof window === 'undefined') return;
+    let timerId = window.setTimeout(() => {}, IDLE_TIMEOUT_MS);
+
+    const triggerIdleLogout = () => {
+      logSecurityEvent('auth.logout.idle', 'info');
+      setAuthNotice(IDLE_LOGOUT_NOTICE);
+      void logout();
+    };
+
+    const resetTimer = () => {
+      window.clearTimeout(timerId);
+      timerId = window.setTimeout(triggerIdleLogout, IDLE_TIMEOUT_MS);
+    };
+
+    resetTimer();
+    const events: Array<keyof WindowEventMap> = [
+      'pointerdown',
+      'keydown',
+      'scroll',
+      'touchstart',
+    ];
+    for (const evt of events) {
+      window.addEventListener(evt, resetTimer, { passive: true });
+    }
+    return () => {
+      window.clearTimeout(timerId);
+      for (const evt of events) {
+        window.removeEventListener(evt, resetTimer);
+      }
+    };
+  }, [user, logout]);
 
   const requestPasswordReset = useCallback(async (email: string): Promise<AuthActionResult> => {
     const client = getSupabaseClient();
@@ -324,11 +427,15 @@ export function useAuth() {
     loading,
     isConfigured: configured,
     recoveryMode,
+    mfaStatus,
+    mfaChallengeRequired: Boolean(user && mfaStatus.requiresChallenge),
     authNotice,
     authError,
     clearAuthMessages,
     login,
     logout,
+    verifyMfaChallenge,
+    refreshMfaStatus,
     requestPasswordReset,
     completePasswordRecovery,
     cancelPasswordRecovery,

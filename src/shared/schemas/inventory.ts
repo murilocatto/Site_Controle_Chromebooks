@@ -193,26 +193,30 @@ const sanitizedEquipmentNotesSchema = z
   .refine((v) => v.length <= 500, 'Observações devem ter no máximo 500 caracteres.')
   .default('');
 
-export const createEquipmentInputSchema = z.object({
-  type: equipmentTypeSchema,
-  code: equipmentCodeSchema,
-  model: sanitizedEquipmentModelSchema,
-  serialNumber: z
-    .string()
-    .trim()
-    .max(80, 'Número de série deve ter no máximo 80 caracteres.')
-    .default(''),
-  wmac: wmacSchema.default(''),
-  notes: sanitizedEquipmentNotesSchema,
-});
+export const createEquipmentInputSchema = z
+  .object({
+    type: equipmentTypeSchema,
+    code: equipmentCodeSchema,
+    model: sanitizedEquipmentModelSchema,
+    serialNumber: z
+      .string()
+      .trim()
+      .max(80, 'Número de série deve ter no máximo 80 caracteres.')
+      .default(''),
+    wmac: wmacSchema.default(''),
+    notes: sanitizedEquipmentNotesSchema,
+  })
+  .strict();
 
-export const updateEquipmentDetailsInputSchema = z.object({
-  equipmentId: z.string().uuid('Identificador de equipamento inválido.'),
-  model: sanitizedEquipmentModelSchema,
-  wmac: wmacSchema.default(''),
-  notes: sanitizedEquipmentNotesSchema,
-  expectedVersion: z.number().int().min(1).nullable().optional(),
-});
+export const updateEquipmentDetailsInputSchema = z
+  .object({
+    equipmentId: z.string().uuid('Identificador de equipamento inválido.'),
+    model: sanitizedEquipmentModelSchema,
+    wmac: wmacSchema.default(''),
+    notes: sanitizedEquipmentNotesSchema,
+    expectedVersion: z.number().int().min(1).nullable().optional(),
+  })
+  .strict();
 
 export const batchCreateEquipmentsInputSchema = z
   .object({
@@ -227,6 +231,7 @@ export const batchCreateEquipmentsInputSchema = z
       .min(1, 'Código final deve ser um inteiro positivo (mínimo 1).'),
     model: z.string().trim().max(100, 'Modelo deve ter no máximo 100 caracteres.').default(''),
   })
+  .strict()
   .refine((data) => data.startNum <= data.endNum, {
     message: 'O código inicial deve ser menor ou igual ao código final.',
     path: ['endNum'],

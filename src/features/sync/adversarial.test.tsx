@@ -71,10 +71,10 @@ describe('Adversarial QA suite', () => {
       />
     );
 
-    await user.click(screen.getByRole('button', { name: /Nova Entrega: Kit Fixo/i }));
+    await user.click(screen.getByRole('button', { name: /Nova entrega/i }));
     await user.type(screen.getByLabelText(/Código do Chromebook/i), '012');
     await user.type(
-      screen.getByPlaceholderText(/Nome completo do aluno/i),
+      screen.getByPlaceholderText(/Nome completo/i),
       'Marina Oliveira'
     );
     await user.click(
@@ -84,7 +84,7 @@ describe('Adversarial QA suite', () => {
     );
 
     const submitBtn = screen.getByRole('button', {
-      name: /Registrar Entrega de Kit Fixo/i,
+      name: /Registrar entrega/i,
     });
     await user.dblClick(submitBtn);
 

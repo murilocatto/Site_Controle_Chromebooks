@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { QrCode, Save, X } from 'lucide-react';
+import { QrCode, Save } from 'lucide-react';
 import { getSignedCustodyMediaUrl } from '../features/deliveries/custodyMediaService';
+import { Modal } from '../shared/components/Modal';
 import { getSupabaseClient } from '../shared/lib/supabase';
 import { MAX_EQUIPMENT_CODE_LENGTH } from '../shared/schemas/inventory';
 import { EditAssignmentPayload } from '../store/useAppStore';
@@ -138,17 +139,6 @@ export const EditAssignmentModal: React.FC<EditAssignmentModalProps> = ({
     initialSignaturePath,
   ]);
 
-  useEffect(() => {
-    if (!assignment) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !scannerOpen) {
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [assignment, scannerOpen, onClose]);
-
   if (!assignment) return null;
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -225,37 +215,24 @@ export const EditAssignmentModal: React.FC<EditAssignmentModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/70 p-3 sm:p-5">
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="edit-assignment-modal-title"
-        className="max-h-[92vh] w-full max-w-3xl overflow-y-auto rounded-3xl bg-white shadow-2xl"
+    <>
+      <Modal
+        open
+        onClose={onClose}
+        title={`Editar / Completar Cadastro: Chromebook ${extractEquipmentCode(assignment.equipmentId)}`}
+        subtitle="Complete RA, turma, perfil, carregador, foto ou assinatura pendente."
+        titleId="edit-assignment-modal-title"
+        closeLabel="Fechar modal de edição"
+        maxWidthClass="max-w-3xl"
+        zIndexClass="z-[55]"
+        hasChildModalOpen={scannerOpen}
+        disableClose={submitting}
       >
-        <div className="sticky top-0 z-10 flex items-center justify-between bg-anglo-navy px-5 py-4 text-white">
-          <div>
-            <h3 id="edit-assignment-modal-title" className="text-base font-extrabold">
-              Editar / Completar Cadastro: Chromebook {extractEquipmentCode(assignment.equipmentId)}
-            </h3>
-            <p className="text-xs text-blue-100">
-              Complete RA, turma, perfil, carregador, foto ou assinatura pendente.
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Fechar modal de edição"
-            className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg p-1.5 text-slate-300 hover:bg-white/10 hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
-          >
-            <X className="h-5 w-5" aria-hidden="true" />
-          </button>
-        </div>
-
-        <form onSubmit={handleSubmit} className="space-y-4 p-5 sm:p-6">
+        <form onSubmit={handleSubmit} className="space-y-4">
           {error && (
             <div
               role="alert"
-              className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-semibold text-rose-700"
+              className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-semibold text-rose-800"
             >
               {error}
             </div>
@@ -265,32 +242,35 @@ export const EditAssignmentModal: React.FC<EditAssignmentModalProps> = ({
             <div>
               <label
                 htmlFor="edit-borrower-name"
-                className="mb-1 block text-xs font-bold text-slate-700"
+                className="mb-1 block text-xs font-bold text-slate-800"
               >
                 Nome da Pessoa *
               </label>
               <input
                 id="edit-borrower-name"
+                name="borrowerName"
                 type="text"
                 required
+                autoComplete="name"
                 value={borrowerName}
                 onChange={(e) => setBorrowerName(e.target.value)}
-                className="min-h-[44px] w-full rounded-xl border border-slate-300 px-3 py-2 text-sm placeholder:text-slate-500 focus:border-anglo-blue focus:outline-none focus:ring-2 focus:ring-anglo-blue/20"
+                className="min-h-[44px] w-full rounded-xl border border-slate-400 px-3 py-2 text-sm placeholder:text-slate-500 focus:border-anglo-primary focus:outline-none focus:ring-2 focus:ring-anglo-primary/25"
               />
             </div>
 
             <div>
               <label
                 htmlFor="edit-profile"
-                className="mb-1 block text-xs font-bold text-slate-700"
+                className="mb-1 block text-xs font-bold text-slate-800"
               >
                 Perfil
               </label>
               <select
                 id="edit-profile"
+                name="profile"
                 value={profile}
                 onChange={(e) => setProfile(e.target.value as ProfileType)}
-                className="min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm focus:border-anglo-blue focus:outline-none focus:ring-2 focus:ring-anglo-blue/20"
+                className="min-h-[44px] w-full rounded-xl border border-slate-400 bg-white px-3 py-2 text-sm focus:border-anglo-primary focus:outline-none focus:ring-2 focus:ring-anglo-primary/25"
               >
                 <option value="">Não informado</option>
                 <option value="student">Aluno</option>
@@ -301,58 +281,67 @@ export const EditAssignmentModal: React.FC<EditAssignmentModalProps> = ({
             <div>
               <label
                 htmlFor="edit-ra"
-                className="mb-1 block text-xs font-bold text-slate-700"
+                className="mb-1 block text-xs font-bold text-slate-800"
               >
                 RA
               </label>
               <input
                 id="edit-ra"
+                name="ra"
                 type="text"
+                spellCheck={false}
+                autoComplete="off"
                 value={ra}
                 onChange={(e) => setRa(e.target.value)}
-                placeholder="Ex: 20260142"
-                className="min-h-[44px] w-full rounded-xl border border-slate-300 px-3 py-2 text-sm placeholder:text-slate-500 focus:border-anglo-blue focus:outline-none focus:ring-2 focus:ring-anglo-blue/20"
+                placeholder="Ex.: 20260142"
+                className="min-h-[44px] w-full rounded-xl border border-slate-400 px-3 py-2 text-sm placeholder:text-slate-500 focus:border-anglo-primary focus:outline-none focus:ring-2 focus:ring-anglo-primary/25"
               />
             </div>
 
             <div>
               <label
                 htmlFor="edit-class-sector"
-                className="mb-1 block text-xs font-bold text-slate-700"
+                className="mb-1 block text-xs font-bold text-slate-800"
               >
                 Turma / Setor
               </label>
               <input
                 id="edit-class-sector"
+                name="classOrSector"
                 type="text"
+                autoComplete="off"
                 value={classOrSector}
                 onChange={(e) => setClassOrSector(e.target.value)}
-                placeholder="Ex: 3º EM A"
-                className="min-h-[44px] w-full rounded-xl border border-slate-300 px-3 py-2 text-sm placeholder:text-slate-500 focus:border-anglo-blue focus:outline-none focus:ring-2 focus:ring-anglo-blue/20"
+                placeholder="Ex.: 3º EM A"
+                className="min-h-[44px] w-full rounded-xl border border-slate-400 px-3 py-2 text-sm placeholder:text-slate-500 focus:border-anglo-primary focus:outline-none focus:ring-2 focus:ring-anglo-primary/25"
               />
             </div>
 
             <div>
               <label
                 htmlFor="edit-charger-code"
-                className="mb-1 block text-xs font-bold text-slate-700"
+                className="mb-1 block text-xs font-bold text-slate-800"
               >
                 Código do Carregador
               </label>
               <div className="flex gap-2">
                 <input
                   id="edit-charger-code"
+                  name="chargerCode"
                   type="text"
+                  spellCheck={false}
+                  autoComplete="off"
                   maxLength={MAX_EQUIPMENT_CODE_LENGTH}
                   value={chargerCode}
                   onChange={(e) => setChargerCode(e.target.value)}
-                  placeholder="Código do carregador"
-                  className="min-h-[44px] min-w-0 w-full rounded-xl border border-slate-300 px-3 py-2 font-mono text-sm placeholder:text-slate-500 focus:border-anglo-blue focus:outline-none focus:ring-2 focus:ring-anglo-blue/20"
+                  placeholder="Código do carregador…"
+                  className="min-h-[44px] min-w-0 w-full rounded-xl border border-slate-400 px-3 py-2 font-mono text-sm placeholder:text-slate-500 focus:border-anglo-primary focus:outline-none focus:ring-2 focus:ring-anglo-primary/25"
                 />
                 <button
                   type="button"
                   onClick={() => setScannerOpen(true)}
-                  className="inline-flex min-h-[44px] shrink-0 items-center gap-1 whitespace-nowrap rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-100"
+                  aria-label="Ler QR Code do carregador"
+                  className="inline-flex min-h-[44px] shrink-0 items-center gap-1 whitespace-nowrap rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-800 transition-colors duration-150 hover:bg-slate-100 active:scale-[0.98]"
                 >
                   <QrCode className="h-4 w-4" aria-hidden="true" />
                   QR
@@ -363,28 +352,37 @@ export const EditAssignmentModal: React.FC<EditAssignmentModalProps> = ({
             <div>
               <label
                 htmlFor="edit-notes"
-                className="mb-1 block text-xs font-bold text-slate-700"
+                className="mb-1 block text-xs font-bold text-slate-800"
               >
                 Observações
               </label>
               <input
                 id="edit-notes"
+                name="notes"
                 type="text"
+                autoComplete="off"
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
-                className="min-h-[44px] w-full rounded-xl border border-slate-300 px-3 py-2 text-sm placeholder:text-slate-500 focus:border-anglo-blue focus:outline-none focus:ring-2 focus:ring-anglo-blue/20"
+                className="min-h-[44px] w-full rounded-xl border border-slate-400 px-3 py-2 text-sm placeholder:text-slate-500 focus:border-anglo-primary focus:outline-none focus:ring-2 focus:ring-anglo-primary/25"
               />
             </div>
           </div>
 
           {loadingMedia && (
-            <div className="rounded-xl border border-blue-200 bg-blue-50 px-3.5 py-2 text-xs font-medium text-anglo-navy">
-              Carregando foto e assinatura do armazenamento seguro...
+            <div
+              role="status"
+              aria-live="polite"
+              className="rounded-xl border border-blue-200 bg-blue-50 px-3.5 py-2 text-xs font-medium text-anglo-navy"
+            >
+              Carregando foto e assinatura do armazenamento seguro…
             </div>
           )}
 
           {mediaError && (
-            <div className="rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2 text-xs font-medium text-amber-800">
+            <div
+              role="alert"
+              className="rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2 text-xs font-medium text-amber-900"
+            >
               {mediaError}
             </div>
           )}
@@ -410,21 +408,21 @@ export const EditAssignmentModal: React.FC<EditAssignmentModalProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="inline-flex min-h-[44px] items-center justify-center rounded-xl border border-slate-300 px-4 py-2.5 text-xs font-bold text-slate-700 hover:bg-slate-50"
+              className="inline-flex min-h-[44px] items-center justify-center rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-xs font-bold text-slate-800 transition-colors duration-150 hover:bg-slate-50 active:scale-[0.98]"
             >
               Cancelar
             </button>
             <button
               type="submit"
               disabled={submitting || loadingMedia}
-              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-anglo-navy px-5 py-2.5 text-xs font-bold text-white hover:bg-anglo-blue disabled:opacity-50"
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-anglo-navy px-5 py-2.5 text-xs font-bold text-white transition-colors duration-150 hover:bg-anglo-blue active:scale-[0.98] disabled:opacity-50"
             >
               <Save className="h-4 w-4" aria-hidden="true" />
-              {submitting ? 'Salvando...' : 'Salvar Alterações'}
+              {submitting ? 'Salvando…' : 'Salvar Alterações'}
             </button>
           </div>
         </form>
-      </div>
+      </Modal>
 
       <QrScannerModal
         open={scannerOpen}
@@ -436,6 +434,6 @@ export const EditAssignmentModal: React.FC<EditAssignmentModalProps> = ({
           setChargerCode(parsed.code);
         }}
       />
-    </div>
+    </>
   );
 };

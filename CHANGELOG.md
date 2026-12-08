@@ -2,6 +2,24 @@
 
 Todas as mudanças relevantes deste projeto seguem o formato Keep a Changelog e versionamento semântico.
 
+## [2.0.0] - 2026-12-08
+
+### Adicionado
+- Migration [0009_hardening_indexes_and_rpcs.sql](supabase/migrations/0009_hardening_indexes_and_rpcs.sql) e rollback [0009_hardening_indexes_and_rpcs.down.sql](supabase/rollbacks/0009_hardening_indexes_and_rpcs.down.sql): RPC `create_equipment`, índices parciais de desempenho (`idx_assignments_active_mode_delivered`, `idx_equipments_active_type_status`, `idx_audit_logs_created_at_desc`, `idx_assignments_return_condition`) e hardening adicional de `deliver_equipment`/`update_assignment_details`.
+- Primitivas compartilhadas de UI e acessibilidade: `Modal` (com focus trap síncrono, Escape e `inert`), `ConfirmDialog` (substituindo todos os `window.confirm`), `Toast`, `WorkspaceSkeleton`, `PrivacyNoticeModal` e `PasswordInput`.
+- Serviço de MFA TOTP (`mfaService.ts`), logger estruturado com redação automática de PII (`securityLogger.ts`) e pipeline de CI/CD + hooks (`.github/workflows/ci.yml`, `lefthook.yml`).
+- Suíte E2E completa de acesso direto com captura de 22 screenshots desktop (`1280x720`) e mobile (`390x844`) e validação de overflow, console limpo e alvos de toque >= 44px ([tests/e2e/workspace-smoke.spec.ts](tests/e2e/workspace-smoke.spec.ts)).
+
+### Alterado
+- **Acesso direto sem login:** removida a barreira de login da entrada principal; a aplicação abre diretamente no painel `Resumo` (modo local IndexedDB ou Supabase).
+- **Redesenho completo de UI, UX e microcopy:** substituída a interface anterior baseada em cards aninhados e cabeçalho pesado por layout operacional limpo com barra lateral fixa no desktop (`240px`), barra inferior estilo nativo no mobile, faixa contínua de métricas (`divide-x`), tabela densa de inventário, listas com divisores `1px`, textos objetivos em português direto e modais com cabeçalho claro.
+- `vite.config.ts`: `pool: 'threads'` no Vitest (estabilidade no Windows/Node 26), separação de ícones PWA `any` e `maskable`, e assinatura institucional atualizada.
+- `createRemoteEquipment` migrado para RPC atômica `create_equipment`; `zipBuilder` padronizado para `MAX_ZIP_ENTRIES = 0xfffe`; `syncQueue` preservando `{ cause: err }` em `QuotaExceededError`.
+
+### Corrigido
+- Corrigidos 97 erros de console por chaves React duplicadas (`key="none"`) em modais irmãos no `App.tsx`.
+- Corrigidos imports duplicados em `useAuth.ts`, hook `set-state-in-effect` em `AccountSettingsModal.tsx`, `sanitizePathSegment` em `reports.ts` e contraste do badge de código no cabeçalho claro de `EquipmentDetailModal.tsx`.
+
 ## [1.0.0] - 2026-12-07
 
 ### Adicionado
