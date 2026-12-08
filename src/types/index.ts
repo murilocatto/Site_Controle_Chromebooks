@@ -16,6 +16,23 @@ export type LoanReason =
   | 'forgot_home'
   | 'class_single';
 
+export type ReturnCondition =
+  | ''
+  | 'good'
+  | 'damaged'
+  | 'missing_charger'
+  | 'damaged_and_missing_charger';
+
+export interface ReturnContractPayload {
+  condition: ReturnCondition;
+  chargerReturned: boolean | null;
+  notes: string;
+  contractAccepted: boolean;
+  contractVersion: string;
+  signatureDataUrl: string | null;
+  signatureTimestamp?: string | null;
+}
+
 export interface Equipment {
   id: string; // Composite key: "CB-<code>" or "CAR-<code>"
   code: string; // Normalized free alphanumeric code (1 to 40 chars)
@@ -66,6 +83,17 @@ export interface Assignment {
   version?: number;
   photoPath?: string | null;
   signaturePath?: string | null;
+  deliveryContractAccepted?: boolean;
+  deliveryContractVersion?: string;
+  returnCondition?: ReturnCondition;
+  returnChargerReturned?: boolean | null;
+  returnNotes?: string;
+  returnContractAccepted?: boolean;
+  returnContractVersion?: string;
+  returnSignaturePath?: string | null;
+  returnSignatureDataUrl?: string | null;
+  returnSignatureTimestamp?: string | null;
+  returnedBy?: string | null;
 }
 
 export type HistoryAction =

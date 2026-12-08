@@ -3,6 +3,8 @@ import type { Assignment, Equipment } from '../types';
 import {
   buildClassGroups,
   exportByClassExcel,
+  exportFixedDeliveryContractPdf,
+  exportFixedReturnContractPdf,
   exportGeneralExcel,
   fitImageInBox,
   formatLocalDateStamp,
@@ -17,6 +19,28 @@ const writeXlsxFileMock = vi.fn(() => ({ toFile: toFileMock }));
 
 vi.mock('write-excel-file/browser', () => ({
   default: writeXlsxFileMock,
+}));
+
+const pdfSaveMock = vi.fn();
+const pdfTextMock = vi.fn();
+const pdfAddImageMock = vi.fn();
+
+vi.mock('jspdf', () => ({
+  jsPDF: class MockJsPDF {
+    internal = { pageSize: { getWidth: () => 210, getHeight: () => 297 } };
+    setFillColor = vi.fn();
+    rect = vi.fn();
+    setTextColor = vi.fn();
+    setFont = vi.fn();
+    setFontSize = vi.fn();
+    text = pdfTextMock;
+    setDrawColor = vi.fn();
+    roundedRect = vi.fn();
+    splitTextToSize = vi.fn((t: string) => [t]);
+    addImage = pdfAddImageMock;
+    line = vi.fn();
+    save = pdfSaveMock;
+  },
 }));
 
 function makeEquipment(overrides: Partial<Equipment> = {}): Equipment {
@@ -398,5 +422,75 @@ describe('PDF media validation & sheet control chars', () => {
     expect(sheetData[1][0].value).toBe('2');
     expect(sheetData[2][0].value).toBe('1024');
     expect(sheetData[3][0].value).toBe('NXH8YAL001');
+  });
+
+  it('generates 1-page A4 PDFs for exportFixedDeliveryContractPdf and exportFixedReturnContractPdf', async () => {
+    pdfSaveMock.mockClear();
+    pdfTextMock.mockClear();
+    pdfAddImageMock.mockClear();
+
+    const equipments = [
+      makeEquipment({ id: 'CB-NXH8YAL001', code: 'NXH8YAL001', status: 'fixed_in_use' }),
+      makeEquipment({ id: 'CAR-CH10', code: 'CH10', type: 'charger', status: 'fixed_in_use' }),
+    ];
+    const asg = makeAssignment({
+      id: 'asg-contract-1',
+      equipmentId: 'CB-NXH8YAL001',
+      chargerId: 'CAR-CH10',
+      borrowerName: 'Ana Clara Silva',
+      ra: '20260142',
+      classOrSector: '9º Ano A',
+      deliveryContractAccepted: true,
+      deliveryContractVersion: 'v1.0',
+      returnCondition: 'missing_charger',
+      returnChargerReturned: false,
+      returnNotes: 'Carregador não devolvido no ato.',
+      returnContractAccepted: true,
+      returnContractVersion: 'v1.0',
+      returnedAt: '2026-12-08T14:00:00.000Z',
+    });
+
+    await exportFixedDeliveryContractPdf(asg, { equipments, assignments: [asg], history: [] });
+    expect(pdfSaveMock).toHaveBeenCalledWith(
+      expect.stringMatching(/^Anglo_Termo_Entrega_Ana_Clara_Silva_\d{4}-\d{2}-\d{2}\.pdf$/)
+    );
+    expect(pdfTextMock).toHaveBeenCalledWith(
+      'TERMO DE RESPONSABILIDADE E RECEBIMENTO DE CHROMEBOOK FIXO',
+      expect.any(Number),
+      expect.any(Number)
+    );
+    expect(pdfTextMock).toHaveBeenCalledWith(
+      'Chromebook: NXH8YAL001',
+      expect.any(Number),
+      expect.any(Number)
+    );
+    expect(pdfTextMock).toHaveBeenCalledWith(
+      'Confirmação de ciência: Aceito digitalmente (v1.0)',
+      expect.any(Number),
+      expect.any(Number)
+    );
+
+    pdfSaveMock.mockClear();
+    pdfTextMock.mockClear();
+
+    await exportFixedReturnContractPdf(asg, { equipments, assignments: [asg], history: [] });
+    expect(pdfSaveMock).toHaveBeenCalledWith(
+      expect.stringMatching(/^Anglo_Termo_Devolucao_Ana_Clara_Silva_\d{4}-\d{2}-\d{2}\.pdf$/)
+    );
+    expect(pdfTextMock).toHaveBeenCalledWith(
+      'TERMO DE DEVOLUÇÃO DE CHROMEBOOK FIXO',
+      expect.any(Number),
+      expect.any(Number)
+    );
+    expect(pdfTextMock).toHaveBeenCalledWith(
+      'Carregador: CH10 (Não devolvido)',
+      expect.any(Number),
+      expect.any(Number)
+    );
+    expect(pdfTextMock).toHaveBeenCalledWith(
+      'Estado verificado: Sem carregador devolvido',
+      expect.any(Number),
+      expect.any(Number)
+    );
   });
 });

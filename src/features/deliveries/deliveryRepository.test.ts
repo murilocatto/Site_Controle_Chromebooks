@@ -331,6 +331,8 @@ describe('deliveryRepository', () => {
       photoDataUrl: TINY_PNG_DATA_URL,
       signatureDataUrl: TINY_PNG_DATA_URL,
       clientMutationId,
+      deliveryContractAccepted: true,
+      deliveryContractVersion: 'v1.0',
     });
 
     expect(res).toEqual({ ok: true, data: ASG_FIXED_UUID });
@@ -409,5 +411,123 @@ describe('deliveryRepository', () => {
     if (!anonRes.ok) {
       expect(anonRes.error).toMatch(/remover|Storage/i);
     }
+  });
+
+  it('uploads return_signature, calls 10-param return_equipment RPC, and rolls back on RPC failure', async () => {
+    const uploadedPaths: string[] = [];
+    const upload = vi.fn().mockImplementation((path: string) => {
+      uploadedPaths.push(path);
+      return Promise.resolve({ data: { path }, error: null });
+    });
+    const remove = vi.fn().mockResolvedValue({ data: [], error: null });
+    const storageFrom = vi.fn().mockReturnValue({ upload, remove });
+    const rpc = vi
+      .fn()
+      .mockResolvedValueOnce({ data: ASG_FIXED_UUID, error: null })
+      .mockResolvedValueOnce({
+        data: null,
+        error: { code: '40001', message: 'CONFLICT: versão desatualizada.' },
+      });
+
+    const client = {
+      storage: { from: storageFrom },
+      rpc,
+    } as unknown as SupabaseClient;
+
+    const okRes = await returnRemoteEquipment(client, EQ_FIXED_UUID, false, 2, {
+      condition: 'missing_charger',
+      chargerReturned: false,
+      notes: 'Carregador ficou em casa',
+      contractAccepted: true,
+      contractVersion: 'v1.0',
+      signatureDataUrl: TINY_PNG_DATA_URL,
+      signatureTimestamp: '2026-12-08T15:00:00.000Z',
+    });
+
+    expect(okRes).toEqual({ ok: true, data: ASG_FIXED_UUID });
+    expect(uploadedPaths[0]).toMatch(/return_signature\.png$/);
+    expect(rpc).toHaveBeenCalledWith(
+      'return_equipment',
+      expect.objectContaining({
+        p_equipment_id: EQ_FIXED_UUID,
+        p_restore_fixed: false,
+        p_expected_version: 2,
+        p_return_condition: 'missing_charger',
+        p_return_charger_returned: false,
+        p_return_notes: 'Carregador ficou em casa',
+        p_return_contract_accepted: true,
+        p_return_contract_version: 'v1.0',
+        p_return_signature_path: uploadedPaths[0],
+        p_return_signature_timestamp: '2026-12-08T15:00:00.000Z',
+      })
+    );
+
+    const failRes = await returnRemoteEquipment(client, EQ_FIXED_UUID, false, 2, {
+      condition: 'good',
+      chargerReturned: true,
+      notes: '',
+      contractAccepted: true,
+      contractVersion: 'v1.0',
+      signatureDataUrl: TINY_PNG_DATA_URL,
+    });
+
+    expect(failRes.ok).toBe(false);
+    expect(remove).toHaveBeenCalledWith([uploadedPaths[1]]);
+  });
+
+  it('rejects fixed delivery without contract acceptance and rejects malformed returnSignatureDataUrl', async () => {
+    const upload = vi.fn();
+    const storageFrom = vi.fn().mockReturnValue({ upload });
+    const rpc = vi.fn();
+    const client = {
+      storage: { from: storageFrom },
+      rpc,
+    } as unknown as SupabaseClient;
+
+    const badDelivery = await deliverRemoteEquipment(client, {
+      mode: 'fixed',
+      equipmentCode: '005',
+      borrowerName: 'Maria Clara',
+      deliveryContractAccepted: false,
+      deliveryContractVersion: 'v1.0',
+    });
+    expect(badDelivery.ok).toBe(false);
+
+    const badReturnSig = await returnRemoteEquipment(
+      client,
+      EQ_FIXED_UUID,
+      false,
+      2,
+      {
+        condition: 'good',
+        chargerReturned: true,
+        notes: '',
+        contractAccepted: true,
+        contractVersion: 'v1.0',
+        signatureDataUrl: 'https://evil.example/sig.png',
+      },
+      'fixed'
+    );
+    expect(badReturnSig.ok).toBe(false);
+
+    const missingContractReturn = await returnRemoteEquipment(
+      client,
+      EQ_FIXED_UUID,
+      false,
+      2,
+      {
+        condition: 'good',
+        chargerReturned: true,
+        notes: '',
+        contractAccepted: false,
+        contractVersion: 'v1.0',
+        signatureDataUrl: null,
+      },
+      'fixed'
+    );
+    expect(missingContractReturn.ok).toBe(false);
+
+    expect(upload).not.toHaveBeenCalled();
+    expect(rpc).not.toHaveBeenCalled();
   });
 });

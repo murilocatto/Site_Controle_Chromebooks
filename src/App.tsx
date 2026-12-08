@@ -25,12 +25,17 @@ import { EquipmentDetailModal } from './components/EquipmentDetailModal';
 import { InventoryView } from './components/InventoryView';
 import { LoginView } from './components/LoginView';
 import { ReportsView } from './components/ReportsView';
+import { ReturnContractModal } from './components/ReturnContractModal';
 import { SyncConflictModal } from './components/SyncConflictModal';
 import type { AuthActionResult } from './features/auth/authService';
 import { useAuth } from './features/auth/useAuth';
 import type { AuthenticatedStaffUser } from './shared/schemas/auth';
 import { useAppStore } from './store/useAppStore';
-import { ActiveView, Assignment } from './types';
+import { ActiveView, Assignment, ReturnContractPayload } from './types';
+import {
+  exportFixedDeliveryContractPdf,
+  exportFixedReturnContractPdf,
+} from './utils/reports';
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -103,6 +108,8 @@ function AuthenticatedWorkspace({
   const [selectedEquipmentId, setSelectedEquipmentId] = useState<string | null>(null);
   const [editingAssignment, setEditingAssignment] = useState<Assignment | null>(null);
   const [deletingAssignment, setDeletingAssignment] = useState<Assignment | null>(null);
+  const [returningFixedAssignment, setReturningFixedAssignment] =
+    useState<Assignment | null>(null);
   const [accountModalOpen, setAccountModalOpen] = useState(false);
   const [backupModalOpen, setBackupModalOpen] = useState(false);
   const [syncModalOpen, setSyncModalOpen] = useState(false);
@@ -111,6 +118,8 @@ function AuthenticatedWorkspace({
   const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
 
   const handleCloseAccountModal = useCallback(() => setAccountModalOpen(false), []);
+  const handleCloseEquipmentDetail = useCallback(() => setSelectedEquipmentId(null), []);
+  const handleCloseReturnContract = useCallback(() => setReturningFixedAssignment(null), []);
 
   const conflictCount = store.syncQueue.filter((item) => item.status === 'conflict').length;
   const failedCount = store.syncQueue.filter((item) => item.status === 'failed').length;
@@ -207,6 +216,47 @@ function AuthenticatedWorkspace({
     } else if (res.error) {
       showToast(res.error);
     }
+  };
+
+  const handleExportDeliveryContract = async (assignment: Assignment) => {
+    try {
+      await exportFixedDeliveryContractPdf(assignment, {
+        equipments: store.equipments,
+        assignments: store.assignments,
+        history: store.history,
+      });
+    } catch {
+      showToast('Não foi possível gerar o PDF do Termo de Entrega.');
+    }
+  };
+
+  const handleExportReturnContract = async (assignment: Assignment) => {
+    try {
+      await exportFixedReturnContractPdf(assignment, {
+        equipments: store.equipments,
+        assignments: store.assignments,
+        history: store.history,
+      });
+    } catch {
+      showToast('Não foi possível gerar o PDF do Termo de Devolução.');
+    }
+  };
+
+  const handleConfirmFixedReturn = async (
+    equipmentId: string,
+    contract: ReturnContractPayload
+  ) => {
+    const res = await store.returnReserveAndRestoreFixed(equipmentId, false, contract);
+    if (res.ok) {
+      showToast(
+        res.queued
+          ? 'Sem conexão: devolução e termo salvos na fila offline.'
+          : 'Devolução e Termo registrados com sucesso.'
+      );
+    } else if (res.error) {
+      showToast(res.error);
+    }
+    return res;
   };
 
   const handleExportBackup = () => {
@@ -472,6 +522,8 @@ function AuthenticatedWorkspace({
             onOpenEquipment={(eq) => setSelectedEquipmentId(eq.id)}
             onEditAssignment={(asg) => setEditingAssignment(asg)}
             onDeleteAssignmentPrompt={(asg) => setDeletingAssignment(asg)}
+            onRequestFixedReturn={(asg) => setReturningFixedAssignment(asg)}
+            onExportDeliveryContract={handleExportDeliveryContract}
           />
         )}
 
@@ -528,7 +580,8 @@ function AuthenticatedWorkspace({
         equipments={store.equipments}
         assignments={store.assignments}
         history={store.history}
-        onClose={() => setSelectedEquipmentId(null)}
+        hasChildModalOpen={Boolean(returningFixedAssignment || editingAssignment)}
+        onClose={handleCloseEquipmentDetail}
         onReturn={handleReturn}
         onSendMaintenance={async (eqId, note) => {
           const res = await store.sendToMaintenance(eqId, note);
@@ -575,7 +628,19 @@ function AuthenticatedWorkspace({
               : res.error ?? 'Erro ao anonimizar registro.'
           );
         }}
+        onRequestFixedReturn={(asg) => setReturningFixedAssignment(asg)}
+        onExportDeliveryContract={handleExportDeliveryContract}
+        onExportReturnContract={handleExportReturnContract}
         canDelete={user.role === 'admin'}
+      />
+
+      {/* Modal Termo de Devolução (Kit Fixo) */}
+      <ReturnContractModal
+        assignment={returningFixedAssignment}
+        equipments={store.equipments}
+        onClose={handleCloseReturnContract}
+        onConfirmReturn={handleConfirmFixedReturn}
+        onDownloadReturnPdf={handleExportReturnContract}
       />
 
       {/* Modal Escolher o que Excluir (registro, Chromebook e/ou carregador) */}

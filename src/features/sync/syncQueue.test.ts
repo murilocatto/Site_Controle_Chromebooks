@@ -40,6 +40,8 @@ describe('syncQueue', () => {
           mode: 'fixed',
           equipmentCode: '010',
           borrowerName: 'Ana Souza',
+          deliveryContractAccepted: true,
+          deliveryContractVersion: 'v1.0',
         },
       },
     });

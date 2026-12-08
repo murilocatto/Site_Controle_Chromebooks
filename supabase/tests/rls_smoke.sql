@@ -21,7 +21,9 @@ begin
   begin perform public.soft_delete_equipments(array[gen_random_uuid()]); raise exception 'FAIL: anon called soft_delete_equipments'; exception when insufficient_privilege then end;
   begin perform * from public.batch_create_equipments('chromebook', 1, 1, ''); raise exception 'FAIL: anon called batch_create_equipments'; exception when insufficient_privilege then end;
   begin perform public.deliver_equipment('reserve', '001', null, 'Anon Teste'); raise exception 'FAIL: anon called deliver_equipment'; exception when insufficient_privilege then end;
+  begin perform public.deliver_equipment('fixed', '001', null, 'Anon Teste', '', '', '', 'fixed_kit', null, '', null, null, null, null, null, null, true, 'v1.0'); raise exception 'FAIL: anon called deliver_equipment 18-param'; exception when insufficient_privilege then end;
   begin perform public.return_equipment(gen_random_uuid(), true, null); raise exception 'FAIL: anon called return_equipment'; exception when insufficient_privilege then end;
+  begin perform public.return_equipment(gen_random_uuid(), true, null, 'good', true, '', true, 'v1.0', null, null); raise exception 'FAIL: anon called return_equipment 10-param'; exception when insufficient_privilege then end;
   begin perform public.send_to_maintenance(gen_random_uuid(), 'Teste', null); raise exception 'FAIL: anon called send_to_maintenance'; exception when insufficient_privilege then end;
   begin perform public.finish_maintenance(gen_random_uuid(), true, null); raise exception 'FAIL: anon called finish_maintenance'; exception when insufficient_privilege then end;
   begin perform * from public.update_assignment_details(gen_random_uuid(), 'Anon Teste'); raise exception 'FAIL: anon called update_assignment_details'; exception when insufficient_privilege then end;
@@ -84,6 +86,7 @@ declare
   v_fixed_asg_id  uuid;
   v_res_asg_id    uuid;
   v_extra_asg_id  uuid;
+  v_contract_asg_id uuid;
   v_status        text;
   v_version       integer;
   v_borrower      text;
@@ -188,13 +191,24 @@ begin
 
   -- Operator cannot pass path traversal or external URL to deliver_equipment
   begin
-    perform public.deliver_equipment('fixed', '497', null, 'Maria Silva', '1234', '9A', 'student', 'fixed_kit', null, '', '../secret.png');
+    perform public.deliver_equipment('fixed', '497', null, 'Maria Silva', '1234', '9A', 'student', 'fixed_kit', null, '', '../secret.png', null, null, null, null, null, true, 'v1.0');
     raise exception 'FAIL: operator delivered with traversal path';
   exception when invalid_parameter_value then end;
 
   begin
-    perform public.deliver_equipment('fixed', '497', null, 'Maria Silva', '1234', '9A', 'student', 'fixed_kit', null, '', 'https://evil.test/photo.png');
+    perform public.deliver_equipment('fixed', '497', null, 'Maria Silva', '1234', '9A', 'student', 'fixed_kit', null, '', 'https://evil.test/photo.png', null, null, null, null, null, true, 'v1.0');
     raise exception 'FAIL: operator delivered with external URL';
+  exception when invalid_parameter_value then end;
+
+  -- Fixed kit delivery requires contract acceptance and non-empty version (22023)
+  begin
+    perform public.deliver_equipment('fixed', '497', '496', 'Maria Silva', '2026001', '9A', 'student', 'fixed_kit', null, 'Kit entregue');
+    raise exception 'FAIL: fixed deliver_equipment succeeded without delivery contract acceptance';
+  exception when invalid_parameter_value then end;
+
+  begin
+    perform public.deliver_equipment('fixed', '497', '496', 'Maria Silva', '2026001', '9A', 'student', 'fixed_kit', null, 'Kit entregue', null, null, null, null, null, null, true, '   ');
+    raise exception 'FAIL: fixed deliver_equipment succeeded without delivery contract version';
   exception when invalid_parameter_value then end;
 
   -- Operator delivers fixed kit (CB-497 + CAR-496) with valid media path
@@ -212,11 +226,15 @@ begin
     'assignments/11111111-1111-4111-8111-111111111111/photo.png',
     'assignments/11111111-1111-4111-8111-111111111111/signature.png',
     now(),
-    '22222222-2222-4222-8222-222222222222'
+    '22222222-2222-4222-8222-222222222222',
+    null,
+    null,
+    true,
+    'v1.0'
   );
 
   -- Idempotency check: same client_mutation_id returns existing assignment id
-  if public.deliver_equipment('fixed', '497', '496', 'Maria Silva', '2026001', '9A', 'student', 'fixed_kit', null, 'Kit entregue', null, null, null, '22222222-2222-4222-8222-222222222222') <> v_fixed_asg_id then
+  if public.deliver_equipment('fixed', '497', '496', 'Maria Silva', '2026001', '9A', 'student', 'fixed_kit', null, 'Kit entregue', null, null, null, '22222222-2222-4222-8222-222222222222', null, null, true, 'v1.0') <> v_fixed_asg_id then
     raise exception 'FAIL: idempotent deliver_equipment did not return same id';
   end if;
 
@@ -339,6 +357,113 @@ begin
   select borrower_name into v_borrower from public.assignments where id = v_extra_asg_id;
   if v_borrower <> 'TITULAR ANONIMIZADO' then raise exception 'FAIL: expected TITULAR ANONIMIZADO'; end if;
 
+  -- Contract & return_signature path validation, return_equipment with missing charger -> maintenance, and anonymization clearing return_signature_path
+  if not public.is_valid_custody_media_path('assignments/44444444-4444-4444-8444-444444444444/return_signature.png') then
+    raise exception 'FAIL: is_valid_custody_media_path rejected valid return_signature.png';
+  end if;
+  if public.is_valid_custody_media_path('assignments/44444444-4444-4444-8444-444444444444/../return_signature.png') then
+    raise exception 'FAIL: is_valid_custody_media_path accepted traversal return_signature';
+  end if;
+
+  v_contract_asg_id := public.deliver_equipment(
+    'fixed',
+    '492',
+    '491',
+    'Aluno Contrato',
+    '8888',
+    '3EM',
+    'student',
+    'fixed_kit',
+    null,
+    '',
+    null,
+    'assignments/44444444-4444-4444-8444-444444444444/signature.png',
+    now(),
+    null,
+    null,
+    null,
+    true,
+    'v1.0'
+  );
+
+  -- Fixed return_equipment requires contract acceptance, version and return_condition (22023)
+  begin
+    perform public.return_equipment(
+      (select id from public.equipments where type = 'chromebook' and code = '492' and deleted_at is null),
+      false,
+      null,
+      'good',
+      true,
+      '',
+      false,
+      'v1.0',
+      null,
+      null
+    );
+    raise exception 'FAIL: fixed return_equipment succeeded without return contract acceptance';
+  exception when invalid_parameter_value then end;
+
+  begin
+    perform public.return_equipment(
+      (select id from public.equipments where type = 'chromebook' and code = '492' and deleted_at is null),
+      false,
+      null,
+      'good',
+      true,
+      '',
+      true,
+      '   ',
+      null,
+      null
+    );
+    raise exception 'FAIL: fixed return_equipment succeeded without return contract version';
+  exception when invalid_parameter_value then end;
+
+  begin
+    perform public.return_equipment(
+      (select id from public.equipments where type = 'chromebook' and code = '492' and deleted_at is null),
+      false,
+      null,
+      '',
+      true,
+      '',
+      true,
+      'v1.0',
+      null,
+      null
+    );
+    raise exception 'FAIL: fixed return_equipment succeeded without return_condition';
+  exception when invalid_parameter_value then end;
+
+  perform public.return_equipment(
+    (select id from public.equipments where type = 'chromebook' and code = '492' and deleted_at is null),
+    false,
+    null,
+    'missing_charger',
+    false,
+    'Carregador ficou em casa',
+    true,
+    'v1.0',
+    'assignments/44444444-4444-4444-8444-444444444444/return_signature.png',
+    now()
+  );
+  select status into v_status from public.equipments where type = 'charger' and code = '491' and deleted_at is null;
+  if v_status <> 'maintenance' then
+    raise exception 'FAIL: charger 491 expected maintenance when return_charger_returned = false';
+  end if;
+  v_paths := public.anonymize_returned_assignment(v_contract_asg_id);
+  if array_length(v_paths, 1) <> 2 then
+    raise exception 'FAIL: anonymize_returned_assignment expected 2 signature paths, got %', coalesce(array_length(v_paths, 1), 0);
+  end if;
+  select count(*) into v_cnt
+  from public.assignments
+  where id = v_contract_asg_id
+    and return_signature_path is null
+    and return_notes = '';
+  if v_cnt <> 1 then
+    raise exception 'FAIL: anonymize_returned_assignment did not clear return_signature_path and return_notes';
+  end if;
+
   select count(*) into v_cnt
   from public.audit_logs
   where entity = 'assignments'
@@ -350,7 +475,25 @@ begin
       or coalesce(after_data->>'ra', '') = '9999'
     );
   if v_cnt <> 0 then
-    raise exception 'FAIL: audit_logs retained original personal data after anonymize_returned_assignment';
+    raise exception 'FAIL: audit_logs retained original personal data for v_extra_asg_id after anonymize_returned_assignment';
+  end if;
+
+  select count(*) into v_cnt
+  from public.audit_logs
+  where entity = 'assignments'
+    and entity_id = v_contract_asg_id
+    and (
+      coalesce(before_data->>'borrower_name', '') like '%Aluno Contrato%'
+      or coalesce(after_data->>'borrower_name', '') like '%Aluno Contrato%'
+      or coalesce(before_data->>'ra', '') = '8888'
+      or coalesce(after_data->>'ra', '') = '8888'
+      or coalesce(before_data->>'return_notes', '') like '%Carregador ficou em casa%'
+      or coalesce(after_data->>'return_notes', '') like '%Carregador ficou em casa%'
+      or coalesce(before_data->>'return_signature_path', '') like '%return_signature.png%'
+      or coalesce(after_data->>'return_signature_path', '') like '%return_signature.png%'
+    );
+  if v_cnt <> 0 then
+    raise exception 'FAIL: audit_logs retained original contract personal data for v_contract_asg_id after anonymize_returned_assignment';
   end if;
 
   select count(*) into v_cnt
@@ -359,7 +502,16 @@ begin
     and entity_id = v_extra_asg_id
     and after_data->>'borrower_name' = 'TITULAR ANONIMIZADO';
   if v_cnt < 1 then
-    raise exception 'FAIL: expected masked audit_logs entries for anonymized assignment';
+    raise exception 'FAIL: expected masked audit_logs entries for anonymized v_extra_asg_id';
+  end if;
+
+  select count(*) into v_cnt
+  from public.audit_logs
+  where entity = 'assignments'
+    and entity_id = v_contract_asg_id
+    and after_data->>'borrower_name' = 'TITULAR ANONIMIZADO';
+  if v_cnt < 1 then
+    raise exception 'FAIL: expected masked audit_logs entries for anonymized v_contract_asg_id';
   end if;
 
   -- Admin soft_delete_assignment releases CB-497 back to available

@@ -4,15 +4,21 @@ import {
   ArrowLeftRight,
   CheckCircle2,
   Edit3,
+  FileText,
   Laptop,
   Plus,
   QrCode,
   RotateCcw,
   Search,
+  ShieldCheck,
   Trash2,
   UserCheck,
   X,
 } from 'lucide-react';
+import {
+  FIXED_CONTRACT_VERSION,
+  FIXED_DELIVERY_CONTRACT,
+} from '../features/deliveries/contractTemplates';
 import {
   isValidEquipmentCode,
   MAX_EQUIPMENT_CODE_LENGTH,
@@ -56,6 +62,8 @@ interface DeliveryFormViewProps {
   onOpenEquipment: (eq: Equipment) => void;
   onEditAssignment: (asg: Assignment) => void;
   onDeleteAssignmentPrompt: (asg: Assignment) => void;
+  onRequestFixedReturn?: (asg: Assignment) => void;
+  onExportDeliveryContract?: (asg: Assignment) => Promise<void> | void;
 }
 
 type ScannerTarget = 'chrome' | 'charger' | 'linkedFixed' | null;
@@ -70,9 +78,12 @@ export const DeliveryFormView: React.FC<DeliveryFormViewProps> = ({
   onOpenEquipment,
   onEditAssignment,
   onDeleteAssignmentPrompt,
+  onRequestFixedReturn,
+  onExportDeliveryContract,
 }) => {
   const [isFormOpen, setIsFormOpen] = useState(false);
   const formHeadingRef = useRef<HTMLHeadingElement | null>(null);
+  const contractCheckboxRef = useRef<HTMLInputElement | null>(null);
   const shouldFocusFormRef = useRef(false);
 
   const [equipmentCode, setEquipmentCode] = useState('');
@@ -89,10 +100,13 @@ export const DeliveryFormView: React.FC<DeliveryFormViewProps> = ({
   const [selectedFixedOwnerId, setSelectedFixedOwnerId] = useState('');
   const [photoDataUrl, setPhotoDataUrl] = useState<string | null>(null);
   const [signatureDataUrl, setSignatureDataUrl] = useState<string | null>(null);
+  const [deliveryContractAccepted, setDeliveryContractAccepted] = useState(false);
+  const [contractError, setContractError] = useState<string | null>(null);
 
   const [scannerTarget, setScannerTarget] = useState<ScannerTarget>(null);
   const [submitting, setSubmitting] = useState(false);
   const [returningId, setReturningId] = useState<string | null>(null);
+  const [exportingPdfId, setExportingPdfId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{
     type: 'success' | 'error';
     text: string;
@@ -195,11 +209,25 @@ export const DeliveryFormView: React.FC<DeliveryFormViewProps> = ({
     setSelectedFixedOwnerId('');
     setPhotoDataUrl(null);
     setSignatureDataUrl(null);
+    setDeliveryContractAccepted(false);
+    setContractError(null);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (submitting) return;
+    if (mode === 'fixed' && !deliveryContractAccepted) {
+      setContractError(
+        'Confirme a ciência do Termo de Entrega para registrar o Kit Fixo.'
+      );
+      contractCheckboxRef.current?.focus();
+      contractCheckboxRef.current?.scrollIntoView?.({
+        behavior: 'smooth',
+        block: 'center',
+      });
+      return;
+    }
+    setContractError(null);
     setSubmitting(true);
     setFeedback(null);
 
@@ -218,6 +246,8 @@ export const DeliveryFormView: React.FC<DeliveryFormViewProps> = ({
         reason: mode === 'fixed' ? 'fixed_kit' : reason,
         linkedFixedCode:
           mode === 'reserve' && reason === 'fixed_broken' ? linkedFixedCode : undefined,
+        deliveryContractAccepted: mode === 'fixed' ? deliveryContractAccepted : false,
+        deliveryContractVersion: mode === 'fixed' ? FIXED_CONTRACT_VERSION : '',
       });
 
       if (!res.ok) {
@@ -253,6 +283,16 @@ export const DeliveryFormView: React.FC<DeliveryFormViewProps> = ({
       await onReturnEquipment(equipmentId, restoreFixed);
     } finally {
       setReturningId(null);
+    }
+  };
+
+  const handleExportDeliveryClick = async (asg: Assignment) => {
+    if (!onExportDeliveryContract || exportingPdfId) return;
+    setExportingPdfId(asg.id);
+    try {
+      await onExportDeliveryContract(asg);
+    } finally {
+      setExportingPdfId(null);
     }
   };
 
@@ -384,8 +424,18 @@ export const DeliveryFormView: React.FC<DeliveryFormViewProps> = ({
                   : 'Novo Empréstimo Diário / Reserva'}
               </h3>
               <p className="text-xs text-slate-600">
-                Atendimento sem travas: apenas <strong>Código do Chromebook</strong> e{' '}
-                <strong>Nome</strong> são obrigatórios na hora.
+                {mode === 'fixed' ? (
+                  <>
+                    Informe o <strong>Código do Chromebook</strong>, o{' '}
+                    <strong>Nome do titular</strong> e confirme o{' '}
+                    <strong>Termo de Entrega</strong>.
+                  </>
+                ) : (
+                  <>
+                    Atendimento sem travas: apenas <strong>Código do Chromebook</strong> e{' '}
+                    <strong>Nome</strong> são obrigatórios na hora.
+                  </>
+                )}
               </p>
             </div>
 
@@ -680,6 +730,65 @@ export const DeliveryFormView: React.FC<DeliveryFormViewProps> = ({
               <SignaturePad value={signatureDataUrl} onChange={setSignatureDataUrl} />
             </div>
 
+            {mode === 'fixed' && (
+              <div className="space-y-3 rounded-2xl border border-slate-200 bg-slate-50 p-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <ShieldCheck
+                      className="h-4 w-4 shrink-0 text-anglo-navy"
+                      aria-hidden="true"
+                    />
+                    <div>
+                      <h4 className="text-xs font-extrabold text-anglo-navy">
+                        Contrato / Termo de Entrega (Kit Fixo)
+                      </h4>
+                      <p className="text-[11px] font-semibold text-slate-700">
+                        {FIXED_DELIVERY_CONTRACT.title}
+                      </p>
+                    </div>
+                  </div>
+                  <span className="rounded-full bg-white px-2.5 py-0.5 text-[11px] font-bold text-slate-700">
+                    Versão {FIXED_CONTRACT_VERSION}
+                  </span>
+                </div>
+
+                <ol className="list-decimal space-y-1.5 pl-4 text-xs leading-relaxed text-slate-700">
+                  {FIXED_DELIVERY_CONTRACT.clauses.map((clause, index) => (
+                    <li key={index}>{clause}</li>
+                  ))}
+                </ol>
+
+                <label
+                  htmlFor="delivery-contract-accepted"
+                  className="flex min-h-[44px] cursor-pointer items-center gap-3 rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-xs font-bold text-slate-900"
+                >
+                  <input
+                    ref={contractCheckboxRef}
+                    id="delivery-contract-accepted"
+                    type="checkbox"
+                    checked={deliveryContractAccepted}
+                    onChange={(e) => {
+                      setDeliveryContractAccepted(e.target.checked);
+                      if (e.target.checked) setContractError(null);
+                    }}
+                    className="h-5 w-5 shrink-0 scroll-mt-28 rounded border-slate-400 text-anglo-navy focus:ring-2 focus:ring-anglo-blue/20"
+                  />
+                  <span>
+                    Li e concordo com o Termo de Responsabilidade e Recebimento do Chromebook Fixo.
+                  </span>
+                </label>
+
+                {contractError && (
+                  <p
+                    role="alert"
+                    className="rounded-xl border border-rose-300 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-900"
+                  >
+                    {contractError}
+                  </p>
+                )}
+              </div>
+            )}
+
             <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-4">
               <p className="text-xs text-slate-600">
                 Campos vazios ganham tags discretas (ex.: <em>Falta RA</em>,{' '}
@@ -838,6 +947,18 @@ export const DeliveryFormView: React.FC<DeliveryFormViewProps> = ({
                     </div>
 
                     <div className="flex flex-wrap gap-2">
+                      {mode === 'fixed' && onExportDeliveryContract && (
+                        <button
+                          type="button"
+                          disabled={exportingPdfId === asg.id}
+                          onClick={() => void handleExportDeliveryClick(asg)}
+                          className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50 px-3.5 py-2 text-xs font-bold text-anglo-navy transition hover:bg-blue-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-anglo-navy disabled:opacity-50"
+                        >
+                          <FileText className="h-3.5 w-3.5" aria-hidden="true" />
+                          {exportingPdfId === asg.id ? 'Gerando PDF...' : 'Termo Entrega (PDF)'}
+                        </button>
+                      )}
+
                       <button
                         type="button"
                         onClick={() => onEditAssignment(asg)}
@@ -871,7 +992,13 @@ export const DeliveryFormView: React.FC<DeliveryFormViewProps> = ({
                         <button
                           type="button"
                           disabled={returningId !== null}
-                          onClick={() => void handleReturnClick(asg.equipmentId, false)}
+                          onClick={() => {
+                            if (mode === 'fixed' && onRequestFixedReturn) {
+                              onRequestFixedReturn(asg);
+                            } else {
+                              void handleReturnClick(asg.equipmentId, false);
+                            }
+                          }}
                           className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50 px-3.5 py-2 text-xs font-bold text-emerald-900 transition hover:bg-emerald-100 disabled:opacity-50"
                         >
                           <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
