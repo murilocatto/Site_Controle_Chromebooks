@@ -352,10 +352,10 @@ export const DeliveryFormView: React.FC<DeliveryFormViewProps> = ({
       {/* Cabeçalho da página */}
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-slate-950 dark:text-slate-50">
+          <h1 className="text-2xl font-bold tracking-tight text-[#161513] dark:text-[#F3F1EC]">
             {mode === 'fixed' ? 'Kits fixos' : 'Reservas'}
           </h1>
-          <p className="mt-0.5 text-sm tabular-nums text-slate-600 dark:text-slate-400">
+          <p className="mt-0.5 text-sm tabular-nums text-[#57534E] dark:text-[#9CA3AF]">
             {activeList.length} {mode === 'fixed' ? 'em uso anual' : 'empréstimo(s) ativo(s)'}
           </p>
         </div>
@@ -367,8 +367,8 @@ export const DeliveryFormView: React.FC<DeliveryFormViewProps> = ({
           aria-controls="delivery-form-panel"
           className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-lg px-4 text-sm font-medium transition-colors duration-150 active:scale-[0.98] ${
             isFormOpen
-              ? 'border border-slate-300 bg-white text-slate-800 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700'
-              : 'bg-anglo-navy text-white shadow-[0_1px_2px_rgba(15,23,42,0.12)] hover:bg-anglo-blue dark:bg-blue-600 dark:hover:bg-blue-500'
+              ? 'border border-[#D3CEC5] bg-white text-[#161513] hover:bg-[#FAF8F4] dark:border-[#2E3746] dark:bg-[#1C222D] dark:text-[#F3F1EC] dark:hover:bg-[#252D3B]'
+              : 'bg-[#0B1F3A] text-white hover:bg-[#163A6B] dark:bg-[#2B7CD3] dark:hover:bg-[#3B8CE3]'
           }`}
         >
           {isFormOpen ? (
@@ -414,27 +414,27 @@ export const DeliveryFormView: React.FC<DeliveryFormViewProps> = ({
         <section
           id="delivery-form-panel"
           aria-labelledby="delivery-form-heading"
-          className="rounded-xl border border-slate-200/90 bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] dark:border-slate-800 dark:bg-slate-900 sm:p-6"
+          className="rounded-xl border border-[#E4DFD6] bg-white p-5 dark:border-[#242B37] dark:bg-[#151921] sm:p-6"
         >
-          <div className="mb-5 flex flex-wrap items-center justify-between gap-3 border-b border-slate-200/80 pb-4 dark:border-slate-800">
+          <div className="mb-5 flex flex-wrap items-center justify-between gap-3 border-b border-[#ECE7DE] pb-4 dark:border-[#242B37]">
             <h2
               id="delivery-form-heading"
               ref={formHeadingRef}
               tabIndex={-1}
-              className="text-base font-semibold text-slate-950 focus:outline-none dark:text-slate-50"
+              className="text-base font-semibold text-[#161513] focus:outline-none dark:text-[#F3F1EC]"
             >
               {mode === 'fixed' ? 'Entregar kit fixo' : 'Emprestar reserva'}
             </h2>
 
             {availableChromesHint.length > 0 && (
               <div className="flex flex-wrap items-center gap-1.5 text-xs">
-                <span className="text-slate-500 dark:text-slate-400">Disponíveis:</span>
+                <span className="text-[#57534E] dark:text-[#9CA3AF]">Disponíveis:</span>
                 {availableChromesHint.map((c) => (
                   <button
                     key={c.id}
                     type="button"
                     onClick={() => setEquipmentCode(c.code)}
-                    className="inline-flex min-h-[34px] items-center justify-center rounded-md border border-slate-200 bg-slate-50 px-2 font-mono text-xs font-medium text-slate-800 hover:border-anglo-primary hover:bg-white hover:text-anglo-navy dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:border-blue-500 dark:hover:text-white"
+                    className="inline-flex min-h-[34px] items-center justify-center rounded-md border border-[#E4DFD6] bg-[#FAF8F4] px-2 font-mono text-xs font-medium text-[#161513] hover:border-[#005490] hover:bg-white hover:text-[#0B1F3A] dark:border-[#2E3746] dark:bg-[#1C222D] dark:text-[#E5E3DD] dark:hover:border-[#38BDF8] dark:hover:text-white"
                   >
                     {c.code}
                   </button>
@@ -468,8 +468,8 @@ export const DeliveryFormView: React.FC<DeliveryFormViewProps> = ({
                       onClick={() => setReason(val)}
                       className={`min-h-[44px] rounded-lg border px-3.5 text-left text-xs font-medium transition-colors duration-150 ${
                         reason === val
-                          ? 'border-anglo-navy bg-anglo-navy text-white dark:border-blue-600 dark:bg-blue-600'
-                          : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700'
+                          ? 'border-[#0B1F3A] bg-[#0B1F3A] text-white dark:border-[#2B7CD3] dark:bg-[#2B7CD3]'
+                          : 'border-[#D3CEC5] bg-white text-[#161513] hover:bg-[#FAF8F4] dark:border-[#2E3746] dark:bg-[#1C222D] dark:text-[#E5E3DD] dark:hover:bg-[#252D3B]'
                       }`}
                     >
                       {label}
@@ -803,18 +803,18 @@ export const DeliveryFormView: React.FC<DeliveryFormViewProps> = ({
               </div>
             )}
 
-            <div className="flex flex-wrap items-center justify-end gap-2 border-t border-slate-200 pt-4 dark:border-slate-800">
+            <div className="flex flex-wrap items-center justify-end gap-2 border-t border-[#ECE7DE] pt-4 dark:border-[#242B37]">
               <button
                 type="button"
                 onClick={() => setIsFormOpen(false)}
-                className="inline-flex min-h-[44px] items-center justify-center rounded-lg border border-slate-300 bg-white px-4 text-sm font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+                className="inline-flex min-h-[44px] items-center justify-center rounded-lg border border-[#D3CEC5] bg-white px-4 text-sm font-medium text-[#161513] hover:bg-[#FAF8F4] dark:border-[#2E3746] dark:bg-[#1C222D] dark:text-[#E5E3DD] dark:hover:bg-[#252D3B]"
               >
                 Cancelar
               </button>
               <button
                 type="submit"
                 disabled={submitting || Boolean(chromeConflict) || Boolean(chargerConflict)}
-                className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-anglo-navy px-5 text-sm font-medium text-white transition-colors duration-150 hover:bg-anglo-blue active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 dark:bg-blue-600 dark:hover:bg-blue-500"
+                className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-[#0B1F3A] px-5 text-sm font-medium text-white transition-colors duration-150 hover:bg-[#163A6B] active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 dark:bg-[#2B7CD3] dark:hover:bg-[#3B8CE3]"
               >
                 {submitting
                   ? 'Salvando…'
@@ -831,7 +831,7 @@ export const DeliveryFormView: React.FC<DeliveryFormViewProps> = ({
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <div className="relative w-full sm:max-w-sm">
           <Search
-            className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400 dark:text-slate-500"
+            className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#78716C] dark:text-[#6B7280]"
             aria-hidden="true"
           />
           <input
@@ -842,14 +842,14 @@ export const DeliveryFormView: React.FC<DeliveryFormViewProps> = ({
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
             placeholder="Buscar nome, RA, turma ou código…"
-            className="min-h-[44px] w-full rounded-lg border border-slate-300 bg-white pl-9 pr-9 text-sm text-slate-900 placeholder:text-slate-400 focus:border-anglo-primary focus:outline-none focus:ring-2 focus:ring-anglo-primary/20 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:placeholder:text-slate-500"
+            className="min-h-[44px] w-full rounded-lg border border-[#D3CEC5] bg-white pl-9 pr-9 text-sm text-[#161513] placeholder:text-[#78716C] focus:border-[#005490] focus:outline-none focus:ring-2 focus:ring-[#005490]/20 dark:border-[#2E3746] dark:bg-[#151921] dark:text-[#F3F1EC] dark:placeholder:text-[#6B7280] dark:focus:border-[#38BDF8] dark:focus:ring-[#38BDF8]/20"
           />
           {searchTerm && (
             <button
               type="button"
               onClick={() => setSearchTerm('')}
               aria-label="Limpar busca"
-              className="absolute right-1 top-1/2 inline-flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-md text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+              className="absolute right-1 top-1/2 inline-flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-md text-[#78716C] hover:bg-[#EDEAE3] hover:text-[#161513] dark:text-[#9CA3AF] dark:hover:bg-[#1C222D] dark:hover:text-[#F3F1EC]"
             >
               <X className="h-3.5 w-3.5" aria-hidden="true" />
             </button>
@@ -862,8 +862,8 @@ export const DeliveryFormView: React.FC<DeliveryFormViewProps> = ({
           onClick={() => setOnlyIncomplete((v) => !v)}
           className={`inline-flex min-h-[44px] items-center justify-center rounded-lg border px-3.5 text-xs font-medium transition-colors duration-150 ${
             onlyIncomplete
-              ? 'border-amber-300 bg-amber-50 text-amber-900 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
-              : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700'
+              ? 'border-amber-300 bg-amber-50 text-amber-900 dark:border-amber-500/40 dark:bg-amber-500/15 dark:text-amber-300'
+              : 'border-[#D3CEC5] bg-white text-[#161513] hover:bg-[#FAF8F4] dark:border-[#2E3746] dark:bg-[#1C222D] dark:text-[#E5E3DD] dark:hover:bg-[#252D3B]'
           }`}
         >
           Só cadastros pendentes
@@ -872,7 +872,7 @@ export const DeliveryFormView: React.FC<DeliveryFormViewProps> = ({
 
       {/* Lista em linhas */}
       {activeList.length === 0 ? (
-        <div className="rounded-xl border border-slate-200 bg-white py-10 text-center text-sm text-slate-500 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-400">
+        <div className="rounded-xl border border-[#E4DFD6] bg-white py-10 text-center text-sm text-[#57534E] dark:border-[#242B37] dark:bg-[#151921] dark:text-[#9CA3AF]">
           <p>Nenhum registro encontrado.</p>
           {(searchTerm.trim() || onlyIncomplete) && (
             <button
@@ -881,14 +881,14 @@ export const DeliveryFormView: React.FC<DeliveryFormViewProps> = ({
                 setSearchTerm('');
                 setOnlyIncomplete(false);
               }}
-              className="mt-3 inline-flex min-h-[44px] items-center rounded-lg border border-slate-300 bg-white px-3.5 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+              className="mt-3 inline-flex min-h-[44px] items-center rounded-lg border border-[#D3CEC5] bg-white px-3.5 text-xs font-medium text-[#161513] hover:bg-[#FAF8F4] dark:border-[#2E3746] dark:bg-[#1C222D] dark:text-[#E5E3DD] dark:hover:bg-[#252D3B]"
             >
               Limpar filtros
             </button>
           )}
         </div>
       ) : (
-        <div className="divide-y divide-slate-200/80 overflow-hidden rounded-xl border border-slate-200/90 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)] dark:divide-slate-800 dark:border-slate-800 dark:bg-slate-900">
+        <div className="divide-y divide-[#ECE7DE] overflow-hidden rounded-xl border border-[#E4DFD6] bg-white dark:divide-[#242B37] dark:border-[#242B37] dark:bg-[#151921]">
           {activeList.map((asg) => {
             const eq = equipmentById.get(asg.equipmentId);
             const linkedFixedEq = asg.linkedFixedEquipmentId
@@ -902,22 +902,22 @@ export const DeliveryFormView: React.FC<DeliveryFormViewProps> = ({
             return (
               <div
                 key={asg.id}
-                className="flex flex-col gap-3 px-4 py-3.5 transition-colors duration-150 hover:bg-slate-50/70 dark:hover:bg-slate-800/60 lg:flex-row lg:items-center lg:justify-between"
+                className="flex flex-col gap-3 px-4 py-3.5 transition-colors duration-150 hover:bg-[#FAF8F4] dark:hover:bg-[#1C222D]/60 lg:flex-row lg:items-center lg:justify-between"
               >
                 <div className="min-w-0 space-y-1">
                   <div className="flex flex-wrap items-center gap-2">
                     <button
                       type="button"
                       onClick={() => eq && onOpenEquipment(eq)}
-                      className="inline-flex min-h-[32px] items-center rounded-md bg-slate-100 px-2 font-mono text-xs font-semibold text-anglo-navy hover:bg-slate-200 dark:bg-slate-800 dark:text-blue-300 dark:hover:bg-slate-700"
+                      className="inline-flex min-h-[32px] items-center rounded-md border border-[#E4DFD6] bg-[#FAF8F4] px-2 font-mono text-xs font-semibold text-[#0B1F3A] hover:bg-[#EDEAE3] dark:border-[#2E3746] dark:bg-[#1C222D] dark:text-[#7DD3FC] dark:hover:bg-[#252D3B]"
                     >
                       {extractEquipmentCode(asg.equipmentId)}
                     </button>
-                    <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                    <h3 className="text-sm font-semibold text-[#161513] dark:text-[#F3F1EC]">
                       {asg.borrowerName}
                     </h3>
                     {asg.chargerId && (
-                      <span className="font-mono text-xs text-slate-500 dark:text-slate-400">
+                      <span className="font-mono text-xs text-[#57534E] dark:text-[#9CA3AF]">
                         Carregador {extractEquipmentCode(asg.chargerId)}
                       </span>
                     )}
@@ -931,13 +931,13 @@ export const DeliveryFormView: React.FC<DeliveryFormViewProps> = ({
                       </span>
                     )}
                     {mode === 'reserve' && (
-                      <span className="text-xs text-slate-500 dark:text-slate-400">
+                      <span className="text-xs text-[#57534E] dark:text-[#9CA3AF]">
                         {getReasonLabel(asg.reason)}
                       </span>
                     )}
                   </div>
 
-                  <p className="text-xs tabular-nums text-slate-600 dark:text-slate-400">
+                  <p className="text-xs tabular-nums text-[#57534E] dark:text-[#9CA3AF]">
                     {getProfileLabel(asg.profile)}
                     {asg.ra ? `, RA ${asg.ra}` : ''}
                     {asg.classOrSector ? `, ${asg.classOrSector}` : ''} —{' '}
@@ -950,7 +950,7 @@ export const DeliveryFormView: React.FC<DeliveryFormViewProps> = ({
                     </p>
                   )}
                   {linkedReserveEq && (
-                    <p className="text-xs font-medium text-amber-800 dark:text-amber-400">
+                    <p className="text-xs font-medium text-amber-800 dark:text-amber-300">
                       Usando reserva {linkedReserveEq.code} durante manutenção
                     </p>
                   )}
@@ -964,7 +964,7 @@ export const DeliveryFormView: React.FC<DeliveryFormViewProps> = ({
                       type="button"
                       disabled={exportingPdfId === asg.id}
                       onClick={() => void handleExportDeliveryClick(asg)}
-                      className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+                      className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-[#D3CEC5] bg-white px-3 text-xs font-medium text-[#161513] hover:bg-[#FAF8F4] disabled:opacity-50 dark:border-[#2E3746] dark:bg-[#1C222D] dark:text-[#E5E3DD] dark:hover:bg-[#252D3B]"
                     >
                       <FileText className="h-3.5 w-3.5" aria-hidden="true" />
                       {exportingPdfId === asg.id ? 'Gerando…' : 'Termo PDF'}
@@ -974,7 +974,7 @@ export const DeliveryFormView: React.FC<DeliveryFormViewProps> = ({
                   <button
                     type="button"
                     onClick={() => onEditAssignment(asg)}
-                    className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+                    className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-[#D3CEC5] bg-white px-3 text-xs font-medium text-[#161513] hover:bg-[#FAF8F4] dark:border-[#2E3746] dark:bg-[#1C222D] dark:text-[#E5E3DD] dark:hover:bg-[#252D3B]"
                   >
                     <Edit3 className="h-3.5 w-3.5" aria-hidden="true" />
                     Editar
@@ -985,7 +985,7 @@ export const DeliveryFormView: React.FC<DeliveryFormViewProps> = ({
                       type="button"
                       disabled={returningId !== null}
                       onClick={() => void handleReturnClick(asg.equipmentId, true)}
-                      className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-anglo-navy px-3 text-xs font-medium text-white hover:bg-anglo-blue disabled:opacity-50 dark:bg-blue-600 dark:hover:bg-blue-500"
+                      className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-[#0B1F3A] px-3 text-xs font-medium text-white hover:bg-[#163A6B] disabled:opacity-50 dark:bg-[#2B7CD3] dark:hover:bg-[#3B8CE3]"
                     >
                       <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
                       Restaurar fixo
@@ -995,7 +995,7 @@ export const DeliveryFormView: React.FC<DeliveryFormViewProps> = ({
                       type="button"
                       disabled={returningId !== null}
                       onClick={() => void handleReturnClick(linkedReserveEq.id, true)}
-                      className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-anglo-navy px-3 text-xs font-medium text-white hover:bg-anglo-blue disabled:opacity-50 dark:bg-blue-600 dark:hover:bg-blue-500"
+                      className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-[#0B1F3A] px-3 text-xs font-medium text-white hover:bg-[#163A6B] disabled:opacity-50 dark:bg-[#2B7CD3] dark:hover:bg-[#3B8CE3]"
                     >
                       <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
                       Restaurar fixo
@@ -1011,7 +1011,7 @@ export const DeliveryFormView: React.FC<DeliveryFormViewProps> = ({
                           void handleReturnClick(asg.equipmentId, false);
                         }
                       }}
-                      className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 text-xs font-medium text-emerald-900 hover:bg-emerald-100 disabled:opacity-50 dark:border-emerald-800/70 dark:bg-emerald-950/60 dark:text-emerald-300 dark:hover:bg-emerald-950"
+                      className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-teal-200 bg-teal-50/90 px-3 text-xs font-medium text-teal-900 hover:bg-teal-100 disabled:opacity-50 dark:border-teal-500/30 dark:bg-teal-500/15 dark:text-teal-300 dark:hover:bg-teal-500/25"
                     >
                       <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
                       Devolver
@@ -1023,7 +1023,7 @@ export const DeliveryFormView: React.FC<DeliveryFormViewProps> = ({
                       type="button"
                       aria-label={`Excluir registro de ${asg.borrowerName}`}
                       onClick={() => onDeleteAssignmentPrompt(asg)}
-                      className="inline-flex min-h-[40px] min-w-[40px] items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-400 hover:border-rose-200 hover:bg-rose-50 hover:text-rose-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-500 dark:hover:border-rose-800 dark:hover:bg-rose-950/60 dark:hover:text-rose-400"
+                      className="inline-flex min-h-[40px] min-w-[40px] items-center justify-center rounded-lg border border-[#E4DFD6] bg-white text-[#78716C] hover:border-rose-200 hover:bg-rose-50 hover:text-rose-700 dark:border-[#2E3746] dark:bg-[#1C222D] dark:text-[#6B7280] dark:hover:border-rose-500/40 dark:hover:bg-rose-500/15 dark:hover:text-rose-300"
                     >
                       <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                     </button>

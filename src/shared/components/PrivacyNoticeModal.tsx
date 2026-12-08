@@ -23,16 +23,16 @@ export const PrivacyNoticeModal: React.FC<PrivacyNoticeModalProps> = ({ open, on
           <button
             type="button"
             onClick={onClose}
-            className="inline-flex min-h-[44px] items-center justify-center rounded-lg bg-anglo-navy px-5 py-2 text-xs font-medium text-white transition-colors duration-150 hover:bg-anglo-blue active:scale-[0.98] dark:bg-blue-600 dark:hover:bg-blue-500"
+            className="inline-flex min-h-[44px] items-center justify-center rounded-lg bg-[#0B1F3A] px-5 py-2 text-xs font-medium text-white transition-colors duration-150 hover:bg-[#163A6B] active:scale-[0.98] dark:bg-[#2B7CD3] dark:hover:bg-[#3B8CE3]"
           >
             Entendi
           </button>
         </div>
       }
     >
-      <div className="space-y-4 text-xs leading-relaxed text-slate-700 dark:text-slate-300">
-        <div className="flex items-start gap-2.5 rounded-lg border border-emerald-200 bg-emerald-50 p-3.5 text-emerald-950 dark:border-emerald-800/70 dark:bg-emerald-950/40 dark:text-emerald-200">
-          <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-emerald-700 dark:text-emerald-400" aria-hidden="true" />
+      <div className="space-y-4 text-xs leading-relaxed text-[#57534E] dark:text-[#9CA3AF]">
+        <div className="flex items-start gap-2.5 rounded-lg border border-teal-200 bg-teal-50/80 p-3.5 text-teal-950 dark:border-teal-500/30 dark:bg-teal-500/15 dark:text-teal-200">
+          <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-teal-700 dark:text-teal-400" aria-hidden="true" />
           <p>
             O <strong>Anglo ChromeControl</strong> é de uso exclusivo da equipe de TI para
             gestão patrimonial de Chromebooks e carregadores escolares, seguindo a Lei Geral de
@@ -42,7 +42,7 @@ export const PrivacyNoticeModal: React.FC<PrivacyNoticeModalProps> = ({ open, on
         </div>
 
         <section className="space-y-1.5">
-          <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">1. Finalidade e minimização</h3>
+          <h3 className="text-sm font-semibold text-[#161513] dark:text-[#F3F1EC]">1. Finalidade e minimização</h3>
           <p>
             Coletamos apenas os dados estritamente necessários para identificar a guarda do
             equipamento escolar: nome do titular, RA, turma/setor, foto de conferência e assinatura
@@ -52,7 +52,7 @@ export const PrivacyNoticeModal: React.FC<PrivacyNoticeModalProps> = ({ open, on
         </section>
 
         <section className="space-y-1.5">
-          <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">2. Armazenamento e acesso</h3>
+          <h3 className="text-sm font-semibold text-[#161513] dark:text-[#F3F1EC]">2. Armazenamento e acesso</h3>
           <p>
             Fotos e assinaturas são guardadas em armazenamento privado sem links públicos,
             acessíveis apenas por membros ativos autenticados via URLs temporárias de 60 segundos.
@@ -61,7 +61,7 @@ export const PrivacyNoticeModal: React.FC<PrivacyNoticeModalProps> = ({ open, on
         </section>
 
         <section className="space-y-1.5">
-          <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">3. Retenção e direitos do titular</h3>
+          <h3 className="text-sm font-semibold text-[#161513] dark:text-[#F3F1EC]">3. Retenção e direitos do titular</h3>
           <p>
             Após a devolução do equipamento, as mídias vinculadas possuem prazo de retenção de{' '}
             <strong>180 dias</strong> para eventual revisão técnica e conferência contratual,

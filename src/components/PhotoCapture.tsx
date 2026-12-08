@@ -262,13 +262,13 @@ export const PhotoCapture: React.FC<PhotoCaptureProps> = ({
           </div>
         </div>
       ) : (
-        <div className="flex flex-wrap gap-2 rounded-xl border border-dashed border-slate-300 bg-slate-50 p-3 dark:border-slate-700 dark:bg-slate-900/60">
+        <div className="flex flex-wrap gap-2 rounded-xl border border-dashed border-[#D3CEC5] bg-[#FAF8F4] p-3 dark:border-[#2E3746] dark:bg-[#11151C]">
           <button
             type="button"
             disabled={disabled || busy}
             onClick={handleOpenLiveCamera}
             aria-label="Abrir câmera"
-            className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-anglo-navy px-4 py-2.5 text-xs font-medium text-white transition hover:bg-anglo-blue disabled:opacity-50 dark:bg-blue-600 dark:hover:bg-blue-500"
+            className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-[#0B1F3A] px-4 py-2.5 text-xs font-medium text-white transition hover:bg-[#163A6B] disabled:opacity-50 dark:bg-[#2B7CD3] dark:hover:bg-[#3B8CE3]"
           >
             <Camera className="h-4 w-4" aria-hidden="true" />
             Abrir Câmera
@@ -278,7 +278,7 @@ export const PhotoCapture: React.FC<PhotoCaptureProps> = ({
             disabled={disabled || busy}
             onClick={() => galleryInputRef.current?.click()}
             aria-label="Enviar foto da galeria"
-            className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-xs font-medium text-slate-700 transition-colors duration-150 hover:bg-slate-100 active:scale-[0.98] disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+            className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-[#D3CEC5] bg-white px-4 py-2.5 text-xs font-medium text-[#161513] transition-colors duration-150 hover:bg-[#EDEAE3] active:scale-[0.98] disabled:opacity-50 dark:border-[#2E3746] dark:bg-[#1C222D] dark:text-[#E5E3DD] dark:hover:bg-[#252D3B]"
           >
             <ImagePlus className="h-4 w-4" aria-hidden="true" />
             {busy ? 'Processando…' : 'Enviar da Galeria'}
