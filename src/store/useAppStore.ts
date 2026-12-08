@@ -108,6 +108,17 @@ const backupAssignmentSchema = z.object({
   returnedAt: z.string().max(50).nullable(),
   deliveredBy: z.string().max(120),
   active: z.boolean(),
+  deliveryContractAccepted: z.boolean().optional(),
+  deliveryContractVersion: z.string().max(20).optional(),
+  returnCondition: z
+    .enum(['', 'good', 'damaged', 'missing_charger', 'damaged_and_missing_charger'])
+    .optional(),
+  returnChargerReturned: z.boolean().nullable().optional(),
+  returnNotes: z.string().max(500).optional(),
+  returnContractAccepted: z.boolean().optional(),
+  returnContractVersion: z.string().max(20).optional(),
+  returnSignatureDataUrl: safeDataImageUrlSchema.optional(),
+  returnSignatureTimestamp: z.string().max(50).nullable().optional(),
 });
 
 const backupPayloadSchema = z.object({
@@ -122,6 +133,7 @@ import {
   HistoryEntry,
   LoanReason,
   ProfileType,
+  ReturnContractPayload,
   UndoSnapshot,
 } from '../types';
 import {
@@ -145,6 +157,8 @@ export interface DeliveryPayload {
   reason?: LoanReason;
   linkedFixedCode?: string;
   autoCreateIfMissing?: boolean;
+  deliveryContractAccepted?: boolean;
+  deliveryContractVersion?: string;
 }
 
 export interface EditAssignmentPayload {
@@ -829,6 +843,10 @@ export function useAppStore(user: AuthenticatedStaffUser) {
           clientMutationId: mutationId,
           expectedEquipmentVersion,
           expectedChargerVersion,
+          deliveryContractAccepted:
+            payload.mode === 'fixed' ? Boolean(payload.deliveryContractAccepted) : false,
+          deliveryContractVersion:
+            payload.mode === 'fixed' ? (payload.deliveryContractVersion ?? '').trim() : '',
         };
 
         const validatedInput = deliverEquipmentInputSchema.safeParse(remoteInput);
@@ -1070,6 +1088,10 @@ export function useAppStore(user: AuthenticatedStaffUser) {
             returnedAt: null,
             active: true,
             deliveredBy: operatorEmail,
+            deliveryContractAccepted:
+              payload.mode === 'fixed' ? Boolean(payload.deliveryContractAccepted) : false,
+            deliveryContractVersion:
+              payload.mode === 'fixed' ? (payload.deliveryContractVersion ?? '').trim() : '',
           };
 
           draft.assignments.unshift(newAssignment);
@@ -1093,13 +1115,24 @@ export function useAppStore(user: AuthenticatedStaffUser) {
   );
 
   /**
-   * Devolve uma reserva e, se vinculada a um Fixo em manutenção, restaura o Fixo para o dono original.
+   * Devolve um equipamento (Fixo com termo ou Reserva) e, se vinculado a um Fixo em manutenção, restaura o Fixo para o dono original.
    */
   const returnReserveAndRestoreFixed = useCallback(
     async (
       reserveEquipmentId: string,
-      alsoRestoreFixed = true
-    ): Promise<{ ok: boolean; error?: string; conflict?: boolean; queued?: boolean }> => {
+      alsoRestoreFixed = true,
+      returnContract?: ReturnContractPayload
+    ): Promise<{
+      ok: boolean;
+      error?: string;
+      conflict?: boolean;
+      queued?: boolean;
+      returnedAssignment?: Assignment;
+    }> => {
+      const activeAsgBeforeReturn =
+        state.assignments.find(
+          (a) => a.active && a.equipmentId === reserveEquipmentId
+        ) ?? null;
       const client = getSupabaseClient();
       if (client) {
         const eqUuid = await resolveRemoteEquipmentId(client, reserveEquipmentId);
@@ -1107,6 +1140,25 @@ export function useAppStore(user: AuthenticatedStaffUser) {
           return { ok: false, error: 'Equipamento não encontrado no servidor.' };
         }
         const expectedVersion = remoteVersionByTagRef.current.get(reserveEquipmentId) ?? null;
+
+        const buildOptimisticReturned = (returnedAtIso: string): Assignment | undefined => {
+          if (!activeAsgBeforeReturn) return undefined;
+          return {
+            ...activeAsgBeforeReturn,
+            active: false,
+            returnedAt: returnedAtIso,
+            returnCondition: returnContract?.condition ?? '',
+            returnChargerReturned: returnContract?.chargerReturned ?? null,
+            returnNotes: returnContract?.notes.trim() ?? '',
+            returnContractAccepted: returnContract?.contractAccepted ?? false,
+            returnContractVersion: returnContract?.contractVersion ?? '',
+            returnSignatureDataUrl: returnContract?.signatureDataUrl ?? null,
+            returnSignatureTimestamp: returnContract?.signatureDataUrl
+              ? returnContract.signatureTimestamp ?? returnedAtIso
+              : null,
+            returnedBy: operatorEmail,
+          };
+        };
 
         const enqueueOfflineReturn = async () => {
           if (!mountedRef.current) {
@@ -1121,13 +1173,19 @@ export function useAppStore(user: AuthenticatedStaffUser) {
                 equipmentUuid: eqUuid,
                 restoreFixed: alsoRestoreFixed,
                 expectedVersion,
+                ...(returnContract ? { returnContract } : {}),
+                ...(activeAsgBeforeReturn?.mode ? { mode: activeAsgBeforeReturn.mode } : {}),
               },
             },
           });
           if (mountedRef.current) {
             setSyncQueue(await listSyncQueue());
           }
-          return { ok: true, queued: true };
+          return {
+            ok: true,
+            queued: true,
+            returnedAssignment: buildOptimisticReturned(new Date().toISOString()),
+          };
         };
 
         if (!isOnline || (typeof navigator !== 'undefined' && navigator.onLine === false)) {
@@ -1139,7 +1197,9 @@ export function useAppStore(user: AuthenticatedStaffUser) {
             client,
             eqUuid,
             alsoRestoreFixed,
-            expectedVersion
+            expectedVersion,
+            returnContract,
+            activeAsgBeforeReturn?.mode
           );
           if (!remoteRes.ok) {
             if (remoteRes.conflict) {
@@ -1152,7 +1212,15 @@ export function useAppStore(user: AuthenticatedStaffUser) {
             return { ok: false, error: remoteRes.error };
           }
           await refreshRemoteState(client);
-          return { ok: true };
+          const serverAsg = remoteAssignmentByIdRef.current.get(remoteRes.data);
+          const returnedAssignment: Assignment | undefined = serverAsg
+            ? {
+                ...serverAsg,
+                returnSignatureDataUrl:
+                  returnContract?.signatureDataUrl ?? serverAsg.returnSignatureDataUrl ?? null,
+              }
+            : buildOptimisticReturned(new Date().toISOString());
+          return { ok: true, returnedAssignment };
         } catch (err) {
           if (isLikelyNetworkError(err)) {
             return enqueueOfflineReturn();
@@ -1173,6 +1241,26 @@ export function useAppStore(user: AuthenticatedStaffUser) {
 
       const now = new Date().toISOString();
       const linkedFixedId = activeAsg.linkedFixedEquipmentId;
+      const returnSignatureTimestamp = returnContract?.signatureDataUrl
+        ? returnContract.signatureTimestamp ?? now
+        : null;
+      const returnedAssignmentSnapshot: Assignment = {
+        ...activeAsg,
+        active: false,
+        returnedAt: now,
+        ...(returnContract
+          ? {
+              returnCondition: returnContract.condition,
+              returnChargerReturned: returnContract.chargerReturned,
+              returnNotes: returnContract.notes.trim(),
+              returnContractAccepted: returnContract.contractAccepted,
+              returnContractVersion: returnContract.contractVersion,
+              returnSignatureDataUrl: returnContract.signatureDataUrl,
+              returnSignatureTimestamp,
+              returnedBy: operatorEmail,
+            }
+          : {}),
+      };
 
       commitWithUndo(
         alsoRestoreFixed && linkedFixedId
@@ -1192,7 +1280,18 @@ export function useAppStore(user: AuthenticatedStaffUser) {
           if (activeAsg.chargerId) {
             const ch = draft.equipments.find((e) => e.id === activeAsg.chargerId);
             if (ch && ch.currentAssignmentId === activeAsg.id) {
-              ch.status = 'available';
+              if (returnContract?.chargerReturned === false) {
+                const missingChargerNote =
+                  'Carregador não devolvido no encerramento do vínculo.';
+                ch.status = 'maintenance';
+                ch.notes = ch.notes.trim()
+                  ? ch.notes.includes(missingChargerNote)
+                    ? ch.notes
+                    : `${ch.notes}\n${missingChargerNote}`
+                  : missingChargerNote;
+              } else {
+                ch.status = 'available';
+              }
               ch.currentAssignmentId = null;
               if (ch.fixedOwnerAssignmentId === activeAsg.id) {
                 ch.fixedOwnerAssignmentId = null;
@@ -1205,6 +1304,16 @@ export function useAppStore(user: AuthenticatedStaffUser) {
           if (asg) {
             asg.active = false;
             asg.returnedAt = now;
+            if (returnContract) {
+              asg.returnCondition = returnContract.condition;
+              asg.returnChargerReturned = returnContract.chargerReturned;
+              asg.returnNotes = returnContract.notes.trim();
+              asg.returnContractAccepted = returnContract.contractAccepted;
+              asg.returnContractVersion = returnContract.contractVersion;
+              asg.returnSignatureDataUrl = returnContract.signatureDataUrl;
+              asg.returnSignatureTimestamp = returnSignatureTimestamp;
+              asg.returnedBy = operatorEmail;
+            }
           }
 
           if (linkedFixedId) {
@@ -1246,7 +1355,7 @@ export function useAppStore(user: AuthenticatedStaffUser) {
         }
       );
 
-      return { ok: true };
+      return { ok: true, returnedAssignment: returnedAssignmentSnapshot };
     },
     [
       state.equipments,
@@ -1921,11 +2030,15 @@ export function useAppStore(user: AuthenticatedStaffUser) {
             asg.ra = '';
             asg.classOrSector = '';
             asg.notes = '';
+            asg.returnNotes = '';
             asg.photoDataUrl = null;
             asg.signatureDataUrl = null;
             asg.signatureTimestamp = null;
             asg.photoPath = null;
             asg.signaturePath = null;
+            asg.returnSignatureDataUrl = null;
+            asg.returnSignaturePath = null;
+            asg.returnSignatureTimestamp = null;
           }
           draft.history.unshift({
             id: createId('hist'),

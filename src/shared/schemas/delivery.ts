@@ -6,7 +6,10 @@ import {
 } from './inventory';
 
 export const CUSTODY_MEDIA_PATH_REGEX =
-  /^assignments\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/(photo|signature)\.(jpg|png|webp)$/;
+  /^assignments\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/(photo|signature|return_signature)\.(jpg|png|webp)$/;
+
+export const SAFE_CUSTODY_DATA_URL_REGEX =
+  /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/;
 
 export const uuidSchema = z.string().uuid('Identificador UUID inválido.');
 
@@ -14,8 +17,16 @@ export const custodyMediaPathSchema = z
   .string()
   .regex(
     CUSTODY_MEDIA_PATH_REGEX,
-    'Caminho de mídia inválido. Permitido apenas assignments/<uuid>/(photo|signature).(jpg|png|webp).'
+    'Caminho de mídia inválido. Permitido apenas assignments/<uuid>/(photo|signature|return_signature).(jpg|png|webp).'
   );
+
+export const returnConditionSchema = z.enum([
+  '',
+  'good',
+  'damaged',
+  'missing_charger',
+  'damaged_and_missing_charger',
+]);
 
 export const assignmentModeSchema = z.enum(['fixed', 'reserve']);
 export const loanReasonSchema = z.enum([
@@ -76,8 +87,32 @@ export const deliverEquipmentInputSchema = z
     clientMutationId: uuidSchema.nullable().optional(),
     expectedEquipmentVersion: z.number().int().min(1).nullable().optional(),
     expectedChargerVersion: z.number().int().min(1).nullable().optional(),
+    deliveryContractAccepted: z.boolean().optional().default(false),
+    deliveryContractVersion: z
+      .string()
+      .trim()
+      .max(20, 'Versão do termo de entrega deve ter no máximo 20 caracteres.')
+      .optional()
+      .default(''),
   })
   .superRefine((data, ctx) => {
+    if (data.mode === 'fixed') {
+      if (data.deliveryContractAccepted !== true) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['deliveryContractAccepted'],
+          message: 'Confirme a ciência do Termo de Entrega para registrar o Kit Fixo.',
+        });
+      }
+      if (data.deliveryContractVersion.trim().length === 0) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['deliveryContractVersion'],
+          message: 'Versão do Termo de Entrega é obrigatória para Kits Fixos.',
+        });
+      }
+    }
+
     if (data.mode === 'reserve' && data.reason === 'fixed_broken') {
       const linked = (data.linkedFixedCode ?? '').trim();
       if (!linked) {
@@ -130,7 +165,67 @@ export const updateAssignmentInputSchema = z.object({
   expectedVersion: z.number().int().min(1).nullable().optional(),
 });
 
+export const returnEquipmentInputSchema = z
+  .object({
+    equipmentId: uuidSchema,
+    mode: assignmentModeSchema.optional(),
+    restoreFixed: z.boolean().optional().default(true),
+    expectedVersion: z.number().int().min(1).nullable().optional(),
+    returnCondition: returnConditionSchema.optional().default(''),
+    returnChargerReturned: z.boolean().nullable().optional().default(null),
+    returnNotes: z
+      .string()
+      .trim()
+      .max(500, 'Observações de devolução devem ter no máximo 500 caracteres.')
+      .optional()
+      .default(''),
+    returnContractAccepted: z.boolean().optional().default(false),
+    returnContractVersion: z
+      .string()
+      .trim()
+      .max(20, 'Versão do termo de devolução deve ter no máximo 20 caracteres.')
+      .optional()
+      .default(''),
+    returnSignaturePath: custodyMediaPathSchema.nullable().optional(),
+    returnSignatureDataUrl: z
+      .string()
+      .regex(
+        SAFE_CUSTODY_DATA_URL_REGEX,
+        'Assinatura de devolução em formato de imagem inválido.'
+      )
+      .nullable()
+      .optional(),
+    returnSignatureTimestamp: z.string().nullable().optional(),
+  })
+  .superRefine((data, ctx) => {
+    if (data.mode === 'fixed') {
+      if (data.returnContractAccepted !== true) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['returnContractAccepted'],
+          message: 'Confirme o Termo de Devolução para encerrar um Chromebook Fixo.',
+        });
+      }
+      if (data.returnContractVersion.trim().length === 0) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['returnContractVersion'],
+          message: 'Versão do Termo de Devolução é obrigatória para Chromebooks Fixos.',
+        });
+      }
+      if (data.returnCondition === '') {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['returnCondition'],
+          message: 'Informe a condição física do equipamento na devolução.',
+        });
+      }
+    }
+  });
+
 export type DeliverEquipmentInput = z.input<typeof deliverEquipmentInputSchema>;
 export type ParsedDeliverEquipmentInput = z.infer<typeof deliverEquipmentInputSchema>;
 export type UpdateAssignmentInput = z.input<typeof updateAssignmentInputSchema>;
 export type ParsedUpdateAssignmentInput = z.infer<typeof updateAssignmentInputSchema>;
+export type ReturnEquipmentInput = z.input<typeof returnEquipmentInputSchema>;
+export type ParsedReturnEquipmentInput = z.infer<typeof returnEquipmentInputSchema>;

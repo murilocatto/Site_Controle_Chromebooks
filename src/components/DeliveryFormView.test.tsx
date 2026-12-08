@@ -149,11 +149,34 @@ describe('DeliveryFormView', () => {
 
     await user.type(screen.getByLabelText(/código do chromebook/i), 'NXH8YAL001');
     await user.type(screen.getByLabelText(/nome da pessoa/i), 'Ana Beatriz');
+    expect(
+      screen.getByText(/TERMO DE RESPONSABILIDADE E RECEBIMENTO DE CHROMEBOOK FIXO/i)
+    ).toBeInTheDocument();
+
+    // Blocks submit until contract acceptance checkbox is checked
+    await user.click(screen.getByRole('button', { name: /registrar entrega de kit fixo/i }));
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Confirme a ciência do Termo de Entrega para registrar o Kit Fixo.'
+    );
+    expect(onDeliver).not.toHaveBeenCalled();
+
+    await user.click(
+      screen.getByLabelText(
+        /li e concordo com o termo de responsabilidade e recebimento do chromebook fixo/i
+      )
+    );
     await user.click(screen.getByRole('button', { name: /registrar entrega de kit fixo/i }));
 
     await waitFor(() => {
       expect(onDeliver).toHaveBeenCalledTimes(1);
     });
+    expect(onDeliver).toHaveBeenCalledWith(
+      expect.objectContaining({
+        mode: 'fixed',
+        deliveryContractAccepted: true,
+        deliveryContractVersion: 'v1.0',
+      })
+    );
 
     await waitFor(() => {
       expect(
@@ -283,6 +306,11 @@ describe('DeliveryFormView', () => {
 
     await user.type(chromeCodeInput, 'NXH8YAL001');
     await user.type(borrowerInput, 'Ana Beatriz');
+    await user.click(
+      screen.getByLabelText(
+        /li e concordo com o termo de responsabilidade e recebimento do chromebook fixo/i
+      )
+    );
 
     await user.click(screen.getByRole('button', { name: /registrar entrega de kit fixo/i }));
 
@@ -294,5 +322,30 @@ describe('DeliveryFormView', () => {
 
     expect(chromeCodeInput.value).toBe('NXH8YAL001');
     expect(borrowerInput.value).toBe('Ana Beatriz');
+  });
+
+  it('triggers onRequestFixedReturn when clicking Devolver on an active Fixed Kit', async () => {
+    const user = userEvent.setup();
+    const onRequestFixedReturn = vi.fn();
+    const onReturnEquipment = vi.fn();
+
+    render(
+      <DeliveryFormView
+        mode="fixed"
+        equipments={sampleEquipments}
+        assignments={sampleAssignments}
+        onDeliver={vi.fn()}
+        onReturnEquipment={onReturnEquipment}
+        onOpenEquipment={vi.fn()}
+        onEditAssignment={vi.fn()}
+        onDeleteAssignmentPrompt={vi.fn()}
+        onRequestFixedReturn={onRequestFixedReturn}
+      />
+    );
+
+    await user.click(screen.getByRole('button', { name: /^devolver$/i }));
+    expect(onRequestFixedReturn).toHaveBeenCalledTimes(1);
+    expect(onRequestFixedReturn).toHaveBeenCalledWith(sampleAssignments[0]);
+    expect(onReturnEquipment).not.toHaveBeenCalled();
   });
 });

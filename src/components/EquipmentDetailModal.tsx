@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   CheckCircle2,
   Edit3,
@@ -10,6 +10,7 @@ import {
   Wrench,
   X,
 } from 'lucide-react';
+import { getReturnConditionLabel } from '../features/deliveries/contractTemplates';
 import {
   fetchSignedImageAsDataUrl,
   getSignedCustodyMediaUrl,
@@ -45,7 +46,11 @@ interface EquipmentDetailModalProps {
   onDeleteEquipment: (equipmentId: string) => Promise<void> | void;
   onDeleteAssignment: (assignmentId: string) => Promise<void> | void;
   onAnonymizeAssignment?: (assignmentId: string) => Promise<void> | void;
+  onRequestFixedReturn?: (asg: Assignment) => void;
+  onExportDeliveryContract?: (asg: Assignment) => Promise<void> | void;
+  onExportReturnContract?: (asg: Assignment) => Promise<void> | void;
   canDelete?: boolean;
+  hasChildModalOpen?: boolean;
 }
 
 export const EquipmentDetailModal: React.FC<EquipmentDetailModalProps> = ({
@@ -61,12 +66,22 @@ export const EquipmentDetailModal: React.FC<EquipmentDetailModalProps> = ({
   onDeleteEquipment,
   onDeleteAssignment,
   onAnonymizeAssignment,
+  onRequestFixedReturn,
+  onExportDeliveryContract,
+  onExportReturnContract,
   canDelete = false,
+  hasChildModalOpen = false,
 }) => {
+  const closeBtnRef = useRef<HTMLButtonElement | null>(null);
+  const onCloseRef = useRef(onClose);
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
   const [maintPrompt, setMaintPrompt] = useState(false);
   const [maintNote, setMaintNote] = useState('');
   const [busyPdf, setBusyPdf] = useState(false);
   const [busyAction, setBusyAction] = useState(false);
+  const [returnedSigUrls, setReturnedSigUrls] = useState<Record<string, string>>({});
   const [signedMedia, setSignedMedia] = useState<{
     assignmentId: string;
     photoPath: string | null;
@@ -140,16 +155,72 @@ export const EquipmentDetailModal: React.FC<EquipmentDetailModalProps> = ({
     activeSignaturePath,
   ]);
 
+  const equipmentId = equipment?.id ?? null;
+
   useEffect(() => {
-    if (!equipment) return;
+    if (!equipmentId) return;
+    const prev = document.activeElement as HTMLElement | null;
+    closeBtnRef.current?.focus();
+    return () => {
+      prev?.focus();
+    };
+  }, [equipmentId]);
+
+  useEffect(() => {
+    if (!equipment || hasChildModalOpen) return;
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        onClose();
+        onCloseRef.current();
       }
     };
     window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [equipment, onClose]);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [equipment, hasChildModalOpen]);
+
+  const returnedWithSigPaths = useMemo(
+    () =>
+      equipment
+        ? assignments.filter(
+            (a) =>
+              !a.active &&
+              (a.equipmentId === equipment.id ||
+                a.chargerId === equipment.id ||
+                a.linkedFixedEquipmentId === equipment.id) &&
+              Boolean(a.returnSignaturePath) &&
+              !a.returnSignatureDataUrl
+          )
+        : [],
+    [assignments, equipment]
+  );
+
+  useEffect(() => {
+    if (!client || returnedWithSigPaths.length === 0) return;
+    let cancelled = false;
+    const loadReturnedSigs = async () => {
+      const entries = await Promise.all(
+        returnedWithSigPaths.map(async (asg) => {
+          if (!asg.returnSignaturePath) return null;
+          const res = await getSignedCustodyMediaUrl(client, asg.returnSignaturePath);
+          if (!res.ok) return null;
+          return [`${asg.id}:${asg.returnSignaturePath}`, res.url] as const;
+        })
+      );
+      if (cancelled) return;
+      const next: Record<string, string> = {};
+      for (const entry of entries) {
+        if (entry) next[entry[0]] = entry[1];
+      }
+      if (Object.keys(next).length > 0) {
+        setReturnedSigUrls((prev) => ({ ...prev, ...next }));
+      }
+    };
+    void loadReturnedSigs();
+    return () => {
+      cancelled = true;
+    };
+  }, [client, returnedWithSigPaths]);
 
   if (!equipment) return null;
 
@@ -220,6 +291,16 @@ export const EquipmentDetailModal: React.FC<EquipmentDetailModalProps> = ({
     });
   };
 
+  const handleExportPdf = async (fn: () => Promise<void> | void) => {
+    if (busyPdf) return;
+    setBusyPdf(true);
+    try {
+      await fn();
+    } finally {
+      setBusyPdf(false);
+    }
+  };
+
   const handleIndividualPdf = async () => {
     if (!activeAssignment || busyPdf) return;
     setBusyPdf(true);
@@ -266,10 +347,10 @@ export const EquipmentDetailModal: React.FC<EquipmentDetailModalProps> = ({
         role="dialog"
         aria-modal="true"
         aria-labelledby="equipment-detail-modal-title"
-        className="max-h-[92vh] w-full max-w-4xl overflow-y-auto rounded-3xl bg-white shadow-2xl"
+        className="flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-3xl bg-white shadow-2xl"
       >
         {/* Cabeçalho */}
-        <div className="sticky top-0 z-10 flex items-center justify-between bg-anglo-navy px-5 py-4 text-white">
+        <div className="flex shrink-0 items-center justify-between bg-anglo-navy px-5 py-4 text-white">
           <div className="flex flex-wrap items-center gap-3">
             <span className="rounded-xl bg-white/15 px-3 py-1 font-mono text-base font-extrabold">
               {equipment.code}
@@ -284,6 +365,7 @@ export const EquipmentDetailModal: React.FC<EquipmentDetailModalProps> = ({
             </div>
           </div>
           <button
+            ref={closeBtnRef}
             type="button"
             onClick={onClose}
             className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg p-1.5 text-slate-300 hover:bg-white/10 hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
@@ -293,7 +375,7 @@ export const EquipmentDetailModal: React.FC<EquipmentDetailModalProps> = ({
           </button>
         </div>
 
-        <div className="space-y-6 p-5 sm:p-6">
+        <div className="flex-1 space-y-6 overflow-y-auto p-5 sm:p-6">
           {/* Status + Botões de Ação */}
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-slate-50 p-4">
             <div className="flex flex-wrap items-center gap-2.5">
@@ -330,6 +412,22 @@ export const EquipmentDetailModal: React.FC<EquipmentDetailModalProps> = ({
                     <FileText className="h-3.5 w-3.5" aria-hidden="true" />
                     {busyPdf ? 'Gerando PDF...' : 'PDF Individual (1 pág.)'}
                   </button>
+
+                  {activeAssignment.mode === 'fixed' && onExportDeliveryContract && (
+                    <button
+                      type="button"
+                      disabled={busyPdf}
+                      onClick={() =>
+                        void handleExportPdf(() =>
+                          onExportDeliveryContract(activeAssignment)
+                        )
+                      }
+                      className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50 px-3.5 py-2 text-xs font-bold text-anglo-navy hover:bg-blue-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-anglo-navy disabled:opacity-50"
+                    >
+                      <FileText className="h-3.5 w-3.5" aria-hidden="true" />
+                      {busyPdf ? 'Gerando PDF...' : 'Termo Entrega (PDF)'}
+                    </button>
+                  )}
                 </>
               )}
 
@@ -363,9 +461,16 @@ export const EquipmentDetailModal: React.FC<EquipmentDetailModalProps> = ({
                     <button
                       type="button"
                       disabled={busyAction}
-                      onClick={() =>
-                        void runBusy(() => onReturn(equipment.id, false), true)
-                      }
+                      onClick={() => {
+                        if (
+                          activeAssignment?.mode === 'fixed' &&
+                          onRequestFixedReturn
+                        ) {
+                          onRequestFixedReturn(activeAssignment);
+                        } else {
+                          void runBusy(() => onReturn(equipment.id, false), true);
+                        }
+                      }}
                       className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50 px-3.5 py-2 text-xs font-bold text-emerald-800 hover:bg-emerald-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-anglo-navy disabled:opacity-50"
                     >
                       <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
@@ -655,22 +760,86 @@ export const EquipmentDetailModal: React.FC<EquipmentDetailModalProps> = ({
               <div className="divide-y divide-slate-100 rounded-2xl border border-slate-200">
                 {returnedAssignments.map((retAsg) => {
                   const isAnonymized = retAsg.borrowerName === 'TITULAR ANONIMIZADO';
+                  const sigMapKey = retAsg.returnSignaturePath
+                    ? `${retAsg.id}:${retAsg.returnSignaturePath}`
+                    : '';
+                  const returnSigUrl =
+                    retAsg.returnSignatureDataUrl ??
+                    (sigMapKey ? returnedSigUrls[sigMapKey] ?? null : null);
+                  const hasReturnSignature = Boolean(
+                    retAsg.returnSignatureDataUrl || retAsg.returnSignaturePath
+                  );
                   return (
                     <div
                       key={retAsg.id}
-                      className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-xs"
+                      className="flex flex-wrap items-start justify-between gap-3 px-4 py-3 text-xs"
                     >
-                      <div>
-                        <p className="font-semibold text-slate-800">
-                          {retAsg.borrowerName}
-                          {retAsg.classOrSector ? ` (${retAsg.classOrSector})` : ''}
-                        </p>
-                        <p className="text-[11px] text-slate-500">
+                      <div className="space-y-1.5">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <p className="font-semibold text-slate-800">
+                            {retAsg.borrowerName}
+                            {retAsg.classOrSector ? ` (${retAsg.classOrSector})` : ''}
+                          </p>
+                          {retAsg.returnCondition && (
+                            <span className="rounded-full border border-blue-200 bg-blue-50 px-2.5 py-0.5 text-[11px] font-bold text-anglo-navy">
+                              {getReturnConditionLabel(retAsg.returnCondition)}
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-[11px] text-slate-600">
                           Entregue em {formatDateTimeBR(retAsg.deliveredAt)} • Devolvido em{' '}
                           {formatDateTimeBR(retAsg.returnedAt)}
                         </p>
+                        {retAsg.returnNotes && (
+                          <p className="text-[11px] text-slate-700">
+                            <strong>Obs. devolução:</strong> {retAsg.returnNotes}
+                          </p>
+                        )}
+                        {hasReturnSignature && (
+                          <div className="flex items-center gap-2.5 pt-1">
+                            {returnSigUrl ? (
+                              <img
+                                src={returnSigUrl}
+                                alt={`Assinatura na devolução de ${retAsg.borrowerName}`}
+                                className="h-10 w-24 rounded-lg border border-slate-200 bg-white object-contain"
+                              />
+                            ) : null}
+                            <span className="rounded-md bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-800">
+                              Assinatura na devolução registrada
+                              {retAsg.returnSignatureTimestamp
+                                ? ` (${formatDateTimeBR(retAsg.returnSignatureTimestamp)})`
+                                : ''}
+                            </span>
+                          </div>
+                        )}
                       </div>
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        {retAsg.mode === 'fixed' && onExportDeliveryContract && (
+                          <button
+                            type="button"
+                            disabled={busyPdf}
+                            onClick={() =>
+                              void handleExportPdf(() => onExportDeliveryContract(retAsg))
+                            }
+                            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-[11px] font-bold text-anglo-navy hover:bg-blue-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-anglo-navy disabled:opacity-50"
+                          >
+                            <FileText className="h-3.5 w-3.5" aria-hidden="true" />
+                            {busyPdf ? 'Gerando PDF...' : 'Termo Entrega (PDF)'}
+                          </button>
+                        )}
+                        {retAsg.mode === 'fixed' && onExportReturnContract && (
+                          <button
+                            type="button"
+                            disabled={busyPdf}
+                            onClick={() =>
+                              void handleExportPdf(() => onExportReturnContract(retAsg))
+                            }
+                            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-[11px] font-bold text-anglo-navy hover:bg-blue-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-anglo-navy disabled:opacity-50"
+                          >
+                            <FileText className="h-3.5 w-3.5" aria-hidden="true" />
+                            {busyPdf ? 'Gerando PDF...' : 'Termo Devolução (PDF)'}
+                          </button>
+                        )}
                         {isAnonymized ? (
                           <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-semibold text-slate-600">
                             Anonimizado (LGPD)

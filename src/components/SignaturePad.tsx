@@ -5,12 +5,14 @@ interface SignaturePadProps {
   value: string | null;
   onChange: (dataUrl: string | null) => void;
   disabled?: boolean;
+  label?: string;
 }
 
 export const SignaturePad: React.FC<SignaturePadProps> = ({
   value,
   onChange,
   disabled = false,
+  label = 'Assinatura Digital (opcional na hora)',
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const drawingRef = useRef(false);
@@ -157,10 +159,10 @@ export const SignaturePad: React.FC<SignaturePadProps> = ({
   return (
     <div className="space-y-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <label className="flex items-center gap-1.5 text-sm font-semibold text-slate-700">
+        <p className="flex items-center gap-1.5 text-sm font-semibold text-slate-700">
           <PenTool className="h-4 w-4 text-anglo-blue" aria-hidden="true" />
-          Assinatura Digital (opcional na hora)
-        </label>
+          {label}
+        </p>
         <button
           type="button"
           disabled={disabled}

@@ -106,6 +106,7 @@ export async function saveRemoteMetadataCache(
     ...asg,
     photoDataUrl: null,
     signatureDataUrl: null,
+    returnSignatureDataUrl: null,
   }));
   const payload: PersistedAppState = {
     equipments: state.equipments,

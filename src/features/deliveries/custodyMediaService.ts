@@ -8,7 +8,7 @@ export const SIGNED_URL_TTL_SECONDS = 60;
 const SIGNED_URL_CACHE_TTL_MS = 45_000;
 
 export type AllowedCustodyMimeType = (typeof ALLOWED_CUSTODY_MIME_TYPES)[number];
-export type CustodyMediaKind = 'photo' | 'signature';
+export type CustodyMediaKind = 'photo' | 'signature' | 'return_signature';
 export type CustodyMediaExtension = 'jpg' | 'png' | 'webp';
 
 const DATA_URL_REGEX = /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/;
@@ -101,7 +101,7 @@ export async function uploadCustodyMedia(
     return { ok: false, error: 'Identificador UUID inválido para upload de mídia.' };
   }
 
-  if (kind !== 'photo' && kind !== 'signature') {
+  if (kind !== 'photo' && kind !== 'signature' && kind !== 'return_signature') {
     return { ok: false, error: 'Tipo de mídia inválido.' };
   }
 
