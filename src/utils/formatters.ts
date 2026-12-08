@@ -77,13 +77,13 @@ export function getStatusLabel(status: EquipmentStatus): string {
 export function getStatusBadgeClasses(status: EquipmentStatus): string {
   switch (status) {
     case 'available':
-      return 'bg-emerald-50 text-emerald-800 border-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800/70';
+      return 'bg-teal-50 text-teal-800 border-teal-200/90 dark:bg-teal-950/60 dark:text-teal-300 dark:border-teal-800/70';
     case 'fixed_in_use':
-      return 'bg-blue-50 text-blue-800 border-blue-200 dark:bg-blue-950/60 dark:text-blue-300 dark:border-blue-800/70';
+      return 'bg-sky-50 text-[#005490] border-sky-200/90 dark:bg-sky-950/60 dark:text-sky-300 dark:border-sky-800/70';
     case 'reserve_in_use':
-      return 'bg-amber-50 text-amber-900 border-amber-200 dark:bg-amber-950/60 dark:text-amber-300 dark:border-amber-800/70';
+      return 'bg-amber-50 text-amber-900 border-amber-200/90 dark:bg-amber-950/60 dark:text-amber-300 dark:border-amber-800/70';
     case 'maintenance':
-      return 'bg-rose-50 text-rose-800 border-rose-200 dark:bg-rose-950/60 dark:text-rose-300 dark:border-rose-800/70';
+      return 'bg-rose-50 text-rose-800 border-rose-200/90 dark:bg-rose-950/60 dark:text-rose-300 dark:border-rose-800/70';
   }
 }
 

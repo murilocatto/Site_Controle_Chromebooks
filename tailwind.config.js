@@ -9,18 +9,24 @@ export default {
     extend: {
       colors: {
         anglo: {
-          navy: '#0F294A',
+          navy: '#0B1F3A',
           primary: '#005490',
           blue: '#163A6B',
+          cobalt: '#2B7CD3',
           emilioBlue: '#3280C1',
           emilioGreen: '#7BAA4D',
-          red: '#C8102E',
-          redHover: '#A80D26',
-          ice: '#F4F6FA',
+          red: '#BE123C',
+          redHover: '#9F1239',
+          stone: '#F5F3EE',
+          recessed: '#EDEAE3',
+          carbon: '#0E1116',
+          panel: '#151921',
+          railDark: '#090C11',
         },
       },
       fontFamily: {
-        sans: ['system-ui', '-apple-system', '"Segoe UI"', 'Roboto', 'sans-serif'],
+        sans: ['"IBM Plex Sans"', 'system-ui', '-apple-system', '"Segoe UI"', 'sans-serif'],
+        mono: ['"JetBrains Mono"', 'ui-monospace', 'SFMono-Regular', 'Menlo', 'monospace'],
       },
       transitionTimingFunction: {
         out: 'cubic-bezier(0.23, 1, 0.32, 1)',

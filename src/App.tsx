@@ -350,27 +350,29 @@ function Workspace({ user }: WorkspaceProps) {
   ];
 
   return (
-    <div className="flex min-h-screen flex-col bg-[#F8FAFC] text-slate-900 dark:bg-[#0B1120] dark:text-slate-100 lg:flex-row">
+    <div className="flex min-h-screen flex-col bg-[#F5F3EE] text-[#161513] dark:bg-[#0E1116] dark:text-[#F3F1EC] lg:flex-row">
       <a
         href="#main-content"
-        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[80] focus:rounded-lg focus:border focus:border-slate-300 focus:bg-white focus:px-3.5 focus:py-2 focus:text-xs focus:font-semibold focus:text-slate-900 focus:shadow-lg dark:focus:border-slate-700 dark:focus:bg-slate-900 dark:focus:text-slate-100"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[80] focus:rounded-lg focus:border focus:border-[#D4CDC2] focus:bg-white focus:px-3.5 focus:py-2 focus:text-xs focus:font-semibold focus:text-[#161513] focus:shadow-lg dark:focus:border-[#2E3748] dark:focus:bg-[#151921] dark:focus:text-[#F3F1EC]"
       >
         Pular para o conteúdo
       </a>
 
-      {/* Barra lateral (Desktop) */}
-      <aside className="hidden w-64 shrink-0 border-r border-slate-200/90 bg-white dark:border-slate-800/90 dark:bg-[#0D1424] lg:block">
+      {/* Barra lateral institucional (Marinho Anglo no claro · Carvão Noturno no escuro) */}
+      <aside className="hidden w-64 shrink-0 border-r border-[#08172B] bg-[#0B1F3A] text-[#F5F3EE] dark:border-[#1E242E] dark:bg-[#090C11] lg:block">
         <div className="sticky top-0 flex h-screen flex-col justify-between">
           <div className="flex flex-col p-4">
-            <div className="flex items-center gap-2.5 px-2 pb-4 pt-1">
-              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-anglo-navy text-white shadow-sm dark:bg-blue-600">
+            <div className="flex items-center gap-3 px-2 pb-5 pt-1">
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-white/10 text-white ring-1 ring-white/15 dark:bg-[#2B7CD3]/20 dark:text-[#60A5FA] dark:ring-[#2B7CD3]/30">
                 <Laptop className="h-4 w-4" aria-hidden="true" />
               </span>
               <div className="min-w-0">
-                <p className="truncate text-sm font-semibold tracking-tight text-slate-900 dark:text-slate-50">
+                <p className="truncate text-sm font-bold tracking-tight text-white">
                   Chromebooks
                 </p>
-                <p className="truncate text-xs text-slate-500 dark:text-slate-400">Anglo Pinda</p>
+                <p className="truncate text-xs text-sky-200/75 dark:text-[#9CA3AF]">
+                  Anglo Pinda · TI
+                </p>
               </div>
             </div>
 
@@ -379,18 +381,18 @@ function Workspace({ user }: WorkspaceProps) {
               type="button"
               onClick={() => setCommandPaletteOpen(true)}
               aria-label="Abrir busca rápida e comandos (Ctrl+K)"
-              className="mb-3 flex min-h-[40px] w-full items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50/80 px-2.5 text-xs text-slate-500 transition-colors hover:border-slate-300 hover:bg-slate-100 hover:text-slate-700 dark:border-slate-800 dark:bg-slate-900/70 dark:text-slate-400 dark:hover:border-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+              className="mb-4 flex min-h-[40px] w-full items-center justify-between gap-2 rounded-lg border border-white/15 bg-white/[0.06] px-2.5 text-xs text-sky-100/80 transition-colors hover:border-white/25 hover:bg-white/[0.11] hover:text-white dark:border-[#242B37] dark:bg-[#12161F] dark:text-[#9CA3AF] dark:hover:border-[#323C4D] dark:hover:bg-[#191F2C] dark:hover:text-white"
             >
               <span className="flex items-center gap-2 truncate">
                 <Search className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                 <span className="truncate">Busca rápida…</span>
               </span>
-              <kbd className="rounded border border-slate-200 bg-white px-1.5 py-0.5 font-mono text-[10px] text-slate-500 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-400">
+              <kbd className="rounded border border-white/15 bg-white/10 px-1.5 py-0.5 font-mono text-[10px] text-sky-100 dark:border-[#2E3748] dark:bg-[#090C11] dark:text-[#9CA3AF]">
                 Ctrl K
               </kbd>
             </button>
 
-            <nav aria-label="Navegação principal" className="space-y-0.5">
+            <nav aria-label="Navegação principal" className="space-y-1">
               {navItems.map((item) => {
                 const Icon = item.icon;
                 const active = view === item.id;
@@ -402,16 +404,16 @@ function Workspace({ user }: WorkspaceProps) {
                     onClick={() => handleNavigate(item.id)}
                     className={`flex min-h-[44px] w-full items-center justify-between gap-2 rounded-lg px-2.5 text-sm transition-colors duration-150 ${
                       active
-                        ? 'bg-slate-100 font-semibold text-slate-950 dark:bg-slate-800/90 dark:text-white'
-                        : 'font-medium text-slate-600 hover:bg-slate-100/70 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800/50 dark:hover:text-slate-100'
+                        ? 'bg-white/[0.14] font-semibold text-white ring-1 ring-white/15 dark:bg-[#192231] dark:text-white dark:ring-[#2B7CD3]/40'
+                        : 'font-medium text-sky-100/75 hover:bg-white/[0.07] hover:text-white dark:text-[#9CA3AF] dark:hover:bg-[#141923] dark:hover:text-[#F3F1EC]'
                     }`}
                   >
                     <span className="flex items-center gap-2.5 truncate">
                       <Icon
                         className={`h-4 w-4 shrink-0 ${
                           active
-                            ? 'text-anglo-navy dark:text-blue-400'
-                            : 'text-slate-400 dark:text-slate-500'
+                            ? 'text-sky-300 dark:text-[#60A5FA]'
+                            : 'text-sky-200/55 dark:text-[#6B7280]'
                         }`}
                         aria-hidden="true"
                       />
@@ -419,10 +421,10 @@ function Workspace({ user }: WorkspaceProps) {
                     </span>
                     {item.count !== undefined && (
                       <span
-                        className={`rounded-md px-1.5 py-0.5 text-xs tabular-nums ${
+                        className={`rounded-md px-1.5 py-0.5 font-mono text-[11px] tabular-nums ${
                           active
-                            ? 'bg-white font-semibold text-slate-800 shadow-[0_1px_1px_rgba(15,23,42,0.06)] dark:bg-slate-900 dark:text-slate-200'
-                            : 'text-slate-500 dark:text-slate-400'
+                            ? 'bg-white/15 font-semibold text-white dark:bg-[#2B7CD3]/25 dark:text-[#93C5FD]'
+                            : 'text-sky-200/65 dark:text-[#6B7280]'
                         }`}
                       >
                         {item.count}
@@ -434,12 +436,12 @@ function Workspace({ user }: WorkspaceProps) {
             </nav>
           </div>
 
-          <div className="space-y-1.5 border-t border-slate-200/90 p-3 dark:border-slate-800/90">
+          <div className="space-y-1.5 border-t border-white/10 p-3 dark:border-[#1E242E]">
             {/* Seletor de tema (Claro / Sistema / Escuro) */}
             <div
               role="group"
               aria-label="Tema da interface"
-              className="mb-1 grid grid-cols-3 rounded-lg border border-slate-200/90 bg-slate-100/80 p-0.5 dark:border-slate-800 dark:bg-slate-900/90"
+              className="mb-1.5 grid grid-cols-3 rounded-lg border border-white/10 bg-black/20 p-0.5 dark:border-[#1E242E] dark:bg-[#0E121A]"
             >
               {themeOptions.map((opt) => {
                 const Icon = opt.icon;
@@ -452,8 +454,8 @@ function Workspace({ user }: WorkspaceProps) {
                     onClick={() => setPreference(opt.value)}
                     className={`inline-flex min-h-[34px] items-center justify-center gap-1 rounded-md px-1.5 text-[11px] font-medium transition-colors ${
                       active
-                        ? 'bg-white text-slate-900 shadow-sm dark:bg-slate-800 dark:text-white'
-                        : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200'
+                        ? 'bg-white text-[#0B1F3A] dark:bg-[#242E40] dark:text-white'
+                        : 'text-sky-100/70 hover:text-white dark:text-[#9CA3AF] dark:hover:text-white'
                     }`}
                   >
                     <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
@@ -466,7 +468,7 @@ function Workspace({ user }: WorkspaceProps) {
             {store.isRemote && !store.isOnline && (
               <div
                 role="status"
-                className="mb-1 flex items-center gap-2 rounded-lg bg-amber-50 px-2.5 py-2 text-xs font-medium text-amber-900 ring-1 ring-amber-200 dark:bg-amber-950/60 dark:text-amber-300 dark:ring-amber-800/70"
+                className="mb-1 flex items-center gap-2 rounded-lg bg-amber-500/20 px-2.5 py-2 text-xs font-medium text-amber-200 ring-1 ring-amber-400/30"
               >
                 <WifiOff className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                 Sem conexão
@@ -479,8 +481,8 @@ function Workspace({ user }: WorkspaceProps) {
                 onClick={() => setSyncModalOpen(true)}
                 className={`flex min-h-[40px] w-full items-center gap-2 rounded-lg px-2.5 text-xs font-semibold tabular-nums transition-colors duration-150 ${
                   conflictCount > 0 || failedCount > 0
-                    ? 'bg-rose-50 text-rose-800 hover:bg-rose-100 dark:bg-rose-950/60 dark:text-rose-300'
-                    : 'bg-amber-50 text-amber-900 hover:bg-amber-100 dark:bg-amber-950/60 dark:text-amber-300'
+                    ? 'bg-rose-500/20 text-rose-200 hover:bg-rose-500/30'
+                    : 'bg-amber-500/20 text-amber-200 hover:bg-amber-500/30'
                 }`}
               >
                 <RefreshCw
@@ -499,7 +501,7 @@ function Workspace({ user }: WorkspaceProps) {
               <button
                 type="button"
                 onClick={handleInstallPwa}
-                className="flex min-h-[40px] w-full items-center gap-2 rounded-lg px-2.5 text-xs font-medium text-emerald-800 transition-colors duration-150 hover:bg-emerald-50 dark:text-emerald-400 dark:hover:bg-emerald-950/40"
+                className="flex min-h-[40px] w-full items-center gap-2 rounded-lg px-2.5 text-xs font-medium text-teal-300 transition-colors hover:bg-white/10"
               >
                 <Smartphone className="h-4 w-4 shrink-0" aria-hidden="true" />
                 Instalar aplicativo
@@ -516,7 +518,7 @@ function Workspace({ user }: WorkspaceProps) {
                     ? `Desfazer: ${store.undoStack[0].description}`
                     : 'Nada para desfazer'
                 }
-                className="flex min-h-[40px] w-full items-center gap-2 rounded-lg px-2.5 text-xs font-medium text-slate-600 transition-colors duration-150 hover:bg-slate-100 hover:text-slate-900 disabled:cursor-not-allowed disabled:opacity-40 dark:text-slate-400 dark:hover:bg-slate-800/70 dark:hover:text-slate-100"
+                className="flex min-h-[40px] w-full items-center gap-2 rounded-lg px-2.5 text-xs font-medium text-sky-100/75 transition-colors hover:bg-white/[0.08] hover:text-white disabled:cursor-not-allowed disabled:opacity-35 dark:text-[#9CA3AF] dark:hover:bg-[#141923] dark:hover:text-[#F3F1EC]"
               >
                 <RotateCcw className="h-4 w-4 shrink-0" aria-hidden="true" />
                 Desfazer último
@@ -526,7 +528,7 @@ function Workspace({ user }: WorkspaceProps) {
             <button
               type="button"
               onClick={() => setBackupModalOpen(true)}
-              className="flex min-h-[40px] w-full items-center gap-2 rounded-lg px-2.5 text-xs font-medium text-slate-600 transition-colors duration-150 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800/70 dark:hover:text-slate-100"
+              className="flex min-h-[40px] w-full items-center gap-2 rounded-lg px-2.5 text-xs font-medium text-sky-100/75 transition-colors hover:bg-white/[0.08] hover:text-white dark:text-[#9CA3AF] dark:hover:bg-[#141923] dark:hover:text-[#F3F1EC]"
             >
               <Database className="h-4 w-4 shrink-0" aria-hidden="true" />
               Backup e dados
@@ -535,7 +537,7 @@ function Workspace({ user }: WorkspaceProps) {
             <button
               type="button"
               onClick={() => setPrivacyModalOpen(true)}
-              className="flex min-h-[40px] w-full items-center gap-2 rounded-lg px-2.5 text-xs font-medium text-slate-600 transition-colors duration-150 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800/70 dark:hover:text-slate-100"
+              className="flex min-h-[40px] w-full items-center gap-2 rounded-lg px-2.5 text-xs font-medium text-sky-100/75 transition-colors hover:bg-white/[0.08] hover:text-white dark:text-[#9CA3AF] dark:hover:bg-[#141923] dark:hover:text-[#F3F1EC]"
             >
               <ShieldCheck className="h-4 w-4 shrink-0" aria-hidden="true" />
               Privacidade (LGPD)
@@ -544,14 +546,14 @@ function Workspace({ user }: WorkspaceProps) {
         </div>
       </aside>
 
-      {/* Cabeçalho compacto translúcido (Mobile) */}
-      <header className="sticky top-0 z-30 flex h-14 items-center justify-between border-b border-slate-200/90 bg-white/90 px-4 backdrop-blur-md safe-area-top dark:border-slate-800 dark:bg-[#0D1424]/90 lg:hidden">
+      {/* Cabeçalho compacto institucional (Mobile) */}
+      <header className="sticky top-0 z-30 flex h-14 items-center justify-between border-b border-[#08172B] bg-[#0B1F3A] px-4 text-white safe-area-top dark:border-[#1E242E] dark:bg-[#090C11] lg:hidden">
         <div className="flex min-w-0 items-center gap-2">
-          <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-anglo-navy text-white dark:bg-blue-600">
+          <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-white/15 text-white ring-1 ring-white/15 dark:bg-[#2B7CD3]/20 dark:text-[#60A5FA]">
             <Laptop className="h-3.5 w-3.5" aria-hidden="true" />
           </span>
-          <span className="truncate text-sm font-semibold text-slate-900 dark:text-slate-50">
-            Chromebooks · Anglo Pinda
+          <span className="truncate text-sm font-bold tracking-tight text-white">
+            Chromebooks · Anglo
           </span>
         </div>
 
@@ -560,7 +562,7 @@ function Workspace({ user }: WorkspaceProps) {
             type="button"
             onClick={() => setCommandPaletteOpen(true)}
             aria-label="Abrir busca rápida"
-            className="inline-flex h-11 w-11 items-center justify-center rounded-lg text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white"
+            className="inline-flex h-11 w-11 items-center justify-center rounded-lg text-sky-100 hover:bg-white/10 hover:text-white dark:text-[#9CA3AF] dark:hover:bg-[#192231]"
           >
             <Search className="h-4 w-4" aria-hidden="true" />
           </button>
@@ -568,7 +570,7 @@ function Workspace({ user }: WorkspaceProps) {
             type="button"
             onClick={toggleTheme}
             aria-label={isDark ? 'Ativar tema claro' : 'Ativar tema escuro'}
-            className="inline-flex h-11 w-11 items-center justify-center rounded-lg text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white"
+            className="inline-flex h-11 w-11 items-center justify-center rounded-lg text-sky-100 hover:bg-white/10 hover:text-white dark:text-[#9CA3AF] dark:hover:bg-[#192231]"
           >
             {isDark ? (
               <Sun className="h-4 w-4 text-amber-400" aria-hidden="true" />
@@ -581,7 +583,7 @@ function Workspace({ user }: WorkspaceProps) {
               type="button"
               onClick={handleUndo}
               aria-label="Desfazer último lançamento"
-              className="inline-flex h-11 w-11 items-center justify-center rounded-lg text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white"
+              className="inline-flex h-11 w-11 items-center justify-center rounded-lg text-sky-100 hover:bg-white/10 hover:text-white dark:text-[#9CA3AF] dark:hover:bg-[#192231]"
             >
               <RotateCcw className="h-4 w-4" aria-hidden="true" />
             </button>
@@ -590,7 +592,7 @@ function Workspace({ user }: WorkspaceProps) {
             type="button"
             onClick={() => setBackupModalOpen(true)}
             aria-label="Backup e dados"
-            className="inline-flex h-11 w-11 items-center justify-center rounded-lg text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white"
+            className="inline-flex h-11 w-11 items-center justify-center rounded-lg text-sky-100 hover:bg-white/10 hover:text-white dark:text-[#9CA3AF] dark:hover:bg-[#192231]"
           >
             <Database className="h-4 w-4" aria-hidden="true" />
           </button>
@@ -734,7 +736,7 @@ function Workspace({ user }: WorkspaceProps) {
       {/* Navegação inferior estilo app nativo (Mobile) */}
       <nav
         aria-label="Navegação inferior"
-        className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 border-t border-slate-200/90 bg-white/95 backdrop-blur-md safe-area-bottom dark:border-slate-800 dark:bg-[#0D1424]/95 lg:hidden"
+        className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 border-t border-[#E4DFD6] bg-white/95 backdrop-blur-md safe-area-bottom dark:border-[#1E242E] dark:bg-[#090C11]/95 lg:hidden"
       >
         {navItems.map((item) => {
           const Icon = item.icon;
@@ -747,8 +749,8 @@ function Workspace({ user }: WorkspaceProps) {
               onClick={() => handleNavigate(item.id)}
               className={`flex min-h-[54px] flex-col items-center justify-center gap-0.5 px-1 text-[11px] transition-colors duration-150 ${
                 active
-                  ? 'font-semibold text-anglo-navy dark:text-blue-400'
-                  : 'font-medium text-slate-500 dark:text-slate-400'
+                  ? 'font-bold text-[#0B1F3A] dark:text-[#60A5FA]'
+                  : 'font-medium text-[#78716C] dark:text-[#6B7280]'
               }`}
             >
               <Icon className="h-4 w-4" aria-hidden="true" />

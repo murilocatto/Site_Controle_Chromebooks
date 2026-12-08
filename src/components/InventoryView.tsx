@@ -348,10 +348,10 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
       {/* Cabeçalho direto */}
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-slate-950 dark:text-slate-50">
+          <h1 className="text-2xl font-bold tracking-tight text-[#161513] dark:text-[#F3F1EC]">
             Inventário
           </h1>
-          <p className="mt-0.5 text-sm tabular-nums text-slate-600 dark:text-slate-400">
+          <p className="mt-0.5 text-sm tabular-nums text-[#57534E] dark:text-[#9CA3AF]">
             {counts.chromebook} Chromebooks e {counts.charger} carregadores
           </p>
         </div>
@@ -366,7 +366,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
               setImportDefaultType('chromebook');
               setImportOpen(true);
             }}
-            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 text-xs font-medium text-slate-700 shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition-colors duration-150 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-[#D3CEC5] bg-white px-3.5 text-xs font-medium text-[#161513] transition-colors duration-150 hover:bg-[#FAF8F4] dark:border-[#2E3746] dark:bg-[#1C222D] dark:text-[#E5E3DD] dark:hover:bg-[#252D3B]"
           >
             <Upload className="h-4 w-4" aria-hidden="true" />
             Importar planilha
@@ -378,7 +378,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
               setBatchMsg(null);
               setBatchOpen(true);
             }}
-            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 text-xs font-medium text-slate-700 shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition-colors duration-150 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-[#D3CEC5] bg-white px-3.5 text-xs font-medium text-[#161513] transition-colors duration-150 hover:bg-[#FAF8F4] dark:border-[#2E3746] dark:bg-[#1C222D] dark:text-[#E5E3DD] dark:hover:bg-[#252D3B]"
           >
             <Layers className="h-4 w-4" aria-hidden="true" />
             Cadastrar em lote
@@ -391,7 +391,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
               setSingleWmac('');
               setSingleOpen(true);
             }}
-            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg bg-anglo-navy px-4 text-xs font-medium text-white shadow-[0_1px_2px_rgba(15,23,42,0.12)] transition-colors duration-150 hover:bg-anglo-blue active:scale-[0.98] dark:bg-blue-600 dark:hover:bg-blue-500"
+            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg bg-[#0B1F3A] px-4 text-xs font-medium text-white transition-colors duration-150 hover:bg-[#163A6B] active:scale-[0.98] dark:bg-[#2B7CD3] dark:hover:bg-[#3B8CE3]"
           >
             <Plus className="h-4 w-4" aria-hidden="true" />
             Novo equipamento
@@ -402,7 +402,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
       {/* Barra de filtros inline */}
       <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
         <div
-          className="inline-flex rounded-lg border border-slate-200 bg-slate-100/80 p-0.5 dark:border-slate-800 dark:bg-slate-900"
+          className="inline-flex rounded-lg border border-[#E4DFD6] bg-[#EDEAE3] p-0.5 dark:border-[#242B37] dark:bg-[#11151C]"
           role="group"
           aria-label="Filtrar por tipo de equipamento"
         >
@@ -420,8 +420,8 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
               onClick={() => setTypeFilter(val)}
               className={`min-h-[38px] rounded-md px-3 text-xs font-medium tabular-nums transition-colors duration-150 ${
                 typeFilter === val
-                  ? 'bg-white text-slate-950 shadow-sm dark:bg-slate-800 dark:text-white'
-                  : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200'
+                  ? 'bg-white text-[#161513] dark:bg-[#1C222D] dark:text-[#F3F1EC]'
+                  : 'text-[#57534E] hover:text-[#161513] dark:text-[#9CA3AF] dark:hover:text-[#F3F1EC]'
               }`}
             >
               {label}
@@ -436,7 +436,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
             aria-label="Filtrar por status do equipamento"
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
-            className="min-h-[40px] rounded-lg border border-slate-300 bg-white px-3 text-xs font-medium text-slate-800 focus:border-anglo-primary focus:outline-none focus:ring-2 focus:ring-anglo-primary/20 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+            className="min-h-[40px] rounded-lg border border-[#D3CEC5] bg-white px-3 text-xs font-medium text-[#161513] focus:border-[#005490] focus:outline-none focus:ring-2 focus:ring-[#005490]/20 dark:border-[#2E3746] dark:bg-[#151921] dark:text-[#F3F1EC] dark:focus:border-[#38BDF8] dark:focus:ring-[#38BDF8]/20"
           >
             <option value="all">Todos os status</option>
             <option value="available">Disponível</option>
@@ -448,7 +448,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
 
           <div className="relative min-w-[200px] flex-1 sm:w-60 sm:flex-none">
             <Search
-              className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400 dark:text-slate-500"
+              className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#78716C] dark:text-[#6B7280]"
               aria-hidden="true"
             />
             <input
@@ -459,14 +459,14 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Buscar código, nome, RA…"
-              className="min-h-[40px] w-full rounded-lg border border-slate-300 bg-white pl-9 pr-8 text-xs text-slate-900 placeholder:text-slate-400 focus:border-anglo-primary focus:outline-none focus:ring-2 focus:ring-anglo-primary/20 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:placeholder:text-slate-500"
+              className="min-h-[40px] w-full rounded-lg border border-[#D3CEC5] bg-white pl-9 pr-8 text-xs text-[#161513] placeholder:text-[#78716C] focus:border-[#005490] focus:outline-none focus:ring-2 focus:ring-[#005490]/20 dark:border-[#2E3746] dark:bg-[#151921] dark:text-[#F3F1EC] dark:placeholder:text-[#6B7280] dark:focus:border-[#38BDF8] dark:focus:ring-[#38BDF8]/20"
             />
             {search && (
               <button
                 type="button"
                 onClick={() => setSearch('')}
                 aria-label="Limpar busca do inventário"
-                className="absolute right-1 top-1/2 inline-flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+                className="absolute right-1 top-1/2 inline-flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded text-[#78716C] hover:bg-[#EDEAE3] hover:text-[#161513] dark:text-[#9CA3AF] dark:hover:bg-[#1C222D] dark:hover:text-[#F3F1EC]"
               >
                 <X className="h-3.5 w-3.5" aria-hidden="true" />
               </button>
@@ -483,8 +483,8 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
               }}
               className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border px-3 text-xs font-medium transition-colors duration-150 ${
                 selectionMode
-                  ? 'border-rose-300 bg-rose-50 text-rose-800 dark:border-rose-800 dark:bg-rose-950/60 dark:text-rose-300'
-                  : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700'
+                  ? 'border-rose-300 bg-rose-50 text-rose-800 dark:border-rose-500/40 dark:bg-rose-500/15 dark:text-rose-300'
+                  : 'border-[#D3CEC5] bg-white text-[#161513] hover:bg-[#FAF8F4] dark:border-[#2E3746] dark:bg-[#1C222D] dark:text-[#E5E3DD] dark:hover:bg-[#252D3B]'
               }`}
             >
               <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
@@ -545,7 +545,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
 
       {/* Tabela / Lista limpa */}
       {filteredList.length === 0 ? (
-        <div className="rounded-xl border border-slate-200 bg-white py-10 text-center text-sm text-slate-500 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-400">
+        <div className="rounded-xl border border-[#E4DFD6] bg-white py-10 text-center text-sm text-[#57534E] dark:border-[#242B37] dark:bg-[#151921] dark:text-[#9CA3AF]">
           <p>Nenhum equipamento encontrado.</p>
           {hasActiveFilters && (
             <button
@@ -555,52 +555,52 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                 setStatusFilter('all');
                 setSearch('');
               }}
-              className="mt-3 inline-flex min-h-[40px] items-center rounded-lg border border-slate-300 bg-white px-3.5 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+              className="mt-3 inline-flex min-h-[40px] items-center rounded-lg border border-[#D3CEC5] bg-white px-3.5 text-xs font-medium text-[#161513] hover:bg-[#FAF8F4] dark:border-[#2E3746] dark:bg-[#1C222D] dark:text-[#E5E3DD] dark:hover:bg-[#252D3B]"
             >
               Limpar filtros
             </button>
           )}
         </div>
       ) : (
-        <div className="overflow-hidden rounded-xl border border-slate-200/90 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)] dark:border-slate-800 dark:bg-slate-900">
-          <div className="hidden grid-cols-12 gap-3 border-b border-slate-200/90 bg-slate-50/90 px-4 py-2.5 text-xs font-medium text-slate-500 dark:border-slate-800 dark:bg-slate-950/60 dark:text-slate-400 sm:grid">
+        <div className="overflow-hidden rounded-xl border border-[#E4DFD6] bg-white dark:border-[#242B37] dark:bg-[#151921]">
+          <div className="hidden grid-cols-12 gap-3 border-b border-[#E4DFD6] bg-[#FAF8F4] px-4 py-2.5 text-xs font-medium text-[#57534E] dark:border-[#242B37] dark:bg-[#11151C] dark:text-[#9CA3AF] sm:grid">
             <button
               type="button"
               onClick={() => handleToggleSort('code')}
-              className="col-span-3 inline-flex items-center gap-1 text-left hover:text-slate-900 dark:hover:text-slate-200"
+              className="col-span-3 inline-flex items-center gap-1 text-left hover:text-[#161513] dark:hover:text-[#F3F1EC]"
             >
               Código
               <ArrowUpDown
-                className={`h-3 w-3 ${sortBy === 'code' ? 'text-anglo-primary dark:text-blue-400' : 'opacity-50'}`}
+                className={`h-3 w-3 ${sortBy === 'code' ? 'text-[#005490] dark:text-[#38BDF8]' : 'opacity-50'}`}
                 aria-hidden="true"
               />
             </button>
             <button
               type="button"
               onClick={() => handleToggleSort('status')}
-              className="col-span-2 inline-flex items-center gap-1 text-left hover:text-slate-900 dark:hover:text-slate-200"
+              className="col-span-2 inline-flex items-center gap-1 text-left hover:text-[#161513] dark:hover:text-[#F3F1EC]"
             >
               Status
               <ArrowUpDown
-                className={`h-3 w-3 ${sortBy === 'status' ? 'text-anglo-primary dark:text-blue-400' : 'opacity-50'}`}
+                className={`h-3 w-3 ${sortBy === 'status' ? 'text-[#005490] dark:text-[#38BDF8]' : 'opacity-50'}`}
                 aria-hidden="true"
               />
             </button>
             <button
               type="button"
               onClick={() => handleToggleSort('borrower')}
-              className="col-span-4 inline-flex items-center gap-1 text-left hover:text-slate-900 dark:hover:text-slate-200"
+              className="col-span-4 inline-flex items-center gap-1 text-left hover:text-[#161513] dark:hover:text-[#F3F1EC]"
             >
               Responsável
               <ArrowUpDown
-                className={`h-3 w-3 ${sortBy === 'borrower' ? 'text-anglo-primary dark:text-blue-400' : 'opacity-50'}`}
+                className={`h-3 w-3 ${sortBy === 'borrower' ? 'text-[#005490] dark:text-[#38BDF8]' : 'opacity-50'}`}
                 aria-hidden="true"
               />
             </button>
             <span className="col-span-3 text-right">Ações</span>
           </div>
 
-          <div className="divide-y divide-slate-200/80 dark:divide-slate-800">
+          <div className="divide-y divide-[#ECE7DE] dark:divide-[#242B37]">
             {filteredList.map((eq) => {
               const asgId = eq.currentAssignmentId ?? eq.fixedOwnerAssignmentId;
               const asg = asgId ? assignmentById.get(asgId) : undefined;
@@ -613,7 +613,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                   className={`flex items-center gap-3 px-4 py-3 transition-colors duration-150 ${
                     isSelected
                       ? 'bg-rose-50/50 dark:bg-rose-950/30'
-                      : 'hover:bg-slate-50/90 dark:hover:bg-slate-800/60'
+                      : 'hover:bg-[#FAF8F4] dark:hover:bg-[#1C222D]/60'
                   }`}
                 >
                   {canDelete && selectionMode && (
@@ -623,7 +623,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                         checked={isSelected}
                         onChange={() => toggleSelect(eq.id)}
                         aria-label={`Selecionar ${getEquipmentLabel(eq)}`}
-                        className="h-4 w-4 cursor-pointer rounded border-slate-300 text-rose-700"
+                        className="h-4 w-4 cursor-pointer rounded border-[#D3CEC5] text-rose-700"
                       />
                     </label>
                   )}
@@ -634,7 +634,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                     className="grid min-h-[44px] min-w-0 flex-1 grid-cols-1 items-center gap-1.5 text-left sm:grid-cols-9 sm:gap-3"
                   >
                     <div className="flex min-w-0 items-center gap-2.5 sm:col-span-3">
-                      <span className="shrink-0 text-slate-400 dark:text-slate-500">
+                      <span className="shrink-0 text-[#78716C] dark:text-[#6B7280]">
                         {eq.type === 'chromebook' ? (
                           <Laptop className="h-4 w-4" aria-hidden="true" />
                         ) : (
@@ -642,10 +642,10 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                         )}
                       </span>
                       <div className="min-w-0">
-                        <span className="block truncate font-mono text-sm font-semibold text-slate-900 dark:text-slate-100">
+                        <span className="block truncate font-mono text-sm font-semibold text-[#161513] dark:text-[#F3F1EC]">
                           {eq.code}
                         </span>
-                        <span className="block truncate text-xs text-slate-500 dark:text-slate-400">
+                        <span className="block truncate text-xs text-[#57534E] dark:text-[#9CA3AF]">
                           {eq.model}
                         </span>
                       </div>
@@ -664,10 +664,10 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                     <div className="min-w-0 sm:col-span-4">
                       {asg ? (
                         <div className="space-y-0.5">
-                          <p className="truncate text-sm font-medium text-slate-900 dark:text-slate-100">
+                          <p className="truncate text-sm font-medium text-[#161513] dark:text-[#F3F1EC]">
                             {asg.borrowerName}
                           </p>
-                          <p className="truncate text-xs text-slate-500 dark:text-slate-400">
+                          <p className="truncate text-xs text-[#57534E] dark:text-[#9CA3AF]">
                             {asg.classOrSector || 'Sem turma'}
                             {asg.ra ? `, RA ${asg.ra}` : ''}
                             {eq.linkedReserveEquipmentId
@@ -680,7 +680,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                           {tags.length > 0 && <IncompleteTags tags={tags} />}
                         </div>
                       ) : (
-                        <span className="text-xs text-slate-400 dark:text-slate-600">—</span>
+                        <span className="text-xs text-[#A8A29E] dark:text-[#4B5563]">—</span>
                       )}
                     </div>
                   </button>
@@ -694,7 +694,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                             type="button"
                             onClick={() => onQuickDeliver('reserve', eq.code)}
                             title={`Emprestar Chromebook ${eq.code}`}
-                            className="hidden min-h-[36px] items-center rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700 md:inline-flex"
+                            className="hidden min-h-[36px] items-center rounded-lg border border-[#D3CEC5] bg-white px-2.5 text-xs font-medium text-[#161513] transition-colors hover:bg-[#FAF8F4] dark:border-[#2E3746] dark:bg-[#1C222D] dark:text-[#E5E3DD] dark:hover:bg-[#252D3B] md:inline-flex"
                           >
                             Emprestar
                           </button>
@@ -710,7 +710,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                                 onQuickReturn(eq.id, Boolean(asg?.linkedFixedEquipmentId))
                               )
                             }
-                            className="hidden min-h-[36px] items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 text-xs font-medium text-emerald-800 transition-colors hover:bg-emerald-100 disabled:opacity-50 dark:border-emerald-800/70 dark:bg-emerald-950/60 dark:text-emerald-300 md:inline-flex"
+                            className="hidden min-h-[36px] items-center gap-1 rounded-lg border border-teal-200 bg-teal-50/90 px-2.5 text-xs font-medium text-teal-900 transition-colors hover:bg-teal-100 disabled:opacity-50 dark:border-teal-500/30 dark:bg-teal-500/15 dark:text-teal-300 md:inline-flex"
                           >
                             <RotateCcw className="h-3 w-3" aria-hidden="true" />
                             Devolver
@@ -725,7 +725,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                               onQuickFinishMaintenance(eq.id, true)
                             )
                           }
-                          className="hidden min-h-[36px] items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 text-xs font-medium text-emerald-800 transition-colors hover:bg-emerald-100 disabled:opacity-50 dark:border-emerald-800/70 dark:bg-emerald-950/60 dark:text-emerald-300 md:inline-flex"
+                          className="hidden min-h-[36px] items-center gap-1 rounded-lg border border-teal-200 bg-teal-50/90 px-2.5 text-xs font-medium text-teal-900 transition-colors hover:bg-teal-100 disabled:opacity-50 dark:border-teal-500/30 dark:bg-teal-500/15 dark:text-teal-300 md:inline-flex"
                         >
                           <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
                           Liberar
@@ -749,7 +749,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                               onConfirm: () => onDeleteEquipments([eq.id]),
                             });
                           }}
-                          className="inline-flex min-h-[40px] min-w-[40px] items-center justify-center rounded-lg text-slate-400 transition-colors duration-150 hover:bg-rose-50 hover:text-rose-700 dark:text-slate-500 dark:hover:bg-rose-950/60 dark:hover:text-rose-400"
+                          className="inline-flex min-h-[40px] min-w-[40px] items-center justify-center rounded-lg text-[#78716C] transition-colors duration-150 hover:bg-rose-50 hover:text-rose-700 dark:text-[#6B7280] dark:hover:bg-rose-500/15 dark:hover:text-rose-300"
                         >
                           <Trash2 className="h-4 w-4" aria-hidden="true" />
                         </button>
@@ -872,7 +872,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
             </button>
             <button
               type="submit"
-              className="inline-flex min-h-[44px] items-center rounded-lg bg-anglo-navy px-4 text-xs font-medium text-white hover:bg-anglo-blue dark:bg-blue-600 dark:hover:bg-blue-500"
+              className="inline-flex min-h-[44px] items-center rounded-lg bg-[#0B1F3A] px-4 text-xs font-medium text-white hover:bg-[#163A6B] dark:bg-[#2B7CD3] dark:hover:bg-[#3B8CE3]"
             >
               Gerar lote
             </button>
@@ -1030,7 +1030,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
             </button>
             <button
               type="submit"
-              className="inline-flex min-h-[44px] items-center rounded-lg bg-anglo-navy px-4 text-xs font-medium text-white hover:bg-anglo-blue dark:bg-blue-600 dark:hover:bg-blue-500"
+              className="inline-flex min-h-[44px] items-center rounded-lg bg-[#0B1F3A] px-4 text-xs font-medium text-white hover:bg-[#163A6B] dark:bg-[#2B7CD3] dark:hover:bg-[#3B8CE3]"
             >
               Salvar equipamento
             </button>
@@ -1095,7 +1095,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
               type="file"
               accept=".xlsx,.csv"
               onChange={(e) => void handleImportFileChange(e)}
-              className="min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 file:mr-3 file:rounded-md file:border-0 file:bg-anglo-navy file:px-3 file:py-1.5 file:text-xs file:font-medium file:text-white hover:file:bg-anglo-blue dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 dark:file:bg-blue-600"
+              className="min-h-[44px] w-full rounded-lg border border-[#D3CEC5] bg-white px-3 py-2 text-xs text-[#161513] file:mr-3 file:rounded-md file:border-0 file:bg-[#0B1F3A] file:px-3 file:py-1.5 file:text-xs file:font-medium file:text-white hover:file:bg-[#163A6B] dark:border-[#2E3746] dark:bg-[#0C0F14] dark:text-[#F3F1EC] dark:file:bg-[#2B7CD3]"
             />
           </div>
 
@@ -1186,7 +1186,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                 importParseResult.items.length === 0
               }
               onClick={() => void handleConfirmImport()}
-              className="inline-flex min-h-[44px] items-center rounded-lg bg-anglo-navy px-4 text-xs font-medium tabular-nums text-white hover:bg-anglo-blue disabled:opacity-50 dark:bg-blue-600 dark:hover:bg-blue-500"
+              className="inline-flex min-h-[44px] items-center rounded-lg bg-[#0B1F3A] px-4 text-xs font-medium tabular-nums text-white hover:bg-[#163A6B] disabled:opacity-50 dark:bg-[#2B7CD3] dark:hover:bg-[#3B8CE3]"
             >
               {importing
                 ? 'Importando…'

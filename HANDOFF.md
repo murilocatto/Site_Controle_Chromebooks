@@ -1,40 +1,27 @@
-# HANDOFF — Anglo ChromeControl (v2.0 Refactor)
+# HANDOFF — Anglo ChromeControl (v2.1 — Bancada Anglo + Mapa Vivo do Carrinho)
 
-**Repositório fork:** `D:\Anglo AI - Local\Projetos\Site_Controle_Chromebooks` (fork de `murilocatto/Site_Controle_Chromebooks` em `vhonorato02`)
+**Repositório fork:** `D:\Anglo AI - Local\Projetos\Site_Controle_Chromebooks` (`origin` = `vhonorato02/Site_Controle_Chromebooks`, `upstream` = `murilocatto/Site_Controle_Chromebooks`)
+**Pull Request oficial:** `https://github.com/murilocatto/Site_Controle_Chromebooks/pull/8` (branch `vhonorato02:refactor/v2-direct-ux-darkmode` → `main`)
 **Data:** 08/12/2026
-**Branch:** `main` (commit local pronto; sem `git push` ou deploy externo sem autorização explícita)
 
 ## Decisões explícitas do usuário cumpridas
-1. **Sem login:** removida a tela de login/barreira de autenticação na entrada principal (`src/App.tsx`). A aplicação abre diretamente no painel `Resumo` (modo local IndexedDB sem exigir sessão; módulos de auth/MFA seguem no código e testados para eventual modo remoto).
-2. **Design, UI, UX, Dark Mode e funcionalidades operacionais refeitos do zero (zero slop de IA):**
-   - **Tema Claro / Sistema / Escuro** persistido (`src/shared/theme/useTheme.ts`), inicializado sem script inline (CSP `script-src 'self'`), cobrindo toda a interface, tabelas, formulários e modais.
-   - **Busca rápida / Paleta de comandos (`Ctrl+K` / `⌘K`)** (`src/components/CommandPalette.tsx`) buscando equipamentos (código, série, WMAC), pessoas (nome, RA, turma) e ações rápidas por teclado.
-   - **Balcão rápido por código ou QR no `Resumo`** com status ao vivo e ações diretas em 1 clique (pré-preenchendo o formulário de entrega).
-   - **Painel `Resumo` operacional em 2 colunas:** barra visual proporcional de saúde da frota, saldo de carregadores livres, trocas em andamento, cadastros pendentes com botão `Completar` direto, linha do tempo das últimas movimentações e resumo por turma/setor.
-   - **Inventário ordenável** (`Código`, `Status`, `Responsável`) com ações rápidas inline na linha (`Emprestar`, `Devolver`, `Liberar`).
-   - Desktop com barra lateral fixa (`256px`) e mobile com cabeçalho translúcido (busca + alternador de tema + backup) e barra inferior fixa de 5 abas (`>= 44px`).
-3. **Preview ativo:** servidor `vite preview` rodando em `http://127.0.0.1:4173/` com aba aberta no painel Preview do T3 Code.
+1. **Sem login:** entrada operacional direta no painel `Resumo` (sem barreira de login; modo local IndexedDB; módulos de auth/MFA preservados e testados para modo remoto opcional).
+2. **Direção visual aprovada (opção A1 — "Bancada Anglo + Mapa Vivo do Carrinho", via Impeccable + Taste UI):**
+   - **Paleta:** Pedra Arquitetônica (`#F5F3EE`) no claro, Carvão Quente (`#0E1116`) no escuro, barra lateral comprometida em Azul-Marinho Anglo (`#0B1F3A` claro / `#090C11` escuro), zero `slate-900 + blue-600`, zero ghost cards (elevação declarada uma única vez).
+   - **Tipografia self-hosted:** `IBM Plex Sans` + `JetBrains Mono` (`.woff2` variáveis em `public/fonts/`, 100% CSP `font-src 'self'` e precache Workbox PWA).
+   - **Mapa Vivo do Carrinho (`src/components/DashboardHome.tsx`):** grade interativa de baias numeradas (`001`–`020`+) coloridas por status ao vivo + Balcão Rápido/QR integrado + barra de ações inline (Action Dock) em 1 clique ao clicar em qualquer baia ou digitar código/aluno/série/WMAC.
+   - **Dark Mode sem flash (`Claro` / `Sistema` / `Escuro`), Command Palette `Ctrl+K`, Inventário ordenável com ações inline e Relatórios completos** — todas as telas, tabelas e modais alinhados ao sistema A1 ([PRODUCT.md](PRODUCT.md), [DESIGN.md](DESIGN.md)).
+3. **Preview ativo:** `vite preview` rodando em `http://127.0.0.1:4173/`.
+4. **Fork `vhonorato02/Site_Controle_Chromebooks`:** mantida viva enquanto o PR #8 estiver aberto (apagar a fork no GitHub fecha o PR automaticamente; `vhonorato02` tem `push: false` no repo oficial e `gh` não tem escopo `delete_repo`).
 
-## Principais entregas técnicas
-- **Banco e segurança:**
-  - Migration `supabase/migrations/0009_hardening_indexes_and_rpcs.sql` + rollback `supabase/rollbacks/0009_hardening_indexes_and_rpcs.down.sql` + smoke RLS `supabase/tests/rls_smoke.sql`.
-  - RPC atômica `create_equipment` em `src/features/inventory/inventoryRepository.ts`.
-  - MFA TOTP (`src/features/auth/mfaService.ts`), logger com redação de PII (`src/shared/security/securityLogger.ts`), headers CSP/HSTS (`vercel.json`, `public/_headers`), CI/CD (`.github/workflows/ci.yml`, `lefthook.yml`).
-  - Zero `window.confirm` no projeto (todos substituídos por `ConfirmDialog` acessível).
-- **Correções de bugs e QA:**
-  - Corrigidos 97 erros de console por chaves React duplicadas (`key="none"`) em `src/App.tsx`.
-  - Corrigidos imports duplicados (`useAuth.ts`), `set-state-in-effect` (`AccountSettingsModal.tsx`), `sanitizePathSegment` (`reports.ts`), `MAX_ZIP_ENTRIES = 0xfffe` (`zipBuilder.ts`), `{ cause: err }` (`syncQueue.ts`) e `pool: 'threads'` no Vitest (`vite.config.ts`) para estabilidade em Windows + Node 26.
-  - Suíte E2E completa `tests/e2e/workspace-smoke.spec.ts` com 22 screenshots reais (`test-results/qa-screenshots/desktop-*.png` e `mobile-*.png`), 0 erros de console, 0 overflow horizontal e alvos de toque `>= 44px`.
+## Verificações executadas (após último ajuste)
+- `impeccable detect --json --changed`: `[]` (0 apontamentos)
+- `pnpm typecheck` (`tsc -b --noEmit`): 0 erros
+- `pnpm lint` (`eslint .`): 0 erros / 0 warnings
+- `pnpm test` (`vitest run`): 31/31 arquivos, 193/193 testes passaram
+- `pnpm build` (`tsc -b && vite build`): build limpo + PWA SW precacheando 21 entradas (incl. 4 `.woff2` em `dist/fonts/`)
+- `pnpm test:e2e` (`playwright test`): desktop `1280x720` + mobile `390x844` (Light + Dark + clique na baia `010` + Action Dock), 0 erros de console, 0 erros de página, 0 overflow horizontal
+- Inspeção visual real dos prints Light e Dark no desktop e mobile (`test-results/qa-screenshots/`).
 
-## Verificações executadas
-- `pnpm typecheck` (`tsc -b --noEmit`)
-- `pnpm lint` (`eslint .`)
-- `pnpm test` (`vitest run`, 30 arquivos / 190 testes)
-- `pnpm test:e2e` (`playwright test`, desktop `1280x720` + mobile `390x844`)
-- `pnpm build` (`tsc -b && vite build`)
-- `pnpm audit --prod --audit-level=high` (0 vulnerabilidades High/Critical)
-- Inspeção visual real dos screenshots desktop e mobile após o redesenho.
-
-## Não executado (aguardando OK explícito)
-- `git push` para o fork remoto no GitHub.
-- Deploy em Vercel / Cloudflare Pages ou aplicação das migrations SQL em instância Supabase de produção.
+## Próximo passo
+- Aguardar revisão/merge de `murilocatto/Site_Controle_Chromebooks#8`; somente depois do merge apagar a fork `vhonorato02/Site_Controle_Chromebooks` no GitHub (ou conceder escopo `delete_repo` no `gh`).

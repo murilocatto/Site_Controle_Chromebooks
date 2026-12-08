@@ -2,6 +2,15 @@
 
 Todas as mudanças relevantes deste projeto seguem o formato Keep a Changelog e versionamento semântico.
 
+## [2.1.0] - 2026-12-08
+
+### Alterado — Sistema Visual "Bancada Anglo + Mapa Vivo do Carrinho" (Impeccable + Taste UI)
+- **Direção visual arquitetural (A1):** fundo quente **Pedra Arquitetônica** (`#F5F3EE`) no modo claro, **Carvão Quente** (`#0E1116`) no modo escuro e barra lateral fixa em **Azul-Marinho Anglo** (`#0B1F3A` / `#090C11`), eliminando completamente o cinza genérico e o `slate-900 + blue-600` padrão do Tailwind.
+- **Mapa Vivo do Carrinho no `Resumo`:** substituiu o strip genérico de 4 KPIs por uma bancada interativa com baias numeradas (`001`–`020`+) coloridas por status em tempo real (`teal` livre, azul Anglo fixo, âmbar reserva, `rose` manutenção), filtros de status com contagem e barra de ações inline (Action Dock) em 1 clique ao clicar em qualquer baia ou digitar no Balcão Rápido.
+- **Tipografia self-hosted 100% compatível com CSP (`font-src 'self'`) e offline PWA:** fontes variáveis **`IBM Plex Sans`** + **`JetBrains Mono`** em `public/fonts/*.woff2` (zero fontes genéricas de sistema e zero apontamentos no detector `impeccable detect`).
+- **Zero ghost cards:** superfícies em repouso usam borda `1px` limpa (`#E4DFD6` / `#242B37`) sem empilhar borda+sombra; sombras reservadas apenas a superfícies flutuantes (Modal, Command Palette `Ctrl+K`, Toast).
+- Documentação de sistema registrada em [PRODUCT.md](PRODUCT.md) e [DESIGN.md](DESIGN.md).
+
 ## [2.0.0] - 2026-12-08
 
 ### Adicionado

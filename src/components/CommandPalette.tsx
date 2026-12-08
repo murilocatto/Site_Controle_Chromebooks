@@ -89,7 +89,7 @@ const CommandPaletteDialog: React.FC<CommandPaletteProps> = ({
         group: 'Ações rápidas',
         title: 'Entregar kit fixo',
         subtitle: 'Abrir formulário de entrega anual com termo',
-        icon: <Plus className="h-4 w-4 text-anglo-navy dark:text-blue-400" aria-hidden="true" />,
+        icon: <Plus className="h-4 w-4 text-[#005490] dark:text-[#38BDF8]" aria-hidden="true" />,
         onSelect: () => {
           onClose();
           onQuickAction('new_fixed');
@@ -324,7 +324,7 @@ const CommandPaletteDialog: React.FC<CommandPaletteProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-[65] flex items-start justify-center bg-slate-950/55 px-4 pt-[12vh] backdrop-blur-[3px] dark:bg-black/70"
+      className="fixed inset-0 z-[65] flex items-start justify-center bg-[#0B1F3A]/55 px-4 pt-[12vh] backdrop-blur-[3px] dark:bg-black/75"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -333,11 +333,11 @@ const CommandPaletteDialog: React.FC<CommandPaletteProps> = ({
         role="dialog"
         aria-modal="true"
         aria-label="Busca rápida e comandos"
-        className="w-full max-w-xl overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-[0_24px_60px_-12px_rgba(15,23,42,0.3)] dark:border-slate-700/80 dark:bg-slate-900 dark:shadow-[0_24px_60px_-12px_rgba(0,0,0,0.7)]"
+        className="w-full max-w-xl overflow-hidden rounded-2xl border border-[#E4DFD6] bg-white shadow-[0_24px_60px_-12px_rgba(11,31,58,0.3)] dark:border-[#242B37] dark:bg-[#151921] dark:shadow-[0_24px_60px_-12px_rgba(0,0,0,0.75)]"
       >
-        <div className="flex items-center gap-3 border-b border-slate-200 px-4 py-3 dark:border-slate-800">
+        <div className="flex items-center gap-3 border-b border-[#E4DFD6] px-4 py-3 dark:border-[#242B37]">
           <Search
-            className="h-4 w-4 shrink-0 text-slate-400 dark:text-slate-500"
+            className="h-4 w-4 shrink-0 text-[#78716C] dark:text-[#6B7280]"
             aria-hidden="true"
           />
           <input
@@ -350,13 +350,13 @@ const CommandPaletteDialog: React.FC<CommandPaletteProps> = ({
             }}
             placeholder="Buscar código, aluno, RA, WMAC ou comando…"
             aria-label="Buscar equipamento, pessoa ou ação"
-            className="min-h-[36px] w-full bg-transparent text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none dark:text-slate-100 dark:placeholder:text-slate-500"
+            className="min-h-[36px] w-full bg-transparent text-sm text-[#161513] placeholder:text-[#78716C] focus:outline-none dark:text-[#F3F1EC] dark:placeholder:text-[#6B7280]"
           />
           <button
             type="button"
             onClick={onClose}
             aria-label="Fechar busca rápida"
-            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[#78716C] hover:bg-[#EDEAE3] hover:text-[#161513] dark:text-[#9CA3AF] dark:hover:bg-[#1C222D] dark:hover:text-[#F3F1EC]"
           >
             <X className="h-4 w-4" aria-hidden="true" />
           </button>
@@ -364,7 +364,7 @@ const CommandPaletteDialog: React.FC<CommandPaletteProps> = ({
 
         <div className="max-h-[55vh] overflow-y-auto p-2">
           {items.length === 0 ? (
-            <p className="px-4 py-10 text-center text-sm text-slate-500 dark:text-slate-400">
+            <p className="px-4 py-10 text-center text-sm text-[#57534E] dark:text-[#9CA3AF]">
               Nenhum equipamento, aluno ou comando encontrado para &ldquo;{query}&rdquo;.
             </p>
           ) : (
@@ -372,7 +372,7 @@ const CommandPaletteDialog: React.FC<CommandPaletteProps> = ({
               const groupItems = items.filter((item) => item.group === group);
               return (
                 <div key={group} className="mb-2 last:mb-0">
-                  <p className="px-3 py-1.5 text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                  <p className="px-3 py-1.5 text-[11px] font-medium text-[#78716C] dark:text-[#9CA3AF]">
                     {group}
                   </p>
                   <div className="space-y-0.5">
@@ -387,18 +387,20 @@ const CommandPaletteDialog: React.FC<CommandPaletteProps> = ({
                           onClick={item.onSelect}
                           className={`flex min-h-[44px] w-full items-center justify-between gap-3 rounded-xl px-3 py-2 text-left transition-colors ${
                             selected
-                              ? 'bg-slate-100 text-slate-950 dark:bg-slate-800 dark:text-white'
-                              : 'text-slate-700 hover:bg-slate-50 dark:text-slate-300 dark:hover:bg-slate-800/60'
+                              ? 'bg-[#EDEAE3] text-[#161513] dark:bg-[#1C222D] dark:text-[#F3F1EC]'
+                              : 'text-[#57534E] hover:bg-[#FAF8F4] dark:text-[#D1CFC9] dark:hover:bg-[#1C222D]/60'
                           }`}
                         >
                           <div className="flex min-w-0 items-center gap-3">
-                            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-slate-200/80 bg-white dark:border-slate-700 dark:bg-slate-950/60">
+                            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[#E4DFD6] bg-white dark:border-[#242B37] dark:bg-[#0C0F14]">
                               {item.icon}
                             </span>
                             <div className="min-w-0">
-                              <p className="truncate text-sm font-medium">{item.title}</p>
+                              <p className="truncate text-sm font-medium text-[#161513] dark:text-[#F3F1EC]">
+                                {item.title}
+                              </p>
                               {item.subtitle && (
-                                <p className="truncate text-xs text-slate-500 dark:text-slate-400">
+                                <p className="truncate text-xs text-[#57534E] dark:text-[#9CA3AF]">
                                   {item.subtitle}
                                 </p>
                               )}
@@ -414,7 +416,7 @@ const CommandPaletteDialog: React.FC<CommandPaletteProps> = ({
                             )}
                             {selected && (
                               <ArrowRight
-                                className="h-3.5 w-3.5 text-slate-400 dark:text-slate-500"
+                                className="h-3.5 w-3.5 text-[#78716C] dark:text-[#9CA3AF]"
                                 aria-hidden="true"
                               />
                             )}
@@ -429,7 +431,7 @@ const CommandPaletteDialog: React.FC<CommandPaletteProps> = ({
           )}
         </div>
 
-        <div className="flex items-center justify-between border-t border-slate-200 bg-slate-50/80 px-4 py-2 text-[11px] text-slate-500 dark:border-slate-800 dark:bg-slate-950/60 dark:text-slate-400">
+        <div className="flex items-center justify-between border-t border-[#E4DFD6] bg-[#FAF8F4] px-4 py-2 text-[11px] text-[#78716C] dark:border-[#242B37] dark:bg-[#11151C] dark:text-[#9CA3AF]">
           <span>↑↓ navegar · Enter abrir</span>
           <span>Esc fechar</span>
         </div>

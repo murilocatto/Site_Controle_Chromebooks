@@ -178,7 +178,13 @@ test.describe('Anglo ChromeControl — Full Direct-Access E2E Smoke & Visual QA'
     await nav.getByRole('button', { name: /Resumo/i }).click();
     await expect(page.getByRole('heading', { name: 'Resumo' })).toBeVisible();
 
-    // 7. Test Balcão Rápido lookup on Resumo
+    // 7. Test Mapa Vivo do Carrinho slot click + Balcão Rápido lookup on Resumo
+    const slot010 = page.getByRole('button', { name: /^010\b/i }).first();
+    await slot010.click();
+    await expect(page.getByText('Chromebook 010', { exact: true })).toBeVisible();
+    await saveShot(page, project, '10b-dashboard-bay-dock.png');
+    await slot010.click();
+
     const quickInput = page.getByLabel(/Consulta rápida por código/i);
     await quickInput.fill('010');
     await expect(page.getByText('Chromebook 010', { exact: true })).toBeVisible();
