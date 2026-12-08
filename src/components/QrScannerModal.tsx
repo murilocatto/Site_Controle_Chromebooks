@@ -123,7 +123,7 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
     if (!trimmed) return;
     const parsed = parseScannedCode(trimmed);
     if (!parsed.valid) {
-      setErrorMsg('Etiqueta inválida. Use códigos de 001 a 500 ou CB-001 a CAR-500.');
+      setErrorMsg('Código inválido. Use até 40 caracteres alfanuméricos sem símbolos perigosos.');
       return;
     }
     setErrorMsg(null);
@@ -162,20 +162,21 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
           )}
 
           <p className="text-center text-xs text-slate-500">
-            Aponte a câmera para a etiqueta QR Code (ex.: CB-001 ou CAR-015).
+            Aponte a câmera para o QR Code ou código de barras do equipamento.
           </p>
 
           <form onSubmit={handleManualSubmit} className="border-t border-slate-100 pt-3">
             <label className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold text-slate-600">
               <Keyboard className="h-3.5 w-3.5" />
-              Ou digite o número da etiqueta manualmente:
+              Ou digite o código do equipamento manualmente:
             </label>
             <div className="flex gap-2">
               <input
                 type="text"
+                maxLength={40}
                 value={manualFallback}
                 onChange={(e) => setManualFallback(e.target.value)}
-                placeholder="Ex: 012 ou CB-012"
+                placeholder="Digite o código do equipamento"
                 className="flex-1 rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-anglo-blue focus:outline-none focus:ring-2 focus:ring-anglo-blue/20"
               />
               <button

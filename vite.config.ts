@@ -29,7 +29,7 @@ export default defineConfig({
         name: 'Anglo ChromeControl - Setor de TI',
         short_name: 'Anglo TI',
         description:
-          'Controle de Chromebooks e carregadores (001-500) do Colégio Anglo Emílio Ribas (Anglo Pindamonhangaba)',
+          'Controle de Chromebooks e carregadores do Colégio Anglo Emílio Ribas (Anglo Pindamonhangaba)',
         theme_color: '#0F294A',
         background_color: '#F4F6FA',
         display: 'standalone',

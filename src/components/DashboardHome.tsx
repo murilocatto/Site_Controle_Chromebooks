@@ -13,7 +13,11 @@ import {
   Wrench,
 } from 'lucide-react';
 import { ActiveView, Assignment, Equipment } from '../types';
-import { formatCode3, formatDateTimeBR, getIncompleteTags } from '../utils/formatters';
+import {
+  extractEquipmentCode,
+  formatDateTimeBR,
+  getIncompleteTags,
+} from '../utils/formatters';
 import { IncompleteTags } from './IncompleteTags';
 
 interface DashboardHomeProps {
@@ -204,7 +208,7 @@ export const DashboardHome: React.FC<DashboardHomeProps> = ({
             </div>
             <div>
               <span className="text-[11px] font-bold uppercase tracking-wider text-slate-600">
-                Botão 3 • Etiquetas 001–500
+                Botão 3 • Inventário
               </span>
               <h2 className="mt-0.5 text-lg font-extrabold text-slate-900">
                 Inventário Geral
@@ -383,7 +387,7 @@ export const DashboardHome: React.FC<DashboardHomeProps> = ({
                       </p>
                       <div className="flex items-center gap-1.5">
                         <span className="rounded-md bg-slate-100 px-2 py-0.5 font-mono text-xs font-bold text-anglo-navy">
-                          Chrome {formatCode3(asg.equipmentId)}
+                          Chromebook {extractEquipmentCode(asg.equipmentId)}
                         </span>
                         {canDelete && (
                           <button

@@ -6,7 +6,8 @@ import {
 import { getSupabaseClient } from '../shared/lib/supabase';
 import { Assignment, Equipment, HistoryEntry } from '../types';
 import {
-  formatCode3,
+  compareEquipmentCodes,
+  extractEquipmentCode,
   formatDateTimeBR,
   getProfileLabel,
   getStatusLabel,
@@ -273,7 +274,7 @@ function getSignatureExcelText(asg: Assignment | null): string {
 function sortEquipments(list: Equipment[]): Equipment[] {
   return [...list].sort((a, b) => {
     if (a.type !== b.type) return a.type === 'chromebook' ? -1 : 1;
-    return Number(a.code) - Number(b.code);
+    return compareEquipmentCodes(a.code, b.code);
   });
 }
 
@@ -375,7 +376,7 @@ export async function exportGeneralPdf({
   const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
   addSchoolHeaderPdf(
     doc,
-    'Relatório Geral de Chromebooks e Carregadores (001-500)',
+    'Relatório Geral de Chromebooks e Carregadores',
     `Emitido em ${formatDateTimeBR(new Date().toISOString())}`
   );
 
@@ -591,7 +592,7 @@ export function buildClassGroups(
 
       for (const asg of personAsgs) {
         const eq = equipments.find((e) => e.id === asg.equipmentId);
-        const codeLabel = formatCode3(asg.equipmentId) || asg.equipmentId;
+        const codeLabel = extractEquipmentCode(asg.equipmentId) || asg.equipmentId;
         if (asg.mode === 'fixed') {
           chromeParts.push(`Fixo ${codeLabel}`);
           statusParts.push(eq ? getStatusLabel(eq.status) : 'Fixo');
@@ -606,7 +607,7 @@ export function buildClassGroups(
           personAsgs
             .map((a) => a.chargerId)
             .filter((id): id is string => Boolean(id))
-            .map((id) => formatCode3(id) || id)
+            .map((id) => extractEquipmentCode(id) || id)
         )
       );
 
@@ -999,7 +1000,7 @@ export async function exportIndividualPdf(
     : 'Nenhum';
   doc.text(`Chrome Fixo: ${fixedText}`, 18, 77.5);
   doc.text(`Chrome Reserva: ${reserveText}`, 112, 77.5);
-  doc.text(`Carregador Nº: ${chargerId ? formatCode3(chargerId) : 'Nenhum'}`, 18, 84);
+  doc.text(`Carregador Nº: ${chargerId ? extractEquipmentCode(chargerId) : 'Nenhum'}`, 18, 84);
 
   const obsLines = doc.splitTextToSize(
     `Observações: ${assignment.notes || 'Sem observações registradas.'}`,
@@ -1121,11 +1122,18 @@ export async function exportIndividualPdf(
       relatedHistory.length > 0
         ? relatedHistory.map((h) => [
             formatDateTimeBR(h.timestamp),
-            h.equipmentId,
+            extractEquipmentCode(h.equipmentId) || h.equipmentId,
             h.details,
             h.operator,
           ])
-        : [['Sem data', assignment.equipmentId, 'Sem movimentações adicionais', 'Sistema']],
+        : [
+            [
+              'Sem data',
+              extractEquipmentCode(assignment.equipmentId) || assignment.equipmentId,
+              'Sem movimentações adicionais',
+              'Sistema',
+            ],
+          ],
     styles: {
       fontSize: 8,
       cellPadding: 2,

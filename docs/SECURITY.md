@@ -19,6 +19,7 @@ Documentação dos controles aplicados na versão `1.0.0` do Anglo ChromeControl
 - `ENABLE ROW LEVEL SECURITY` e `FORCE ROW LEVEL SECURITY` ativos em `profiles`, `equipments`, `assignments` e `audit_logs` (deny-by-default).
 - Escritas diretas em `public.assignments` (`INSERT`/`UPDATE`) e `public.equipments` (`UPDATE`) revogadas para `authenticated`.
 - Todas as operações de entrega, devolução, manutenção, edição e exclusão rodam em RPCs `SECURITY DEFINER` com `set search_path = public, pg_temp`, `revoke all ... from public, anon`, lock pessimista (`FOR UPDATE`), controle de concorrência otimista (`40001`) e idempotência via `client_mutation_id`.
+- Códigos de equipamentos normalizados e validados no cliente (Zod) e no PostgreSQL (`supabase/migrations/0005_free_equipment_codes.sql` via `normalize_equipment_code`, `is_valid_equipment_code` e `equipments_free_code_check`), aceitando de 1 a 40 caracteres no padrão `^[A-Z0-9][A-Z0-9._/ -]{0,39}$` para impedir caracteres de controle, XSS e Excel Formula Injection (`=`, `+`, `-`, `@` no início), além de limitar o cadastro em lote a 500 itens por operação contra abuso.
 - Trilha de auditoria (`public.audit_logs`) somente leitura para equipe ativa, sem `DELETE`/`TRUNCATE`, e eventos de `profiles` visíveis apenas para `admin`.
 
 ## Storage privado e LGPD

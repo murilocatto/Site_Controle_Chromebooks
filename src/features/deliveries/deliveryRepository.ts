@@ -16,6 +16,7 @@ import type {
   LoanReason,
   ProfileType,
 } from '../../types';
+import { extractEquipmentCode } from '../../utils/formatters';
 import {
   mapRemoteRowToEquipment,
   type RemoteEquipmentRow,
@@ -197,16 +198,20 @@ function mapAuditLogToHistoryEntry(
       readStringField(after, 'tag') ??
       readStringField(before, 'tag') ??
       log.entity_id;
+    const displayCode =
+      readStringField(after, 'code') ??
+      readStringField(before, 'code') ??
+      (extractEquipmentCode(tag) || tag);
 
     let action: HistoryAction = 'edited';
-    let details = `Equipamento ${tag} atualizado.`;
+    let details = `Equipamento ${displayCode} atualizado.`;
 
     if (log.action === 'INSERT') {
       action = 'created';
-      details = `Equipamento ${tag} cadastrado no inventário.`;
+      details = `Equipamento ${displayCode} cadastrado no inventário.`;
     } else if (log.action === 'SOFT_DELETE') {
       action = 'edited';
-      details = `Equipamento ${tag} excluído do inventário.`;
+      details = `Equipamento ${displayCode} excluído do inventário.`;
     } else {
       const beforeStatus = readStringField(before, 'status');
       const afterStatus = readStringField(after, 'status');
@@ -216,7 +221,7 @@ function mapAuditLogToHistoryEntry(
         details = `Enviado para manutenção${afterNotes ? `: ${afterNotes}` : '.'}`;
       } else if (beforeStatus === 'maintenance' && afterStatus !== 'maintenance') {
         action = 'maintenance_finished';
-        details = `Manutenção concluída (${tag}).`;
+        details = `Manutenção concluída (${displayCode}).`;
       }
     }
 
@@ -235,32 +240,34 @@ function mapAuditLogToHistoryEntry(
       readStringField(after, 'equipment_id') ??
       readStringField(before, 'equipment_id');
     const eqTag = (eqUuid ? equipmentTagByUuid.get(eqUuid) : undefined) ?? eqUuid ?? 'SYSTEM';
+    const eqDisplay = extractEquipmentCode(eqTag) || eqTag;
     const chUuid =
       readStringField(after, 'charger_id') ??
       readStringField(before, 'charger_id');
     const chTag = chUuid ? equipmentTagByUuid.get(chUuid) ?? null : null;
+    const chDisplay = chTag ? extractEquipmentCode(chTag) || chTag : null;
     const borrowerName =
       readStringField(after, 'borrower_name') ??
       readStringField(before, 'borrower_name') ??
       undefined;
 
     let action: HistoryAction = 'edited';
-    let details = `Cadastro atualizado${borrowerName ? ` para ${borrowerName}` : ''} (${eqTag}).`;
+    let details = `Cadastro atualizado${borrowerName ? ` para ${borrowerName}` : ''} (${eqDisplay}).`;
 
     if (log.action === 'INSERT') {
       const mode = readStringField(after, 'mode');
       action = mode === 'fixed' ? 'fixed_assigned' : 'reserve_assigned';
-      details = `${mode === 'fixed' ? 'Entrega de Kit Fixo' : 'Empréstimo Reserva'}: ${eqTag}${chTag ? ` + ${chTag}` : ''}${borrowerName ? ` para ${borrowerName}` : ''}.`;
+      details = `${mode === 'fixed' ? 'Entrega de Kit Fixo' : 'Empréstimo Reserva'}: ${eqDisplay}${chDisplay ? ` + ${chDisplay}` : ''}${borrowerName ? ` para ${borrowerName}` : ''}.`;
     } else if (log.action === 'SOFT_DELETE') {
       action = 'edited';
-      details = `Vínculo de ${borrowerName ?? eqTag} excluído.`;
+      details = `Vínculo de ${borrowerName ?? eqDisplay} excluído.`;
     } else {
       const wasActive = readBooleanField(before, 'active');
       const isActive = readBooleanField(after, 'active');
       if (wasActive === true && isActive === false) {
         const linkedFixedUuid = readStringField(after, 'linked_fixed_equipment_id');
         action = linkedFixedUuid ? 'reserve_returned_fixed_restored' : 'returned';
-        details = `Devolução de ${eqTag}${chTag ? ` + ${chTag}` : ''}${borrowerName ? ` por ${borrowerName}` : ''}.`;
+        details = `Devolução de ${eqDisplay}${chDisplay ? ` + ${chDisplay}` : ''}${borrowerName ? ` por ${borrowerName}` : ''}.`;
       }
     }
 

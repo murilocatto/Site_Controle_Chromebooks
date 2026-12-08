@@ -2,29 +2,75 @@ import { describe, expect, it } from 'vitest';
 import {
   batchCreateEquipmentsInputSchema,
   createEquipmentInputSchema,
-  formatStrictCode3,
+  isValidEquipmentCode,
+  normalizeEquipmentCode,
   parseScannedEquipmentTag,
   parseStrictTagNumber,
 } from './inventory';
 
-describe('inventory strict 001..500 schemas and parsers', () => {
-  it('accepts valid tag numbers between 1 and 500 and rejects out-of-range or malformed values', () => {
+describe('inventory free alphanumeric code schemas and parsers', () => {
+  it('normalizes and validates safe alphanumeric codes up to 40 chars', () => {
+    expect(normalizeEquipmentCode('  nxh8  yal001  ')).toBe('NXH8 YAL001');
+    expect(normalizeEquipmentCode('a1-b2/3.4')).toBe('A1-B2/3.4');
+    expect(isValidEquipmentCode('NXH8YAL001')).toBe(true);
+    expect(isValidEquipmentCode('5CD2410KLM')).toBe(true);
+    expect(isValidEquipmentCode('A1-B2/3')).toBe(true);
+    expect(isValidEquipmentCode('1024')).toBe(true);
+    expect(isValidEquipmentCode('A'.repeat(40))).toBe(true);
+
+    expect(isValidEquipmentCode('')).toBe(false);
+    expect(isValidEquipmentCode('   ')).toBe(false);
+    expect(isValidEquipmentCode('-5')).toBe(false);
+    expect(isValidEquipmentCode('=SUM(1)')).toBe(false);
+    expect(isValidEquipmentCode('+123')).toBe(false);
+    expect(isValidEquipmentCode('@CMD')).toBe(false);
+    expect(isValidEquipmentCode('A'.repeat(41))).toBe(false);
+    expect(isValidEquipmentCode('BAD<TAG>')).toBe(false);
+    expect(isValidEquipmentCode('A/../B')).toBe(false);
+    expect(isValidEquipmentCode('CB..01')).toBe(false);
+  });
+
+  it('parses positive batch tag numbers without 500 ceiling and rejects invalid integers', () => {
     expect(parseStrictTagNumber(1)).toBe(1);
     expect(parseStrictTagNumber('001')).toBe(1);
     expect(parseStrictTagNumber(500)).toBe(500);
-    expect(formatStrictCode3(12)).toBe('012');
+    expect(parseStrictTagNumber(1024)).toBe(1024);
+    expect(parseStrictTagNumber('2500')).toBe(2500);
 
     expect(parseStrictTagNumber(0)).toBeNull();
     expect(parseStrictTagNumber('000')).toBeNull();
-    expect(parseStrictTagNumber(501)).toBeNull();
+    expect(parseStrictTagNumber(-5)).toBeNull();
     expect(parseStrictTagNumber('-5')).toBeNull();
     expect(parseStrictTagNumber('12a34')).toBeNull();
     expect(parseStrictTagNumber(12.5)).toBeNull();
-    expect(formatStrictCode3('-5')).toBe('');
-    expect(formatStrictCode3('501')).toBe('');
   });
 
-  it('parses anchored QR tags including URLs without mixing version digits', () => {
+  it('parses free alphanumeric barcodes, legacy prefixed tags, and safe URLs', () => {
+    expect(parseScannedEquipmentTag('NXH8YAL001')).toEqual({
+      code: 'NXH8YAL001',
+      detectedType: null,
+      valid: true,
+    });
+    expect(parseScannedEquipmentTag('5cd2410klm')).toEqual({
+      code: '5CD2410KLM',
+      detectedType: null,
+      valid: true,
+    });
+    expect(parseScannedEquipmentTag('A1-B2/3')).toEqual({
+      code: 'A1-B2/3',
+      detectedType: null,
+      valid: true,
+    });
+    expect(parseScannedEquipmentTag('1024')).toEqual({
+      code: '1024',
+      detectedType: null,
+      valid: true,
+    });
+    expect(parseScannedEquipmentTag('CB12345')).toEqual({
+      code: 'CB12345',
+      detectedType: null,
+      valid: true,
+    });
     expect(parseScannedEquipmentTag('CB-012')).toEqual({
       code: '012',
       detectedType: 'chromebook',
@@ -35,42 +81,79 @@ describe('inventory strict 001..500 schemas and parsers', () => {
       detectedType: 'charger',
       valid: true,
     });
+    expect(parseScannedEquipmentTag('CB-LAB1')).toEqual({
+      code: 'CB-LAB1',
+      detectedType: null,
+      valid: true,
+    });
+    expect(parseScannedEquipmentTag('CB-2026')).toEqual({
+      code: 'CB-2026',
+      detectedType: null,
+      valid: true,
+    });
+    expect(parseScannedEquipmentTag('CAR-45W')).toEqual({
+      code: 'CAR-45W',
+      detectedType: null,
+      valid: true,
+    });
     expect(parseScannedEquipmentTag('https://anglo.edu.br/v1/CB-012?src=qr')).toEqual({
       code: '012',
       detectedType: 'chromebook',
       valid: true,
     });
-    expect(parseScannedEquipmentTag('007')).toEqual({
-      code: '007',
+    expect(parseScannedEquipmentTag('https://anglo.edu.br/v1/NXH8YAL001?src=qr')).toEqual({
+      code: 'NXH8YAL001',
       detectedType: null,
       valid: true,
     });
   });
 
-  it('rejects negative, out-of-range, and multi-number QR strings', () => {
+  it('rejects empty, control chars, formula-leading, XSS, and >40 char scanned strings', () => {
+    expect(parseScannedEquipmentTag('').valid).toBe(false);
     expect(parseScannedEquipmentTag('-5').valid).toBe(false);
-    expect(parseScannedEquipmentTag('CB-000').valid).toBe(false);
-    expect(parseScannedEquipmentTag('CB-501').valid).toBe(false);
-    expect(parseScannedEquipmentTag('CB-12-X-34').valid).toBe(false);
-    expect(parseScannedEquipmentTag('https://anglo.edu.br/v1/not-a-tag').valid).toBe(false);
+    expect(parseScannedEquipmentTag('=SUM(1)').valid).toBe(false);
+    expect(parseScannedEquipmentTag('+CMD()').valid).toBe(false);
+    expect(parseScannedEquipmentTag('@SUM(A1)').valid).toBe(false);
+    expect(parseScannedEquipmentTag('javascript:alert(1)').valid).toBe(false);
+    expect(parseScannedEquipmentTag('<script>').valid).toBe(false);
+    expect(parseScannedEquipmentTag('A\x00B').valid).toBe(false);
+    expect(parseScannedEquipmentTag('A'.repeat(41)).valid).toBe(false);
+    expect(parseScannedEquipmentTag('A/../B').valid).toBe(false);
+    expect(parseScannedEquipmentTag('https://anglo.edu.br/v1/A%2F..%2FB').valid).toBe(false);
+    expect(parseScannedEquipmentTag('https://anglo.edu.br/').valid).toBe(false);
   });
 
-  it('enforces 001..500 on single and batch creation Zod schemas', () => {
+  it('validates single creation and batch cap (500 items per batch without value ceiling)', () => {
+    const okSingle = createEquipmentInputSchema.safeParse({
+      type: 'chromebook',
+      code: '  nxh8yal001 ',
+    });
+    expect(okSingle.success).toBe(true);
+    if (okSingle.success) {
+      expect(okSingle.data.code).toBe('NXH8YAL001');
+    }
+
     expect(
-      createEquipmentInputSchema.safeParse({ type: 'chromebook', code: '001' }).success
+      createEquipmentInputSchema.safeParse({ type: 'chromebook', code: '1024' }).success
     ).toBe(true);
     expect(
-      createEquipmentInputSchema.safeParse({ type: 'chromebook', code: '501' }).success
+      createEquipmentInputSchema.safeParse({ type: 'chromebook', code: '' }).success
     ).toBe(false);
     expect(
-      createEquipmentInputSchema.safeParse({ type: 'charger', code: '000' }).success
+      createEquipmentInputSchema.safeParse({ type: 'charger', code: '-5' }).success
+    ).toBe(false);
+    expect(
+      createEquipmentInputSchema.safeParse({ type: 'charger', code: '=SUM(1)' }).success
+    ).toBe(false);
+    expect(
+      createEquipmentInputSchema.safeParse({ type: 'chromebook', code: 'A'.repeat(41) }).success
     ).toBe(false);
 
     expect(
       batchCreateEquipmentsInputSchema.safeParse({
         type: 'chromebook',
-        startNum: 1,
-        endNum: 500,
+        startNum: 501,
+        endNum: 1000,
         model: 'Lenovo',
       }).success
     ).toBe(true);
@@ -79,6 +162,14 @@ describe('inventory strict 001..500 schemas and parsers', () => {
         type: 'chromebook',
         startNum: 1,
         endNum: 501,
+        model: '',
+      }).success
+    ).toBe(false);
+    expect(
+      batchCreateEquipmentsInputSchema.safeParse({
+        type: 'chromebook',
+        startNum: 0,
+        endNum: 10,
         model: '',
       }).success
     ).toBe(false);

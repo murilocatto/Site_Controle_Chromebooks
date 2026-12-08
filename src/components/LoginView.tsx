@@ -215,9 +215,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
             Anglo ChromeControl
           </h1>
           <p className="mt-2 max-w-md text-sm leading-relaxed text-[#D7E2F0] lg:mt-4 lg:text-base">
-            Controle patrimonial de Chromebooks e carregadores da unidade Anglo Pindamonhangaba,
-            etiquetas <span className="tabular-nums font-semibold text-white">001</span> a{' '}
-            <span className="tabular-nums font-semibold text-white">500</span>.
+            Controle patrimonial de Chromebooks e carregadores da unidade Anglo Pindamonhangaba.
           </p>
         </div>
 
