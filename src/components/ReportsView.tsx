@@ -39,6 +39,9 @@ interface ReportsViewProps {
   history: HistoryEntry[];
   canDelete?: boolean;
   onDeleteAssignmentPrompt: (asg: Assignment) => void;
+  onDeleteReturnedAssignments?: (
+    assignmentIds: string[]
+  ) => Promise<{ ok: boolean; deleted: number; error?: string }>;
 }
 
 type ContractStatusFilter = 'all' | 'active' | 'returned' | 'issues' | 'unsigned';
@@ -65,6 +68,13 @@ function getLocalStampForIso(iso: string | null | undefined): string {
   return formatLocalDateStamp(d);
 }
 
+function getLocalYear(iso: string | null | undefined): string {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  return String(d.getFullYear());
+}
+
 function safeDateTimeLabel(iso: string | null | undefined): string {
   if (!iso) return 'Sem data';
   const formatted = formatDateTimeBR(iso);
@@ -77,15 +87,22 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
   history,
   canDelete = false,
   onDeleteAssignmentPrompt,
+  onDeleteReturnedAssignments,
 }) => {
   const [contractStatusFilter, setContractStatusFilter] =
     useState<ContractStatusFilter>('all');
   const [contractsSearch, setContractsSearch] = useState('');
   const [contractsClass, setContractsClass] = useState('ALL');
+  const [contractsYear, setContractsYear] = useState('ALL');
   const [contractsFrom, setContractsFrom] = useState('');
   const [contractsTo, setContractsTo] = useState('');
   const [bundleType, setBundleType] = useState<ContractsBundleType>('both');
   const [showAllContracts, setShowAllContracts] = useState(false);
+  const [rawSelectedReturnedIds, setRawSelectedReturnedIds] = useState<string[]>([]);
+  const [cleanupStatus, setCleanupStatus] = useState<{
+    type: 'success' | 'error';
+    text: string;
+  } | null>(null);
 
   const [individualTab, setIndividualTab] = useState<'active' | 'returned'>('active');
   const [individualSearch, setIndividualSearch] = useState('');
@@ -150,10 +167,32 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
     return Array.from(set).sort((a, b) => a.localeCompare(b, 'pt-BR'));
   }, [fixedAssignments]);
 
+  const contractYearsList = useMemo(() => {
+    const years = new Set<string>();
+    fixedAssignments.forEach((a) => {
+      const delYear = getLocalYear(a.deliveredAt);
+      if (delYear) years.add(delYear);
+      const retYear = getLocalYear(a.returnedAt);
+      if (retYear) years.add(retYear);
+    });
+    return Array.from(years).sort((a, b) => Number(b) - Number(a));
+  }, [fixedAssignments]);
+
+  const effectiveContractsClass =
+    contractsClass !== 'ALL' && contractClassesList.includes(contractsClass)
+      ? contractsClass
+      : 'ALL';
+
+  const effectiveContractsYear =
+    contractsYear !== 'ALL' && contractYearsList.includes(contractsYear)
+      ? contractsYear
+      : 'ALL';
+
   const hasActiveContractFilters =
     contractStatusFilter !== 'all' ||
     contractsSearch.trim() !== '' ||
-    contractsClass !== 'ALL' ||
+    effectiveContractsClass !== 'ALL' ||
+    effectiveContractsYear !== 'ALL' ||
     contractsFrom !== '' ||
     contractsTo !== '';
 
@@ -171,7 +210,15 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
       if (contractStatusFilter === 'unsigned' && !isUnsigned) return false;
 
       const classLabel = a.classOrSector.trim() || 'Sem Turma / Setor';
-      if (contractsClass !== 'ALL' && classLabel !== contractsClass) return false;
+      if (effectiveContractsClass !== 'ALL' && classLabel !== effectiveContractsClass)
+        return false;
+
+      if (effectiveContractsYear !== 'ALL') {
+        const delYear = getLocalYear(a.deliveredAt);
+        const retYear = getLocalYear(a.returnedAt);
+        if (delYear !== effectiveContractsYear && retYear !== effectiveContractsYear)
+          return false;
+      }
 
       if (contractsFrom || contractsTo) {
         const refStamp = getLocalStampForIso(
@@ -202,21 +249,34 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
   }, [
     fixedAssignments,
     contractStatusFilter,
-    contractsClass,
+    effectiveContractsClass,
+    effectiveContractsYear,
     contractsFrom,
     contractsTo,
     contractsSearch,
     equipments,
   ]);
 
+  const returnedInFilteredContracts = useMemo(
+    () => filteredContracts.filter((a) => !a.active && Boolean(a.returnedAt)),
+    [filteredContracts]
+  );
+
+  const returnedInFilteredIds = useMemo(
+    () => new Set(returnedInFilteredContracts.map((a) => a.id)),
+    [returnedInFilteredContracts]
+  );
+
+  const selectedReturnedIds = useMemo(
+    () => rawSelectedReturnedIds.filter((id) => returnedInFilteredIds.has(id)),
+    [rawSelectedReturnedIds, returnedInFilteredIds]
+  );
+
   const activeContractsCount = useMemo(
     () => filteredContracts.filter((a) => a.active).length,
     [filteredContracts]
   );
-  const returnedContractsCount = useMemo(
-    () => filteredContracts.filter((a) => !a.active && Boolean(a.returnedAt)).length,
-    [filteredContracts]
-  );
+  const returnedContractsCount = returnedInFilteredContracts.length;
 
   const applicableBundleDocsCount = useMemo(() => {
     if (bundleType === 'delivery') return filteredContracts.length;
@@ -232,7 +292,10 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
     const parts: string[] = [];
     const pill = CONTRACT_FILTER_PILLS.find((p) => p.id === contractStatusFilter);
     if (pill && pill.id !== 'all') parts.push(pill.label);
-    if (contractsClass !== 'ALL') parts.push(`Turma: ${contractsClass}`);
+    if (effectiveContractsClass !== 'ALL')
+      parts.push(`Turma: ${effectiveContractsClass}`);
+    if (effectiveContractsYear !== 'ALL')
+      parts.push(`Ano: ${effectiveContractsYear}`);
     if (contractsFrom || contractsTo) {
       parts.push(`Período: ${contractsFrom || 'Início'} até ${contractsTo || 'Hoje'}`);
     }
@@ -240,7 +303,8 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
     return parts.length > 0 ? parts.join(' | ') : 'Todos os registros';
   }, [
     contractStatusFilter,
-    contractsClass,
+    effectiveContractsClass,
+    effectiveContractsYear,
     contractsFrom,
     contractsTo,
     contractsSearch,
@@ -312,9 +376,78 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
     setContractStatusFilter('all');
     setContractsSearch('');
     setContractsClass('ALL');
+    setContractsYear('ALL');
     setContractsFrom('');
     setContractsTo('');
     setShowAllContracts(false);
+  };
+
+  const toggleReturnedSelection = (assignmentId: string) => {
+    setRawSelectedReturnedIds((prev) =>
+      prev.includes(assignmentId)
+        ? prev.filter((id) => id !== assignmentId)
+        : [...prev, assignmentId]
+    );
+  };
+
+  const handleDeleteSingleReturned = async (asg: Assignment) => {
+    if (!onDeleteReturnedAssignments || busyKey !== null) return;
+    if (
+      !window.confirm(
+        `Excluir o contrato devolvido de ${asg.borrowerName}?\n\nRecomendamos baixar o pacote ZIP ou PDF da coordenação antes de excluir.\nO status atual do Chromebook no inventário NÃO será alterado.`
+      )
+    ) {
+      return;
+    }
+    setCleanupStatus(null);
+    await runAsync(`delete-returned-${asg.id}`, async () => {
+      const res = await onDeleteReturnedAssignments([asg.id]);
+      if (res.ok) {
+        setRawSelectedReturnedIds((prev) => prev.filter((id) => id !== asg.id));
+        setCleanupStatus({
+          type: 'success',
+          text: `${res.deleted} contrato(s) devolvido(s) excluído(s).`,
+        });
+      } else {
+        setCleanupStatus({
+          type: 'error',
+          text: res.error ?? 'Não foi possível excluir o contrato devolvido.',
+        });
+      }
+    });
+  };
+
+  const handleDeleteSelectedReturned = async () => {
+    if (
+      !onDeleteReturnedAssignments ||
+      selectedReturnedIds.length === 0 ||
+      busyKey !== null
+    ) {
+      return;
+    }
+    if (
+      !window.confirm(
+        `Excluir permanentemente ${selectedReturnedIds.length} contrato(s) devolvido(s) selecionado(s)?\n\nRecomendamos baixar o pacote ZIP ou PDF da coordenação antes.\nContratos ativos e o status atual dos equipamentos serão preservados.`
+      )
+    ) {
+      return;
+    }
+    setCleanupStatus(null);
+    await runAsync('delete-returned-batch', async () => {
+      const res = await onDeleteReturnedAssignments(selectedReturnedIds);
+      if (res.ok) {
+        setRawSelectedReturnedIds([]);
+        setCleanupStatus({
+          type: 'success',
+          text: `${res.deleted} contrato(s) devolvido(s) excluído(s).`,
+        });
+      } else {
+        setCleanupStatus({
+          type: 'error',
+          text: res.error ?? 'Não foi possível excluir os contratos selecionados.',
+        });
+      }
+    });
   };
 
   const handleSwitchIndividualTab = (tab: 'active' | 'returned') => {
@@ -454,7 +587,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
           </div>
 
           <div className="grid grid-cols-1 gap-3 md:grid-cols-12">
-            <div className="min-w-0 md:col-span-5">
+            <div className="min-w-0 md:col-span-4">
               <label
                 htmlFor="reports-contracts-search"
                 className="mb-1 block text-xs font-bold text-slate-800"
@@ -480,7 +613,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
               </div>
             </div>
 
-            <div className="min-w-0 md:col-span-3">
+            <div className="min-w-0 md:col-span-2">
               <label
                 htmlFor="reports-contracts-class"
                 className="mb-1 block text-xs font-bold text-slate-800"
@@ -489,7 +622,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
               </label>
               <select
                 id="reports-contracts-class"
-                value={contractsClass}
+                value={effectiveContractsClass}
                 onChange={(e) => {
                   setContractsClass(e.target.value);
                   setShowAllContracts(false);
@@ -506,6 +639,31 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
             </div>
 
             <div className="min-w-0 md:col-span-2">
+              <label
+                htmlFor="reports-contracts-year"
+                className="mb-1 block text-xs font-bold text-slate-800"
+              >
+                Ano
+              </label>
+              <select
+                id="reports-contracts-year"
+                value={effectiveContractsYear}
+                onChange={(e) => {
+                  setContractsYear(e.target.value);
+                  setShowAllContracts(false);
+                }}
+                className="min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-xs font-semibold text-slate-900 focus:border-anglo-blue focus:outline-none focus:ring-2 focus:ring-anglo-blue/20"
+              >
+                <option value="ALL">Todos os anos</option>
+                {contractYearsList.map((yr) => (
+                  <option key={yr} value={yr}>
+                    {yr}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="min-w-0 md:col-span-6 lg:col-span-2">
               <label
                 htmlFor="reports-contracts-from"
                 className="mb-1 block text-xs font-bold text-slate-800"
@@ -524,7 +682,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
               />
             </div>
 
-            <div className="min-w-0 md:col-span-2">
+            <div className="min-w-0 md:col-span-6 lg:col-span-2">
               <label
                 htmlFor="reports-contracts-to"
                 className="mb-1 block text-xs font-bold text-slate-800"
@@ -543,6 +701,11 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
               />
             </div>
           </div>
+
+          <p className="text-xs text-slate-600">
+            Contratos ativos atravessam anos letivos (ex.: 9º ano ao 2º ano EM) e ficam
+            protegidos. A exclusão é liberada somente para contratos já devolvidos.
+          </p>
 
           {hasActiveContractFilters && (
             <div>
@@ -642,6 +805,63 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
           </div>
         </div>
 
+        {canDelete &&
+          onDeleteReturnedAssignments &&
+          returnedInFilteredContracts.length > 0 && (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-extrabold text-rose-950">
+                  Limpeza de Contratos Devolvidos (Admin)
+                </span>
+                <button
+                  type="button"
+                  disabled={busyKey !== null}
+                  onClick={() =>
+                    setRawSelectedReturnedIds(
+                      returnedInFilteredContracts.map((a) => a.id)
+                    )
+                  }
+                  className="inline-flex min-h-[44px] items-center rounded-xl border border-rose-300 bg-white px-3 py-2 font-bold text-rose-900 transition hover:bg-rose-100 disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-anglo-navy"
+                >
+                  Selecionar devolvidos do filtro ({returnedInFilteredContracts.length})
+                </button>
+                {selectedReturnedIds.length > 0 && (
+                  <button
+                    type="button"
+                    disabled={busyKey !== null}
+                    onClick={() => setRawSelectedReturnedIds([])}
+                    className="inline-flex min-h-[44px] items-center rounded-xl px-3 py-2 font-bold text-rose-800 transition hover:underline disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-anglo-navy"
+                  >
+                    Limpar seleção
+                  </button>
+                )}
+              </div>
+
+              <button
+                type="button"
+                disabled={selectedReturnedIds.length === 0 || busyKey !== null}
+                onClick={() => void handleDeleteSelectedReturned()}
+                className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl bg-anglo-red px-4 py-2 font-bold text-white transition hover:bg-anglo-redHover disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-anglo-navy"
+              >
+                <Trash2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                Excluir Devolvidos Selecionados ({selectedReturnedIds.length})
+              </button>
+            </div>
+          )}
+
+        {canDelete && onDeleteReturnedAssignments && cleanupStatus && (
+          <div
+            role={cleanupStatus.type === 'error' ? 'alert' : 'status'}
+            className={`rounded-2xl border px-4 py-3 text-xs font-semibold ${
+              cleanupStatus.type === 'error'
+                ? 'border-rose-300 bg-rose-50 text-rose-900'
+                : 'border-emerald-300 bg-emerald-50 text-emerald-900'
+            }`}
+          >
+            {cleanupStatus.text}
+          </div>
+        )}
+
         {/* Lista de contratos e devoluções */}
         {filteredContracts.length === 0 ? (
           <div className="rounded-2xl border border-dashed border-slate-300 bg-slate-50 px-4 py-8 text-center">
@@ -676,17 +896,32 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
               );
               const hasIssue =
                 isReturned && Boolean(asg.returnCondition && asg.returnCondition !== 'good');
+              const isReturnedSelected =
+                isReturned && selectedReturnedIds.includes(asg.id);
 
               return (
                 <article
                   key={asg.id}
                   className="flex flex-col gap-3 rounded-2xl border border-slate-200 bg-white p-4 transition hover:border-slate-300 lg:flex-row lg:items-center lg:justify-between"
                 >
-                  <div className="min-w-0 space-y-1.5">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <h4 className="text-sm font-extrabold text-slate-900">
-                        {asg.borrowerName}
-                      </h4>
+                  <div className="flex min-w-0 items-start gap-3">
+                    {canDelete && onDeleteReturnedAssignments && isReturned && (
+                      <label className="inline-flex min-h-[44px] min-w-[44px] shrink-0 cursor-pointer items-center justify-center rounded-xl border border-slate-200 bg-slate-50">
+                        <input
+                          type="checkbox"
+                          checked={isReturnedSelected}
+                          onChange={() => toggleReturnedSelection(asg.id)}
+                          aria-label={`Selecionar contrato devolvido de ${asg.borrowerName}`}
+                          className="h-5 w-5 shrink-0 cursor-pointer rounded border-slate-300 text-anglo-red focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-anglo-navy"
+                        />
+                      </label>
+                    )}
+
+                    <div className="min-w-0 space-y-1.5">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h4 className="text-sm font-extrabold text-slate-900">
+                          {asg.borrowerName}
+                        </h4>
                       <span
                         className={`rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${
                           asg.active
@@ -771,6 +1006,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                         </span>
                       )}
                     </div>
+                    </div>
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2 lg:shrink-0">
@@ -815,6 +1051,18 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                       <FileText className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                       Ficha (PDF)
                     </button>
+
+                    {canDelete && onDeleteReturnedAssignments && isReturned && (
+                      <button
+                        type="button"
+                        disabled={busyKey !== null}
+                        onClick={() => void handleDeleteSingleReturned(asg)}
+                        className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-rose-300 bg-white px-3.5 py-2 text-xs font-bold text-rose-800 transition hover:bg-rose-50 disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-anglo-navy"
+                      >
+                        <Trash2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                        Excluir Devolvido
+                      </button>
+                    )}
                   </div>
                 </article>
               );
@@ -866,7 +1114,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
               className={`min-h-[44px] rounded-lg px-3.5 py-2 text-xs font-bold tabular-nums transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-anglo-navy ${
                 individualTab === 'active'
                   ? 'bg-anglo-navy text-white shadow-sm'
-                  : 'text-slate-800 hover:bg-white'
+                  : 'text-slate-800 hover:bg-slate-100'
               }`}
             >
               Ativos ({activePeople.length})
@@ -878,7 +1126,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
               className={`min-h-[44px] rounded-lg px-3.5 py-2 text-xs font-bold tabular-nums transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-anglo-navy ${
                 individualTab === 'returned'
                   ? 'bg-anglo-navy text-white shadow-sm'
-                  : 'text-slate-800 hover:bg-white'
+                  : 'text-slate-800 hover:bg-slate-100'
               }`}
             >
               Devolvidos ({returnedPeople.length})

@@ -311,4 +311,217 @@ describe('ReportsView', () => {
     await user.click(screen.getByRole('button', { name: 'Exportar PDF por Turma' }));
     expect(byClassPdfSpy).toHaveBeenCalledWith(expect.any(Object), '9º Ano A');
   });
+
+  it('filters Central de Contratos by year (matching delivery or return year) and clears year filter', async () => {
+    const user = userEvent.setup();
+    const crossYearReturned: Assignment = {
+      ...returnedDamagedAssignment,
+      id: 'asg-2025-2026',
+      borrowerName: 'Beatriz Alves',
+      deliveredAt: '2025-02-15T12:00:00.000Z',
+      returnedAt: '2026-03-20T12:00:00.000Z',
+    };
+    const oldYearOnlyReturned: Assignment = {
+      ...returnedDamagedAssignment,
+      id: 'asg-2024',
+      borrowerName: 'Carlos Eduardo',
+      deliveredAt: '2024-02-10T12:00:00.000Z',
+      returnedAt: '2024-11-25T12:00:00.000Z',
+    };
+
+    render(
+      <ReportsView
+        equipments={[sampleEquipment, returnedEquipment]}
+        assignments={[sampleAssignment, crossYearReturned, oldYearOnlyReturned]}
+        history={[]}
+        canDelete={false}
+        onDeleteAssignmentPrompt={vi.fn()}
+      />
+    );
+
+    const yearSelect = screen.getByLabelText('Ano') as HTMLSelectElement;
+    expect(yearSelect.id).toBe('reports-contracts-year');
+    expect(screen.getByText(/3 registro\(s\) no filtro/i)).toBeInTheDocument();
+
+    await user.selectOptions(yearSelect, '2024');
+    expect(screen.getByText(/1 registro\(s\) no filtro/i)).toBeInTheDocument();
+    expect(screen.getByText('Carlos Eduardo')).toBeInTheDocument();
+    expect(screen.queryByText('Beatriz Alves')).not.toBeInTheDocument();
+
+    // Cross-year contract delivered in 2025 & returned in 2026 matches both 2025 and 2026
+    await user.selectOptions(yearSelect, '2025');
+    expect(screen.getByText(/1 registro\(s\) no filtro/i)).toBeInTheDocument();
+    expect(screen.getByText('Beatriz Alves')).toBeInTheDocument();
+
+    await user.selectOptions(yearSelect, '2026');
+    expect(screen.getByText(/2 registro\(s\) no filtro/i)).toBeInTheDocument();
+    expect(screen.getAllByText('Ana Clara').length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByText('Beatriz Alves')).toBeInTheDocument();
+    expect(screen.queryByText('Carlos Eduardo')).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Limpar filtros' }));
+    expect(yearSelect.value).toBe('ALL');
+    expect(screen.getByText(/3 registro\(s\) no filtro/i)).toBeInTheDocument();
+  });
+
+  it('enforces admin-only returned contract cleanup without affecting active contracts or operator view', async () => {
+    const user = userEvent.setup();
+    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true);
+    const onDeleteReturnedAssignments = vi.fn().mockResolvedValue({
+      ok: true,
+      deleted: 1,
+    });
+
+    const { rerender } = render(
+      <ReportsView
+        equipments={[sampleEquipment, returnedEquipment]}
+        assignments={[sampleAssignment, returnedDamagedAssignment]}
+        history={[]}
+        canDelete={false}
+        onDeleteAssignmentPrompt={vi.fn()}
+        onDeleteReturnedAssignments={onDeleteReturnedAssignments}
+      />
+    );
+
+    // Operator (canDelete=false) sees zero returned-contract cleanup controls
+    expect(
+      screen.queryByRole('button', { name: /excluir devolvido/i })
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: /excluir devolvidos selecionados/i })
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('checkbox', { name: /selecionar contrato devolvido/i })
+    ).not.toBeInTheDocument();
+
+    rerender(
+      <ReportsView
+        equipments={[sampleEquipment, returnedEquipment]}
+        assignments={[sampleAssignment, returnedDamagedAssignment]}
+        history={[]}
+        canDelete={true}
+        onDeleteAssignmentPrompt={vi.fn()}
+        onDeleteReturnedAssignments={onDeleteReturnedAssignments}
+      />
+    );
+
+    // Active contract card has NO checkbox and NO Excluir Devolvido button
+    const activeArticle = screen
+      .getByRole('heading', { name: 'Ana Clara' })
+      .closest('article')!;
+    expect(within(activeArticle).queryByRole('checkbox')).not.toBeInTheDocument();
+    expect(
+      within(activeArticle).queryByRole('button', { name: /excluir devolvido/i })
+    ).not.toBeInTheDocument();
+
+    // Returned contract card shows checkbox + Excluir Devolvido
+    const returnedArticle = screen
+      .getByRole('heading', { name: 'Lucas Martins' })
+      .closest('article')!;
+    expect(
+      within(returnedArticle).getByRole('checkbox', {
+        name: 'Selecionar contrato devolvido de Lucas Martins',
+      })
+    ).toBeInTheDocument();
+    expect(
+      within(returnedArticle).getByRole('button', { name: 'Excluir Devolvido' })
+    ).toBeInTheDocument();
+
+    // Batch select & delete only returned IDs
+    await user.click(
+      screen.getByRole('button', { name: 'Selecionar devolvidos do filtro (1)' })
+    );
+    await user.click(
+      screen.getByRole('button', { name: 'Excluir Devolvidos Selecionados (1)' })
+    );
+
+    expect(confirmSpy).toHaveBeenCalledTimes(1);
+    expect(onDeleteReturnedAssignments).toHaveBeenCalledWith(['asg-2']);
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      '1 contrato(s) devolvido(s) excluído(s).'
+    );
+
+    // Single returned card delete
+    await user.click(
+      within(returnedArticle).getByRole('button', { name: 'Excluir Devolvido' })
+    );
+    expect(confirmSpy).toHaveBeenCalledTimes(2);
+    expect(onDeleteReturnedAssignments).toHaveBeenLastCalledWith(['asg-2']);
+  });
+
+  it('drops hidden returned selection when switching filters and falls back to ALL when last filtered year item is deleted', async () => {
+    const user = userEvent.setup();
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    const onDeleteReturnedAssignments = vi.fn().mockResolvedValue({
+      ok: true,
+      deleted: 1,
+    });
+
+    const returned2024: Assignment = {
+      ...returnedDamagedAssignment,
+      id: 'asg-ret-2024',
+      borrowerName: 'Carlos Eduardo',
+      classOrSector: '7º Ano A',
+      deliveredAt: '2024-03-01T12:00:00.000Z',
+      returnedAt: '2024-11-20T12:00:00.000Z',
+    };
+    const returned2026: Assignment = {
+      ...returnedDamagedAssignment,
+      id: 'asg-ret-2026',
+      borrowerName: 'Lucas Martins',
+      classOrSector: '8º Ano B',
+      deliveredAt: '2026-02-10T12:00:00.000Z',
+      returnedAt: '2026-12-08T16:00:00.000Z',
+    };
+
+    const { rerender } = render(
+      <ReportsView
+        equipments={[sampleEquipment, returnedEquipment]}
+        assignments={[sampleAssignment, returned2024, returned2026]}
+        history={[]}
+        canDelete={true}
+        onDeleteAssignmentPrompt={vi.fn()}
+        onDeleteReturnedAssignments={onDeleteReturnedAssignments}
+      />
+    );
+
+    const yearSelect = screen.getByLabelText('Ano') as HTMLSelectElement;
+
+    // Filter to 2024 and select its returned contract
+    await user.selectOptions(yearSelect, '2024');
+    await user.click(
+      screen.getByRole('checkbox', {
+        name: 'Selecionar contrato devolvido de Carlos Eduardo',
+      })
+    );
+    expect(
+      screen.getByRole('button', { name: 'Excluir Devolvidos Selecionados (1)' })
+    ).toBeEnabled();
+
+    // Switch to 2026 -> hidden 2024 contract must NOT stay selected for deletion
+    await user.selectOptions(yearSelect, '2026');
+    expect(
+      screen.getByRole('button', { name: 'Excluir Devolvidos Selecionados (0)' })
+    ).toBeDisabled();
+
+    // Switch back to 2024, delete the last 2024 item, and rerender without it
+    await user.selectOptions(yearSelect, '2024');
+    await user.click(screen.getByRole('button', { name: 'Excluir Devolvido' }));
+    expect(onDeleteReturnedAssignments).toHaveBeenCalledWith(['asg-ret-2024']);
+
+    rerender(
+      <ReportsView
+        equipments={[sampleEquipment, returnedEquipment]}
+        assignments={[sampleAssignment, returned2026]}
+        history={[]}
+        canDelete={true}
+        onDeleteAssignmentPrompt={vi.fn()}
+        onDeleteReturnedAssignments={onDeleteReturnedAssignments}
+      />
+    );
+
+    expect(yearSelect.value).toBe('ALL');
+    expect(screen.getByText(/2 registro\(s\) no filtro/i)).toBeInTheDocument();
+    expect(screen.getByText('Lucas Martins')).toBeInTheDocument();
+  });
 });

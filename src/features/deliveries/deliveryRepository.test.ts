@@ -10,6 +10,7 @@ import {
   returnRemoteEquipment,
   sendRemoteToMaintenance,
   softDeleteRemoteAssignment,
+  softDeleteReturnedRemoteAssignments,
   updateRemoteAssignmentDetails,
   type RemoteAssignmentRow,
   type RemoteDetailedAuditLogRow,
@@ -535,5 +536,88 @@ describe('deliveryRepository', () => {
 
     expect(upload).not.toHaveBeenCalled();
     expect(rpc).not.toHaveBeenCalled();
+  });
+
+  it('softDeleteReturnedRemoteAssignments validates UUIDs, removes returned media_paths, and maps 42501/40001 errors', async () => {
+    const mediaPaths = [
+      `assignments/${ASG_FIXED_UUID}/photo.jpg`,
+      `assignments/${ASG_FIXED_UUID}/signature.png`,
+      `assignments/${ASG_FIXED_UUID}/return_signature.png`,
+    ];
+    const remove = vi.fn().mockResolvedValue({ data: [], error: null });
+    const storageFrom = vi.fn().mockReturnValue({ remove });
+    const rpc = vi
+      .fn()
+      .mockResolvedValueOnce({
+        data: [{ deleted_count: 1, media_paths: mediaPaths }],
+        error: null,
+      })
+      .mockResolvedValueOnce({
+        data: null,
+        error: { code: '42501', message: 'permission denied' },
+      })
+      .mockResolvedValueOnce({
+        data: null,
+        error: {
+          code: '40001',
+          message: 'CONFLICT: apenas contratos já devolvidos podem ser excluídos.',
+        },
+      });
+
+    const client = {
+      storage: { from: storageFrom },
+      rpc,
+    } as unknown as SupabaseClient;
+
+    const emptyRes = await softDeleteReturnedRemoteAssignments(client, []);
+    expect(emptyRes.ok).toBe(false);
+    const badUuidRes = await softDeleteReturnedRemoteAssignments(client, ['not-a-uuid']);
+    expect(badUuidRes.ok).toBe(false);
+    expect(rpc).not.toHaveBeenCalled();
+
+    const okRes = await softDeleteReturnedRemoteAssignments(client, [
+      ASG_FIXED_UUID,
+      ASG_FIXED_UUID,
+    ]);
+    expect(okRes).toEqual({
+      ok: true,
+      data: { deleted: 1, mediaPaths },
+    });
+    expect(rpc).toHaveBeenCalledWith('soft_delete_returned_assignments', {
+      p_assignment_ids: [ASG_FIXED_UUID],
+    });
+    expect(remove).toHaveBeenCalledWith(mediaPaths);
+
+    const deniedRes = await softDeleteReturnedRemoteAssignments(client, [ASG_RESERVE_UUID]);
+    expect(deniedRes.ok).toBe(false);
+    if (!deniedRes.ok) {
+      expect(deniedRes.error).toMatch(/permissão/i);
+    }
+
+    const conflictRes = await softDeleteReturnedRemoteAssignments(client, [ASG_RESERVE_UUID]);
+    expect(conflictRes.ok).toBe(false);
+    if (!conflictRes.ok) {
+      expect(conflictRes.conflict).toBe(true);
+    }
+
+    const storageFailRemove = vi.fn().mockResolvedValue({
+      data: null,
+      error: { message: 'storage unavailable' },
+    });
+    const partialClient = {
+      storage: { from: vi.fn().mockReturnValue({ remove: storageFailRemove }) },
+      rpc: vi.fn().mockResolvedValue({
+        data: [{ deleted_count: 1, media_paths: mediaPaths }],
+        error: null,
+      }),
+    } as unknown as SupabaseClient;
+
+    const partialRes = await softDeleteReturnedRemoteAssignments(partialClient, [
+      ASG_FIXED_UUID,
+    ]);
+    expect(partialRes.ok).toBe(false);
+    if (!partialRes.ok) {
+      expect(partialRes.deleted).toBe(1);
+    }
   });
 });

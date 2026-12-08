@@ -3,10 +3,14 @@ import { z } from 'zod';
 import {
   batchCreateEquipmentsInputSchema,
   createEquipmentInputSchema,
+  MAX_BATCH_CREATE_SIZE,
+  updateEquipmentDetailsInputSchema,
   type BatchCreateEquipmentsInput,
   type CreateEquipmentInput,
+  type UpdateEquipmentDetailsInput,
 } from '../../shared/schemas/inventory';
 import type { Equipment, EquipmentStatus, EquipmentType } from '../../types';
+import type { EquipmentImportRow } from '../../utils/spreadsheetImport';
 
 const uuidSchema = z.string().uuid('Identificador de equipamento inválido.');
 const equipmentIdsSchema = z
@@ -38,22 +42,54 @@ export interface RemoteAuditLogRow {
   created_at: string;
 }
 
+export function extractModelAndCleanNotes(rawNotes: string): {
+  model: string;
+  notes: string;
+} {
+  const lines = (rawNotes ?? '').split(/\r?\n/);
+  let model = '';
+  const remaining: string[] = [];
+
+  for (const line of lines) {
+    const match = line.match(/^Modelo:\s*(.*)$/i);
+    if (match) {
+      if (!model) {
+        model = match[1].trim();
+      }
+      continue;
+    }
+    remaining.push(line);
+  }
+
+  return {
+    model,
+    notes: remaining.join('\n').trim(),
+  };
+}
+
+export function encodeEquipmentNotes(model: string, notes: string): string {
+  const cleanModel = model.trim();
+  const cleanNotes = extractModelAndCleanNotes(notes).notes;
+  const modelPrefix = cleanModel ? `Modelo: ${cleanModel}` : '';
+  return [modelPrefix, cleanNotes].filter(Boolean).join('\n').slice(0, 500);
+}
+
 export function mapRemoteRowToEquipment(row: RemoteEquipmentRow): Equipment {
-  const modelMatch = row.notes.match(/^Modelo:\s*(.+)$/m);
+  const extracted = extractModelAndCleanNotes(row.notes);
   return {
     id: row.tag,
     code: row.code,
     type: row.type,
     status: row.status,
     model:
-      modelMatch?.[1]?.trim() ||
+      extracted.model ||
       (row.type === 'chromebook' ? 'Chromebook Escolar' : 'Carregador USB-C'),
     serialNumber: row.code,
     wmac: (row.wmac ?? '').trim(),
     currentAssignmentId: null,
     fixedOwnerAssignmentId: null,
     linkedReserveEquipmentId: null,
-    notes: row.notes,
+    notes: extracted.notes,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -88,8 +124,7 @@ export async function createRemoteEquipment(
     };
   }
 
-  const modelPrefix = parsed.data.model ? `Modelo: ${parsed.data.model}` : '';
-  const combinedNotes = [modelPrefix, parsed.data.notes].filter(Boolean).join('\n');
+  const combinedNotes = encodeEquipmentNotes(parsed.data.model, parsed.data.notes);
 
   const { data, error } = await client
     .from('equipments')
@@ -168,6 +203,116 @@ export async function softDeleteRemoteEquipments(
   }
 
   return { ok: true, deleted: typeof data === 'number' ? data : 0 };
+}
+
+export type UpdateEquipmentDetailsResult =
+  | { ok: true; version: number }
+  | { ok: false; error: string; conflict?: boolean };
+
+export async function updateRemoteEquipmentDetails(
+  client: SupabaseClient,
+  input: UpdateEquipmentDetailsInput
+): Promise<UpdateEquipmentDetailsResult> {
+  const parsed = updateEquipmentDetailsInputSchema.safeParse(input);
+  if (!parsed.success) {
+    return {
+      ok: false,
+      error: parsed.error.issues[0]?.message ?? 'Dados inválidos para edição do equipamento.',
+    };
+  }
+
+  const combinedNotes = encodeEquipmentNotes(parsed.data.model, parsed.data.notes);
+  const { data, error } = await client.rpc('update_equipment_details', {
+    p_equipment_id: parsed.data.equipmentId,
+    p_wmac: parsed.data.wmac,
+    p_notes: combinedNotes,
+    p_expected_version: parsed.data.expectedVersion ?? null,
+  });
+
+  if (error) {
+    if (error.code === '40001') {
+      return {
+        ok: false,
+        conflict: true,
+        error:
+          error.message ||
+          'Conflito de versão: outro operador alterou este equipamento.',
+      };
+    }
+    if (error.code === '42501') {
+      return { ok: false, error: 'Apenas membros ativos da TI podem editar equipamentos.' };
+    }
+    if (error.code === 'P0002') {
+      return { ok: false, error: 'Equipamento não encontrado no servidor.' };
+    }
+    if (error.code === '22023') {
+      return { ok: false, error: error.message || 'Dados inválidos para edição do equipamento.' };
+    }
+    return { ok: false, error: 'Não foi possível atualizar o equipamento no servidor.' };
+  }
+
+  return { ok: true, version: typeof data === 'number' ? data : 1 };
+}
+
+export async function importRemoteEquipmentsBatch(
+  client: SupabaseClient,
+  items: EquipmentImportRow[]
+): Promise<{ ok: true; created: number; skipped: number } | { ok: false; error: string }> {
+  if (!Array.isArray(items) || items.length === 0 || items.length > MAX_BATCH_CREATE_SIZE) {
+    return {
+      ok: false,
+      error: `Envie entre 1 e ${MAX_BATCH_CREATE_SIZE} equipamentos por importação.`,
+    };
+  }
+
+  const rpcItems: Array<{
+    type: EquipmentType;
+    code: string;
+    wmac: string;
+    notes: string;
+  }> = [];
+
+  for (const item of items) {
+    const parsed = createEquipmentInputSchema.safeParse({
+      type: item.type,
+      code: item.code,
+      model: item.model,
+      serialNumber: '',
+      wmac: item.type === 'chromebook' ? item.wmac : '',
+      notes: item.notes,
+    });
+    if (!parsed.success) {
+      return {
+        ok: false,
+        error: parsed.error.issues[0]?.message ?? 'Item inválido na lista de importação.',
+      };
+    }
+    rpcItems.push({
+      type: parsed.data.type,
+      code: parsed.data.code,
+      wmac: parsed.data.type === 'chromebook' ? parsed.data.wmac : '',
+      notes: encodeEquipmentNotes(parsed.data.model, parsed.data.notes),
+    });
+  }
+
+  const { data, error } = await client.rpc('import_equipments_batch', {
+    p_items: rpcItems,
+  });
+
+  if (error) {
+    if (error.code === '42501') {
+      return { ok: false, error: 'Apenas membros ativos da TI podem importar equipamentos.' };
+    }
+    if (error.code === '22023') {
+      return { ok: false, error: error.message || 'Dados inválidos na importação em lote.' };
+    }
+    return { ok: false, error: 'Não foi possível concluir a importação no servidor.' };
+  }
+
+  const row = Array.isArray(data) ? data[0] : data;
+  const created = typeof row?.created_count === 'number' ? row.created_count : 0;
+  const skipped = typeof row?.skipped_count === 'number' ? row.skipped_count : 0;
+  return { ok: true, created, skipped };
 }
 
 export async function listEquipmentAuditLogs(
