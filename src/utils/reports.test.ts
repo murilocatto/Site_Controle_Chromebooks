@@ -364,4 +364,39 @@ describe('PDF media validation & sheet control chars', () => {
     expect(await preparePdfImage('https://evil.example/img.png')).toBeNull();
     expect(await preparePdfImage('data:text/html;base64,PHNjcmlwdD4=')).toBeNull();
   });
+
+  it('supports alphanumeric codes and sorts them naturally in exportGeneralExcel and buildClassGroups', async () => {
+    const equipments = [
+      makeEquipment({ id: 'CB-1024', code: '1024', status: 'available' }),
+      makeEquipment({
+        id: 'CB-NXH8YAL001',
+        code: 'NXH8YAL001',
+        status: 'fixed_in_use',
+        currentAssignmentId: 'asg-alpha',
+      }),
+      makeEquipment({ id: 'CB-2', code: '2', status: 'available' }),
+    ];
+    const assignments = [
+      makeAssignment({
+        id: 'asg-alpha',
+        equipmentId: 'CB-NXH8YAL001',
+        chargerId: 'CAR-5CD2410KLM',
+        borrowerName: 'Beatriz Alves',
+        classOrSector: '2º EM',
+      }),
+    ];
+
+    const groups = buildClassGroups({ equipments, assignments, history: [] });
+    const rows = groups.get('2º EM') ?? [];
+    expect(rows[0].chromeCodes).toBe('Fixo NXH8YAL001');
+    expect(rows[0].chargerCode).toBe('5CD2410KLM');
+
+    await exportGeneralExcel({ equipments, assignments, history: [] });
+    const [sheetData] = writeXlsxFileMock.mock.calls[0] as unknown as [
+      Array<Array<{ value: string; type: unknown }>>,
+    ];
+    expect(sheetData[1][0].value).toBe('2');
+    expect(sheetData[2][0].value).toBe('1024');
+    expect(sheetData[3][0].value).toBe('NXH8YAL001');
+  });
 });

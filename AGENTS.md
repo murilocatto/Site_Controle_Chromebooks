@@ -25,6 +25,6 @@
 - Ler `HANDOFF.md` antes de iniciar qualquer fatia.
 - Seguir a skill `security-baseline` em toda mudanca.
 - Nenhuma credencial fixa no codigo, README ou commit; segredos apenas em `.env`.
-- Etiquetas validas exclusivamente no intervalo `001` a `500`.
+- Codigos de equipamentos sao alfanumericos livres normalizados (1 a 40 caracteres seguros, ADR 0002), sem prefixo forcado na UI.
 - Fotos e assinaturas de alunos (LGPD, menores) nunca em bucket publico nem sem retencao definida.
 - Antes de merge: `reviewer` + `security-auditor` (+ `design-critic` quando mudar UI).

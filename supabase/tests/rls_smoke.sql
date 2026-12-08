@@ -1,7 +1,7 @@
 -- RLS, RPC & Audit Smoke Test (executes inside a transaction that always rolls back)
 -- Verifies:
 -- 1. anon denied on profiles, equipments, assignments, audit_logs and inventory/delivery RPCs
--- 2. strict 001..500 code constraint on equipments
+-- 2. free alphanumeric code constraint on equipments (ADR 0002)
 -- 3. inactive authenticated user AND user with NO profile denied on tables and SECURITY DEFINER RPCs
 -- 4. operator cannot self-promote in profiles, cannot soft-delete via UPDATE or RPC, cannot read profiles audit_logs
 -- 5. operator can execute delivery, return, maintenance & update RPCs with 40001 optimistic locking and path validation
@@ -28,20 +28,45 @@ begin
   begin perform public.soft_delete_assignment(gen_random_uuid()); raise exception 'FAIL: anon called soft_delete_assignment'; exception when insufficient_privilege then end;
   begin perform public.purge_expired_custody_media(); raise exception 'FAIL: anon called purge_expired_custody_media'; exception when insufficient_privilege then end;
   begin perform public.anonymize_returned_assignment(gen_random_uuid()); raise exception 'FAIL: anon called anonymize_returned_assignment'; exception when insufficient_privilege then end;
+  begin perform public.normalize_equipment_code('ab12'); raise exception 'FAIL: anon called normalize_equipment_code'; exception when insufficient_privilege then end;
+  begin perform public.is_valid_equipment_code('AB12'); raise exception 'FAIL: anon called is_valid_equipment_code'; exception when insufficient_privilege then end;
 end $$;
 reset role;
 
--- 2. Strict 001..500 check constraint
+-- 2. Free alphanumeric code check constraint (accepts NXH8YAL001, 1024; rejects empty, -5, =CMD, >40 chars)
 do $$
 begin
+  insert into public.equipments (type, code) values ('chromebook', 'NXH8YAL001');
+  insert into public.equipments (type, code) values ('chromebook', '1024');
+
   begin
-    insert into public.equipments (type, code) values ('chromebook', '000');
-    raise exception 'FAIL: code 000 accepted';
+    insert into public.equipments (type, code) values ('chromebook', '');
+    raise exception 'FAIL: empty code accepted';
   exception when check_violation then end;
 
   begin
-    insert into public.equipments (type, code) values ('chromebook', '501');
-    raise exception 'FAIL: code 501 accepted';
+    insert into public.equipments (type, code) values ('chromebook', '-5');
+    raise exception 'FAIL: leading hyphen code accepted';
+  exception when check_violation then end;
+
+  begin
+    insert into public.equipments (type, code) values ('chromebook', '=CMD');
+    raise exception 'FAIL: formula leading code accepted';
+  exception when check_violation then end;
+
+  begin
+    insert into public.equipments (type, code) values ('chromebook', repeat('A', 41));
+    raise exception 'FAIL: >40 chars code accepted';
+  exception when check_violation then end;
+
+  begin
+    insert into public.equipments (type, code) values ('chromebook', 'A/../B');
+    raise exception 'FAIL: path traversal sequence .. accepted';
+  exception when check_violation then end;
+
+  begin
+    insert into public.equipments (type, code) values ('chromebook', 'lowercase123');
+    raise exception 'FAIL: unnormalized lowercase code accepted';
   exception when check_violation then end;
 end $$;
 

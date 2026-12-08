@@ -17,8 +17,8 @@ export type LoanReason =
   | 'class_single';
 
 export interface Equipment {
-  id: string; // Ex: "CB-001" ou "CAR-001"
-  code: string; // "001" a "500"
+  id: string; // Composite key: "CB-<code>" or "CAR-<code>"
+  code: string; // Normalized free alphanumeric code (1 to 40 chars)
   type: EquipmentType;
   status: EquipmentStatus;
   model: string;

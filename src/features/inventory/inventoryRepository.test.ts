@@ -9,19 +9,21 @@ import {
 } from './inventoryRepository';
 
 describe('inventoryRepository', () => {
-  it('rejects out-of-range codes via Zod before contacting Supabase', async () => {
+  it('rejects dangerous codes and oversized batches via Zod before contacting Supabase', async () => {
     const from = vi.fn();
     const rpc = vi.fn();
     const client = { from, rpc } as unknown as SupabaseClient;
 
-    const badSingle = await createRemoteEquipment(client, {
-      type: 'chromebook',
-      code: '501',
-      model: '',
-      serialNumber: '',
-      notes: '',
-    });
-    expect(badSingle.ok).toBe(false);
+    for (const badCode of ['', '-5', '=SUM(1)', 'A'.repeat(41)]) {
+      const badSingle = await createRemoteEquipment(client, {
+        type: 'chromebook',
+        code: badCode,
+        model: '',
+        serialNumber: '',
+        notes: '',
+      });
+      expect(badSingle.ok).toBe(false);
+    }
     expect(from).not.toHaveBeenCalled();
 
     const badBatch = await batchCreateRemoteEquipments(client, {
@@ -34,7 +36,7 @@ describe('inventoryRepository', () => {
     expect(rpc).not.toHaveBeenCalled();
   });
 
-  it('calls batch_create_equipments RPC and returns created/skipped counts', async () => {
+  it('accepts batch ranges above 500 when total items <= 500 and calls batch_create_equipments RPC', async () => {
     const rpc = vi.fn().mockResolvedValue({
       data: [{ created_count: 10, skipped_count: 2 }],
       error: null,
@@ -43,15 +45,15 @@ describe('inventoryRepository', () => {
 
     const res = await batchCreateRemoteEquipments(client, {
       type: 'chromebook',
-      startNum: 1,
-      endNum: 12,
+      startNum: 1001,
+      endNum: 1012,
       model: 'Lenovo 100e',
     });
     expect(res).toEqual({ ok: true, created: 10, skipped: 2 });
     expect(rpc).toHaveBeenCalledWith('batch_create_equipments', {
       p_type: 'chromebook',
-      p_start_num: 1,
-      p_end_num: 12,
+      p_start_num: 1001,
+      p_end_num: 1012,
       p_notes: 'Modelo: Lenovo 100e',
     });
   });

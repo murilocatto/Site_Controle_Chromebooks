@@ -1,7 +1,7 @@
 import React from 'react';
 import { AlertTriangle, BatteryCharging, Laptop, Trash2, UserX, X } from 'lucide-react';
 import { Assignment } from '../types';
-import { formatCode3 } from '../utils/formatters';
+import { extractEquipmentCode } from '../utils/formatters';
 
 interface DeleteAssignmentModalProps {
   assignment: Assignment | null;
@@ -20,9 +20,9 @@ export const DeleteAssignmentModal: React.FC<DeleteAssignmentModalProps> = ({
 }) => {
   if (!assignment) return null;
 
-  const chromeLabel = `Chrome ${formatCode3(assignment.equipmentId)}`;
+  const chromeLabel = `Chromebook ${extractEquipmentCode(assignment.equipmentId)}`;
   const chargerLabel = assignment.chargerId
-    ? `Carregador ${formatCode3(assignment.chargerId)}`
+    ? `Carregador ${extractEquipmentCode(assignment.chargerId)}`
     : null;
 
   return (

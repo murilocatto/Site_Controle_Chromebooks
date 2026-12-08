@@ -17,7 +17,7 @@ import {
 import { getSupabaseClient } from '../shared/lib/supabase';
 import { Assignment, Equipment, HistoryEntry } from '../types';
 import {
-  formatCode3,
+  extractEquipmentCode,
   formatDateTimeBR,
   getEquipmentLabel,
   getIncompleteTags,
@@ -140,6 +140,17 @@ export const EquipmentDetailModal: React.FC<EquipmentDetailModalProps> = ({
     activeSignaturePath,
   ]);
 
+  useEffect(() => {
+    if (!equipment) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [equipment, onClose]);
+
   if (!equipment) return null;
 
   const currentMedia =
@@ -251,15 +262,22 @@ export const EquipmentDetailModal: React.FC<EquipmentDetailModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/75 p-3 sm:p-5">
-      <div className="max-h-[92vh] w-full max-w-4xl overflow-y-auto rounded-3xl bg-white shadow-2xl">
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="equipment-detail-modal-title"
+        className="max-h-[92vh] w-full max-w-4xl overflow-y-auto rounded-3xl bg-white shadow-2xl"
+      >
         {/* Cabeçalho */}
         <div className="sticky top-0 z-10 flex items-center justify-between bg-anglo-navy px-5 py-4 text-white">
           <div className="flex flex-wrap items-center gap-3">
             <span className="rounded-xl bg-white/15 px-3 py-1 font-mono text-base font-extrabold">
-              {equipment.id}
+              {equipment.code}
             </span>
             <div>
-              <h3 className="text-base font-extrabold">{getEquipmentLabel(equipment)}</h3>
+              <h3 id="equipment-detail-modal-title" className="text-base font-extrabold">
+                {getEquipmentLabel(equipment)}
+              </h3>
               <p className="text-xs text-blue-100">
                 {equipment.model} • Série: {equipment.serialNumber}
               </p>
@@ -268,10 +286,10 @@ export const EquipmentDetailModal: React.FC<EquipmentDetailModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg p-1.5 text-slate-300 hover:bg-white/10 hover:text-white"
-            aria-label="Fechar ficha detalhada"
+            className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg p-1.5 text-slate-300 hover:bg-white/10 hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+            aria-label="Fechar ficha do equipamento"
           >
-            <X className="h-5 w-5" />
+            <X className="h-5 w-5" aria-hidden="true" />
           </button>
         </div>
 
@@ -297,9 +315,9 @@ export const EquipmentDetailModal: React.FC<EquipmentDetailModalProps> = ({
                   <button
                     type="button"
                     onClick={() => onEditAssignment(activeAssignment)}
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-bold text-slate-700 hover:bg-slate-100"
+                    className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-bold text-slate-700 hover:bg-slate-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-anglo-navy"
                   >
-                    <Edit3 className="h-3.5 w-3.5" />
+                    <Edit3 className="h-3.5 w-3.5" aria-hidden="true" />
                     Editar
                   </button>
 
@@ -307,9 +325,9 @@ export const EquipmentDetailModal: React.FC<EquipmentDetailModalProps> = ({
                     type="button"
                     disabled={busyPdf}
                     onClick={handleIndividualPdf}
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50 px-3.5 py-2 text-xs font-bold text-anglo-navy hover:bg-blue-100 disabled:opacity-50"
+                    className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50 px-3.5 py-2 text-xs font-bold text-anglo-navy hover:bg-blue-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-anglo-navy disabled:opacity-50"
                   >
-                    <FileText className="h-3.5 w-3.5" />
+                    <FileText className="h-3.5 w-3.5" aria-hidden="true" />
                     {busyPdf ? 'Gerando PDF...' : 'PDF Individual (1 pág.)'}
                   </button>
                 </>
@@ -322,9 +340,9 @@ export const EquipmentDetailModal: React.FC<EquipmentDetailModalProps> = ({
                     type="button"
                     disabled={busyAction}
                     onClick={() => void runBusy(() => onReturn(equipment.id, true), true)}
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-anglo-navy px-3.5 py-2 text-xs font-bold text-white hover:bg-anglo-blue disabled:opacity-50"
+                    className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-anglo-navy px-3.5 py-2 text-xs font-bold text-white hover:bg-anglo-blue focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-anglo-navy disabled:opacity-50"
                   >
-                    <RotateCcw className="h-3.5 w-3.5" />
+                    <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
                     Devolver Reserva / Retornar Fixo
                   </button>
                 ) : linkedReserveEq ? (
@@ -334,9 +352,9 @@ export const EquipmentDetailModal: React.FC<EquipmentDetailModalProps> = ({
                     onClick={() =>
                       void runBusy(() => onReturn(linkedReserveEq.id, true), true)
                     }
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-anglo-navy px-3.5 py-2 text-xs font-bold text-white hover:bg-anglo-blue disabled:opacity-50"
+                    className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-anglo-navy px-3.5 py-2 text-xs font-bold text-white hover:bg-anglo-blue focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-anglo-navy disabled:opacity-50"
                   >
-                    <RotateCcw className="h-3.5 w-3.5" />
+                    <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
                     Devolver Reserva / Retornar Fixo
                   </button>
                 ) : (
@@ -348,9 +366,9 @@ export const EquipmentDetailModal: React.FC<EquipmentDetailModalProps> = ({
                       onClick={() =>
                         void runBusy(() => onReturn(equipment.id, false), true)
                       }
-                      className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50 px-3.5 py-2 text-xs font-bold text-emerald-800 hover:bg-emerald-100 disabled:opacity-50"
+                      className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50 px-3.5 py-2 text-xs font-bold text-emerald-800 hover:bg-emerald-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-anglo-navy disabled:opacity-50"
                     >
-                      <RotateCcw className="h-3.5 w-3.5" />
+                      <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
                       Devolver
                     </button>
                   )
@@ -364,7 +382,7 @@ export const EquipmentDetailModal: React.FC<EquipmentDetailModalProps> = ({
                   onClick={() =>
                     void runBusy(() => onFinishMaintenance(equipment.id, true), true)
                   }
-                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-emerald-700 px-3.5 py-2 text-xs font-bold text-white hover:bg-emerald-800 disabled:opacity-50"
+                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-emerald-700 px-3.5 py-2 text-xs font-bold text-white hover:bg-emerald-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-anglo-navy disabled:opacity-50"
                 >
                   <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
                   Finalizar Manutenção
@@ -374,9 +392,9 @@ export const EquipmentDetailModal: React.FC<EquipmentDetailModalProps> = ({
                   type="button"
                   disabled={busyAction}
                   onClick={() => setMaintPrompt((v) => !v)}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs font-bold text-rose-700 hover:bg-rose-100 disabled:opacity-50"
+                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs font-bold text-rose-700 hover:bg-rose-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-anglo-navy disabled:opacity-50"
                 >
-                  <Wrench className="h-3.5 w-3.5" />
+                  <Wrench className="h-3.5 w-3.5" aria-hidden="true" />
                   Manutenção
                 </button>
               )}
@@ -392,15 +410,15 @@ export const EquipmentDetailModal: React.FC<EquipmentDetailModalProps> = ({
                         : '';
                     if (
                       window.confirm(
-                        `Excluir ${getEquipmentLabel(equipment)} (${equipment.id}) do inventário?${warn}`
+                        `Excluir ${getEquipmentLabel(equipment)} do inventário?${warn}`
                       )
                     ) {
                       void runBusy(() => onDeleteEquipment(equipment.id), true);
                     }
                   }}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-rose-300 bg-white px-3.5 py-2 text-xs font-bold text-rose-700 hover:bg-rose-50 disabled:opacity-50"
+                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-rose-300 bg-white px-3.5 py-2 text-xs font-bold text-rose-700 hover:bg-rose-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-anglo-navy disabled:opacity-50"
                 >
-                  <Trash2 className="h-3.5 w-3.5" />
+                  <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                   Excluir
                 </button>
               )}
@@ -413,16 +431,29 @@ export const EquipmentDetailModal: React.FC<EquipmentDetailModalProps> = ({
               className="flex flex-wrap items-center gap-2 rounded-2xl border border-rose-200 bg-rose-50 p-3.5"
             >
               <input
+                id="equipment-maint-note"
                 type="text"
+                aria-label="Motivo da manutenção"
                 value={maintNote}
                 onChange={(e) => setMaintNote(e.target.value)}
                 placeholder="Descreva o defeito (ex: tecla solta, tela, bateria)..."
-                className="flex-1 rounded-xl border border-rose-200 bg-white px-3 py-2 text-xs focus:border-anglo-red focus:outline-none"
+                className="min-h-[44px] min-w-0 flex-1 rounded-xl border border-rose-200 bg-white px-3 py-2 text-xs placeholder:text-slate-500 focus:border-anglo-blue focus:outline-none focus:ring-2 focus:ring-anglo-blue/20"
               />
+              <button
+                type="button"
+                disabled={busyAction}
+                onClick={() => {
+                  setMaintPrompt(false);
+                  setMaintNote('');
+                }}
+                className="inline-flex min-h-[44px] items-center justify-center rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-anglo-navy disabled:opacity-50"
+              >
+                Cancelar
+              </button>
               <button
                 type="submit"
                 disabled={busyAction}
-                className="rounded-xl bg-anglo-red px-4 py-2 text-xs font-bold text-white hover:bg-anglo-redHover disabled:opacity-50"
+                className="inline-flex min-h-[44px] items-center justify-center rounded-xl bg-anglo-red px-4 py-2 text-xs font-bold text-white hover:bg-anglo-redHover focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-anglo-navy disabled:opacity-50"
               >
                 Confirmar Manutenção
               </button>
@@ -433,7 +464,7 @@ export const EquipmentDetailModal: React.FC<EquipmentDetailModalProps> = ({
           <div className="grid grid-cols-1 gap-5 md:grid-cols-3">
             <div className="flex flex-col items-center justify-start">
               <QrCodePreview
-                value={equipment.id}
+                value={equipment.code}
                 label={`Colégio Anglo Emílio Ribas - ${equipment.code}`}
               />
             </div>
@@ -461,9 +492,9 @@ export const EquipmentDetailModal: React.FC<EquipmentDetailModalProps> = ({
                             void runBusy(() => onDeleteAssignment(activeAssignment.id));
                           }
                         }}
-                        className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1 text-[11px] font-bold text-rose-700 hover:bg-rose-100 disabled:opacity-50"
+                        className="inline-flex min-h-[44px] items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-[11px] font-bold text-rose-700 hover:bg-rose-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-anglo-navy disabled:opacity-50"
                       >
-                        <Trash2 className="h-3 w-3" />
+                        <Trash2 className="h-3 w-3" aria-hidden="true" />
                         Excluir registro
                       </button>
                     )}
@@ -498,7 +529,7 @@ export const EquipmentDetailModal: React.FC<EquipmentDetailModalProps> = ({
                       <span className="text-slate-600">Carregador Vinculado</span>
                       <p className="font-mono font-bold text-anglo-navy">
                         {activeAssignment.chargerId
-                          ? `Carregador ${formatCode3(activeAssignment.chargerId)}`
+                          ? `Carregador ${extractEquipmentCode(activeAssignment.chargerId)}`
                           : 'Nenhum'}
                       </p>
                     </div>
@@ -554,7 +585,7 @@ export const EquipmentDetailModal: React.FC<EquipmentDetailModalProps> = ({
                         className="h-36 w-full rounded-xl object-cover"
                       />
                     ) : isLoadingPhoto ? (
-                      <div className="flex h-36 items-center justify-center rounded-xl bg-slate-100 text-xs text-slate-500">
+                      <div className="flex h-36 items-center justify-center rounded-xl bg-slate-100 text-xs text-slate-700">
                         Carregando foto segura...
                       </div>
                     ) : currentMedia?.photoError ? (
@@ -562,7 +593,7 @@ export const EquipmentDetailModal: React.FC<EquipmentDetailModalProps> = ({
                         Não foi possível carregar a foto.
                       </div>
                     ) : activeAssignment.photoPath ? (
-                      <div className="flex h-36 items-center justify-center rounded-xl bg-slate-100 px-3 text-center text-xs text-slate-500">
+                      <div className="flex h-36 items-center justify-center rounded-xl bg-slate-100 px-3 text-center text-xs text-slate-700">
                         Foto armazenada com acesso restrito.
                       </div>
                     ) : (
@@ -592,7 +623,7 @@ export const EquipmentDetailModal: React.FC<EquipmentDetailModalProps> = ({
                         </p>
                       </div>
                     ) : isLoadingSignature ? (
-                      <div className="flex h-36 items-center justify-center rounded-xl bg-slate-100 text-xs text-slate-500">
+                      <div className="flex h-36 items-center justify-center rounded-xl bg-slate-100 text-xs text-slate-700">
                         Carregando assinatura segura...
                       </div>
                     ) : currentMedia?.signatureError ? (
@@ -600,7 +631,7 @@ export const EquipmentDetailModal: React.FC<EquipmentDetailModalProps> = ({
                         Não foi possível carregar a assinatura.
                       </div>
                     ) : activeAssignment.signaturePath ? (
-                      <div className="flex h-36 items-center justify-center rounded-xl bg-slate-100 px-3 text-center text-xs text-slate-500">
+                      <div className="flex h-36 items-center justify-center rounded-xl bg-slate-100 px-3 text-center text-xs text-slate-700">
                         Assinatura armazenada com acesso restrito.
                       </div>
                     ) : (
@@ -659,7 +690,7 @@ export const EquipmentDetailModal: React.FC<EquipmentDetailModalProps> = ({
                                   void runBusy(() => onAnonymizeAssignment(retAsg.id));
                                 }
                               }}
-                              className="rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1 text-[11px] font-bold text-amber-900 hover:bg-amber-100 disabled:opacity-50"
+                              className="inline-flex min-h-[44px] items-center rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-[11px] font-bold text-amber-900 hover:bg-amber-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-anglo-navy disabled:opacity-50"
                             >
                               Anonimizar (LGPD)
                             </button>

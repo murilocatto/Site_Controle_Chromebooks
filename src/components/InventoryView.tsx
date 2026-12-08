@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   BatteryCharging,
@@ -14,9 +14,12 @@ import {
 } from 'lucide-react';
 import { Assignment, Equipment, EquipmentType } from '../types';
 import { buildInventoryViewData } from '../features/inventory/inventoryDomain';
-import { parseStrictTagNumber } from '../shared/schemas/inventory';
 import {
-  formatCode3,
+  MAX_EQUIPMENT_CODE_LENGTH,
+  parseStrictTagNumber,
+} from '../shared/schemas/inventory';
+import {
+  extractEquipmentCode,
   getEquipmentLabel,
   getIncompleteTags,
   getStatusBadgeClasses,
@@ -69,10 +72,13 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
   // Modal Cadastro em Lote
   const [batchOpen, setBatchOpen] = useState(false);
   const [batchType, setBatchType] = useState<EquipmentType>('charger');
-  const [batchStart, setBatchStart] = useState('001');
-  const [batchEnd, setBatchEnd] = useState('150');
+  const [batchStart, setBatchStart] = useState('');
+  const [batchEnd, setBatchEnd] = useState('');
   const [batchModel, setBatchModel] = useState('');
-  const [batchMsg, setBatchMsg] = useState<string | null>(null);
+  const [batchMsg, setBatchMsg] = useState<{
+    type: 'error' | 'success';
+    text: string;
+  } | null>(null);
 
   // Modal Cadastro Unitário
   const [singleOpen, setSingleOpen] = useState(false);
@@ -84,6 +90,35 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
   const [singleErr, setSingleErr] = useState<string | null>(null);
 
   const [scannerOpen, setScannerOpen] = useState(false);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
+
+  const closeBatchModal = () => {
+    setBatchOpen(false);
+    previousFocusRef.current?.focus();
+    previousFocusRef.current = null;
+  };
+
+  const closeSingleModal = () => {
+    setSingleOpen(false);
+    previousFocusRef.current?.focus();
+    previousFocusRef.current = null;
+  };
+
+  useEffect(() => {
+    if (!batchOpen && !singleOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || scannerOpen) return;
+      if (singleOpen) {
+        setSingleOpen(false);
+      } else if (batchOpen) {
+        setBatchOpen(false);
+      }
+      previousFocusRef.current?.focus();
+      previousFocusRef.current = null;
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [batchOpen, singleOpen, scannerOpen]);
 
   const { assignmentById, filteredList, counts } = useMemo(
     () =>
@@ -176,7 +211,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
               </span>
               <div>
                 <span className="font-mono text-sm font-extrabold text-anglo-navy">
-                  {eq.id}
+                  {eq.code}
                 </span>
                 <p className="text-[11px] text-slate-500">{eq.model}</p>
               </div>
@@ -202,15 +237,15 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                         : '';
                     if (
                       window.confirm(
-                        `Excluir ${getEquipmentLabel(eq)} (${eq.id}) do inventário?${warn}`
+                        `Excluir ${getEquipmentLabel(eq)} do inventário?${warn}`
                       )
                     ) {
                       onDeleteEquipments([eq.id]);
                     }
                   }}
-                  className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50/70 px-2 py-1 text-[11px] font-bold text-rose-700 transition hover:bg-rose-100"
+                  className="inline-flex min-h-[44px] items-center gap-1 rounded-lg border border-rose-200 bg-rose-50/70 px-2.5 py-1.5 text-[11px] font-bold text-rose-700 transition hover:bg-rose-100"
                 >
-                  <Trash2 className="h-3.5 w-3.5" />
+                  <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                   Excluir
                 </button>
               )}
@@ -226,12 +261,12 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
               </p>
               {eq.linkedReserveEquipmentId && (
                 <p className="mt-1 text-[11px] font-bold text-amber-800">
-                  Reserva em uso: {formatCode3(eq.linkedReserveEquipmentId)}
+                  Reserva em uso: {extractEquipmentCode(eq.linkedReserveEquipmentId)}
                 </p>
               )}
               {asg.linkedFixedEquipmentId && (
                 <p className="mt-1 text-[11px] font-bold text-rose-700">
-                  Fixo em manutenção: {formatCode3(asg.linkedFixedEquipmentId)}
+                  Fixo em manutenção: {extractEquipmentCode(asg.linkedFixedEquipmentId)}
                 </p>
               )}
               {tags.length > 0 && (
@@ -253,17 +288,21 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
     const s = parseStrictTagNumber(batchStart);
     const end = parseStrictTagNumber(batchEnd);
     if (s === null || end === null) {
-      setBatchMsg('Informe códigos inteiros válidos estritamente entre 001 e 500.');
+      setBatchMsg({
+        type: 'error',
+        text: 'Informe códigos inteiros positivos válidos.',
+      });
       return;
     }
     const res = await onBatchCreate(batchType, s, end, batchModel);
     if (res.error) {
-      setBatchMsg(res.error);
+      setBatchMsg({ type: 'error', text: res.error });
       return;
     }
-    setBatchMsg(
-      `Concluído! ${res.created} item(ns) criado(s) e ${res.skipped} já existente(s) ignorado(s).`
-    );
+    setBatchMsg({
+      type: 'success',
+      text: `Concluído! ${res.created} item(ns) criado(s) e ${res.skipped} já existente(s) ignorado(s).`,
+    });
   };
 
   const handleSingleSubmit = async (e: React.FormEvent) => {
@@ -284,7 +323,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
     setSingleModel('');
     setSingleSerial('');
     setSingleNotes('');
-    setSingleOpen(false);
+    closeSingleModal();
   };
 
   return (
@@ -293,7 +332,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-3xl border border-slate-200 bg-white p-5 shadow-sm">
         <div>
           <h2 className="text-lg font-extrabold text-slate-900">
-            Inventário Geral (Etiquetas 001–500)
+            Inventário Geral
           </h2>
           <p className="text-xs text-slate-500">
             Clique em qualquer Chromebook ou carregador para abrir a Ficha Detalhada.
@@ -322,18 +361,20 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
           <button
             type="button"
             onClick={() => {
+              previousFocusRef.current = document.activeElement as HTMLElement | null;
               setBatchMsg(null);
               setBatchOpen(true);
             }}
             className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-anglo-navy bg-white px-4 py-2.5 text-xs font-bold text-anglo-navy transition hover:bg-blue-50"
           >
             <Layers className="h-4 w-4" aria-hidden="true" />
-            Cadastrar em Lote (001–500)
+            Cadastrar em Lote
           </button>
 
           <button
             type="button"
             onClick={() => {
+              previousFocusRef.current = document.activeElement as HTMLElement | null;
               setSingleErr(null);
               setSingleOpen(true);
             }}
@@ -356,7 +397,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
               onClick={() =>
                 setSelectedIds(new Set(filteredList.map((item) => item.id)))
               }
-              className="rounded-lg border border-rose-200 bg-white px-2.5 py-1 font-bold text-rose-800 hover:bg-rose-100"
+              className="inline-flex min-h-[44px] items-center rounded-lg border border-rose-200 bg-white px-3 py-1.5 font-bold text-rose-800 hover:bg-rose-100"
             >
               Selecionar todos filtrados ({filteredList.length})
             </button>
@@ -364,7 +405,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
               <button
                 type="button"
                 onClick={() => setSelectedIds(new Set())}
-                className="rounded-lg px-2 py-1 font-semibold text-rose-700 hover:underline"
+                className="inline-flex min-h-[44px] items-center rounded-lg px-3 py-1.5 font-semibold text-rose-700 hover:underline"
               >
                 Limpar seleção
               </button>
@@ -384,7 +425,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                 setSelectionMode(false);
               }
             }}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-anglo-red px-4 py-2 font-bold text-white transition hover:bg-anglo-redHover disabled:cursor-not-allowed disabled:opacity-40"
+            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-anglo-red px-4 py-2 font-bold text-white transition hover:bg-anglo-redHover disabled:cursor-not-allowed disabled:opacity-40"
           >
             <Trash2 className="h-3.5 w-3.5" />
             Excluir Selecionados ({selectedIds.size})
@@ -446,7 +487,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
               aria-label="Buscar por código, aluno ou RA"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Buscar código, aluno, RA..."
+              placeholder="Buscar por código, aluno, RA ou turma..."
               className="min-h-[44px] w-full rounded-xl border border-slate-300 py-2 pl-9 pr-3 text-xs text-slate-900 placeholder:text-slate-500 focus:border-anglo-blue focus:outline-none"
             />
           </div>
@@ -466,7 +507,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                   Chromebooks ({filteredChromebooks.length})
                 </h3>
                 <p className="text-xs text-slate-500">
-                  Equipamentos principais (etiquetas CB-001 a CB-500)
+                  Equipamentos principais cadastrados
                 </p>
               </div>
             </div>
@@ -474,7 +515,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
               <button
                 type="button"
                 onClick={() => selectGroup(filteredChromebooks)}
-                className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-bold text-rose-800 hover:bg-rose-100"
+                className="inline-flex min-h-[44px] items-center rounded-xl border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-bold text-rose-800 hover:bg-rose-100"
               >
                 Selecionar todos os Chromebooks ({filteredChromebooks.length})
               </button>
@@ -505,7 +546,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                   Carregadores ({filteredChargers.length})
                 </h3>
                 <p className="text-xs text-slate-500">
-                  Fontes e carregadores numerados (etiquetas CAR-001 a CAR-500)
+                  Fontes e carregadores cadastrados
                 </p>
               </div>
             </div>
@@ -513,7 +554,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
               <button
                 type="button"
                 onClick={() => selectGroup(filteredChargers)}
-                className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-bold text-rose-800 hover:bg-rose-100"
+                className="inline-flex min-h-[44px] items-center rounded-xl border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-bold text-rose-800 hover:bg-rose-100"
               >
                 Selecionar todos os Carregadores ({filteredChargers.length})
               </button>
@@ -535,69 +576,96 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
       {/* Modal Cadastro em Lote */}
       {batchOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/70 p-4">
-          <div className="w-full max-w-md overflow-hidden rounded-3xl bg-white shadow-2xl">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="batch-create-modal-title"
+            className="w-full max-w-md overflow-hidden rounded-3xl bg-white shadow-2xl"
+          >
             <div className="flex items-center justify-between bg-anglo-navy px-5 py-4 text-white">
-              <h3 className="text-base font-extrabold">Cadastro em Lote (001–500)</h3>
+              <h3 id="batch-create-modal-title" className="text-base font-extrabold">
+                Cadastro em Lote
+              </h3>
               <button
                 type="button"
-                onClick={() => setBatchOpen(false)}
-                className="rounded-lg p-1 text-slate-300 hover:bg-white/10 hover:text-white"
+                onClick={closeBatchModal}
+                aria-label="Fechar modal de cadastro em lote"
+                className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg p-1 text-slate-300 hover:bg-white/10 hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
               >
-                <X className="h-5 w-5" />
+                <X className="h-5 w-5" aria-hidden="true" />
               </button>
             </div>
 
             <form onSubmit={handleBatchSubmit} noValidate className="space-y-4 p-5">
               <div>
-                <label className="mb-1 block text-xs font-bold text-slate-700">
+                <label
+                  htmlFor="batch-type"
+                  className="mb-1 block text-xs font-bold text-slate-700"
+                >
                   Tipo de Equipamento
                 </label>
                 <select
+                  id="batch-type"
                   value={batchType}
                   onChange={(e) => setBatchType(e.target.value as EquipmentType)}
-                  className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
+                  className="min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm focus:border-anglo-blue focus:outline-none focus:ring-2 focus:ring-anglo-blue/20"
                 >
-                  <option value="charger">Carregadores (ex.: 001 a 150)</option>
-                  <option value="chromebook">Chromebooks (ex.: 001 a 150)</option>
+                  <option value="charger">Carregadores</option>
+                  <option value="chromebook">Chromebooks</option>
                 </select>
               </div>
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="mb-1 block text-xs font-bold text-slate-700">
+                  <label
+                    htmlFor="batch-start"
+                    className="mb-1 block text-xs font-bold text-slate-700"
+                  >
                     Código Inicial
                   </label>
                   <input
+                    id="batch-start"
                     type="number"
                     min={1}
-                    max={500}
                     required
                     value={batchStart}
                     onChange={(e) => setBatchStart(e.target.value)}
-                    className="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono text-sm"
+                    placeholder="Início"
+                    className="min-h-[44px] w-full rounded-xl border border-slate-300 px-3 py-2 font-mono text-sm placeholder:text-slate-500 focus:border-anglo-blue focus:outline-none focus:ring-2 focus:ring-anglo-blue/20"
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block text-xs font-bold text-slate-700">
+                  <label
+                    htmlFor="batch-end"
+                    className="mb-1 block text-xs font-bold text-slate-700"
+                  >
                     Código Final
                   </label>
                   <input
+                    id="batch-end"
                     type="number"
                     min={1}
-                    max={500}
                     required
                     value={batchEnd}
                     onChange={(e) => setBatchEnd(e.target.value)}
-                    className="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono text-sm"
+                    placeholder="Fim"
+                    className="min-h-[44px] w-full rounded-xl border border-slate-300 px-3 py-2 font-mono text-sm placeholder:text-slate-500 focus:border-anglo-blue focus:outline-none focus:ring-2 focus:ring-anglo-blue/20"
                   />
                 </div>
               </div>
+              <p className="text-[11px] text-slate-500">
+                Gera uma sequência numérica contínua (útil para adesivos numerados).
+              </p>
 
               <div>
-                <label className="mb-1 block text-xs font-bold text-slate-700">
+                <label
+                  htmlFor="batch-model"
+                  className="mb-1 block text-xs font-bold text-slate-700"
+                >
                   Modelo Padrão (opcional)
                 </label>
                 <input
+                  id="batch-model"
                   type="text"
                   value={batchModel}
                   onChange={(e) => setBatchModel(e.target.value)}
@@ -606,27 +674,34 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                       ? 'Carregador USB-C 45W'
                       : 'Samsung Chromebook 4'
                   }
-                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                  className="min-h-[44px] w-full rounded-xl border border-slate-300 px-3 py-2 text-sm placeholder:text-slate-500 focus:border-anglo-blue focus:outline-none focus:ring-2 focus:ring-anglo-blue/20"
                 />
               </div>
 
               {batchMsg && (
-                <div className="rounded-xl border border-blue-200 bg-blue-50 px-3 py-2 text-xs font-semibold text-anglo-navy">
-                  {batchMsg}
+                <div
+                  role={batchMsg.type === 'error' ? 'alert' : 'status'}
+                  className={`rounded-xl border px-3 py-2 text-xs font-semibold ${
+                    batchMsg.type === 'error'
+                      ? 'border-rose-200 bg-rose-50 text-rose-700'
+                      : 'border-blue-200 bg-blue-50 text-anglo-navy'
+                  }`}
+                >
+                  {batchMsg.text}
                 </div>
               )}
 
               <div className="flex justify-end gap-2 pt-2">
                 <button
                   type="button"
-                  onClick={() => setBatchOpen(false)}
-                  className="rounded-xl border border-slate-300 px-4 py-2 text-xs font-bold text-slate-700"
+                  onClick={closeBatchModal}
+                  className="inline-flex min-h-[44px] items-center justify-center rounded-xl border border-slate-300 px-4 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50"
                 >
                   Fechar
                 </button>
                 <button
                   type="submit"
-                  className="rounded-xl bg-anglo-navy px-4 py-2 text-xs font-bold text-white hover:bg-anglo-blue"
+                  className="inline-flex min-h-[44px] items-center justify-center rounded-xl bg-anglo-navy px-4 py-2 text-xs font-bold text-white hover:bg-anglo-blue"
                 >
                   Gerar Lote
                 </button>
@@ -639,32 +714,49 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
       {/* Modal Cadastro Unitário */}
       {singleOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/70 p-4">
-          <div className="w-full max-w-md overflow-hidden rounded-3xl bg-white shadow-2xl">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="single-create-modal-title"
+            className="w-full max-w-md overflow-hidden rounded-3xl bg-white shadow-2xl"
+          >
             <div className="flex items-center justify-between bg-anglo-navy px-5 py-4 text-white">
-              <h3 className="text-base font-extrabold">Cadastrar Equipamento</h3>
+              <h3 id="single-create-modal-title" className="text-base font-extrabold">
+                Cadastrar Equipamento
+              </h3>
               <button
                 type="button"
-                onClick={() => setSingleOpen(false)}
-                className="rounded-lg p-1 text-slate-300 hover:bg-white/10 hover:text-white"
+                onClick={closeSingleModal}
+                aria-label="Fechar modal de cadastro de equipamento"
+                className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg p-1 text-slate-300 hover:bg-white/10 hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
               >
-                <X className="h-5 w-5" />
+                <X className="h-5 w-5" aria-hidden="true" />
               </button>
             </div>
 
             <form onSubmit={handleSingleSubmit} className="space-y-4 p-5">
               {singleErr && (
-                <div className="flex items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700">
-                  <AlertCircle className="h-4 w-4 shrink-0" />
+                <div
+                  role="alert"
+                  className="flex items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700"
+                >
+                  <AlertCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
                   {singleErr}
                 </div>
               )}
 
               <div>
-                <label className="mb-1 block text-xs font-bold text-slate-700">Tipo</label>
+                <label
+                  htmlFor="single-type"
+                  className="mb-1 block text-xs font-bold text-slate-700"
+                >
+                  Tipo
+                </label>
                 <select
+                  id="single-type"
                   value={singleType}
                   onChange={(e) => setSingleType(e.target.value as EquipmentType)}
-                  className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
+                  className="min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm focus:border-anglo-blue focus:outline-none focus:ring-2 focus:ring-anglo-blue/20"
                 >
                   <option value="chromebook">Chromebook</option>
                   <option value="charger">Carregador</option>
@@ -672,77 +764,94 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
               </div>
 
               <div>
-                <label className="mb-1 block text-xs font-bold text-slate-700">
-                  Código da Etiqueta (001–500) *
+                <label
+                  htmlFor="single-code"
+                  className="mb-1 block text-xs font-bold text-slate-700"
+                >
+                  Código do Equipamento *
                 </label>
                 <div className="flex gap-2">
                   <input
+                    id="single-code"
                     type="text"
                     required
+                    maxLength={MAX_EQUIPMENT_CODE_LENGTH}
                     value={singleCode}
                     onChange={(e) => setSingleCode(e.target.value)}
-                    placeholder="Ex: 025"
-                    className="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono text-sm"
+                    placeholder="Código ou leia o QR"
+                    className="min-h-[44px] min-w-0 w-full rounded-xl border border-slate-300 px-3 py-2 font-mono text-sm placeholder:text-slate-500 focus:border-anglo-blue focus:outline-none focus:ring-2 focus:ring-anglo-blue/20"
                   />
                   <button
                     type="button"
                     onClick={() => setScannerOpen(true)}
-                    className="inline-flex items-center gap-1 rounded-xl bg-anglo-navy px-3 py-2 text-xs font-bold text-white"
+                    className="inline-flex min-h-[44px] shrink-0 items-center gap-1 whitespace-nowrap rounded-xl bg-anglo-navy px-3 py-2 text-xs font-bold text-white hover:bg-anglo-blue"
                   >
-                    <QrCode className="h-4 w-4" />
+                    <QrCode className="h-4 w-4" aria-hidden="true" />
                     Ler QR
                   </button>
                 </div>
               </div>
 
               <div>
-                <label className="mb-1 block text-xs font-bold text-slate-700">
+                <label
+                  htmlFor="single-model"
+                  className="mb-1 block text-xs font-bold text-slate-700"
+                >
                   Modelo (opcional)
                 </label>
                 <input
+                  id="single-model"
                   type="text"
                   value={singleModel}
                   onChange={(e) => setSingleModel(e.target.value)}
                   placeholder="Ex: Lenovo 100e"
-                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                  className="min-h-[44px] w-full rounded-xl border border-slate-300 px-3 py-2 text-sm placeholder:text-slate-500 focus:border-anglo-blue focus:outline-none focus:ring-2 focus:ring-anglo-blue/20"
                 />
               </div>
 
               <div>
-                <label className="mb-1 block text-xs font-bold text-slate-700">
+                <label
+                  htmlFor="single-serial"
+                  className="mb-1 block text-xs font-bold text-slate-700"
+                >
                   Nº de Série / Patrimônio (opcional)
                 </label>
                 <input
+                  id="single-serial"
                   type="text"
                   value={singleSerial}
                   onChange={(e) => setSingleSerial(e.target.value)}
-                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                  className="min-h-[44px] w-full rounded-xl border border-slate-300 px-3 py-2 text-sm placeholder:text-slate-500 focus:border-anglo-blue focus:outline-none focus:ring-2 focus:ring-anglo-blue/20"
                 />
               </div>
 
               <div>
-                <label className="mb-1 block text-xs font-bold text-slate-700">
+                <label
+                  htmlFor="single-notes"
+                  className="mb-1 block text-xs font-bold text-slate-700"
+                >
                   Observações
                 </label>
                 <input
+                  id="single-notes"
                   type="text"
                   value={singleNotes}
                   onChange={(e) => setSingleNotes(e.target.value)}
-                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                  className="min-h-[44px] w-full rounded-xl border border-slate-300 px-3 py-2 text-sm placeholder:text-slate-500 focus:border-anglo-blue focus:outline-none focus:ring-2 focus:ring-anglo-blue/20"
                 />
               </div>
 
               <div className="flex justify-end gap-2 pt-2">
                 <button
                   type="button"
-                  onClick={() => setSingleOpen(false)}
-                  className="rounded-xl border border-slate-300 px-4 py-2 text-xs font-bold text-slate-700"
+                  onClick={closeSingleModal}
+                  className="inline-flex min-h-[44px] items-center justify-center rounded-xl border border-slate-300 px-4 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50"
                 >
                   Cancelar
                 </button>
                 <button
                   type="submit"
-                  className="rounded-xl bg-anglo-navy px-4 py-2 text-xs font-bold text-white hover:bg-anglo-blue"
+                  className="inline-flex min-h-[44px] items-center justify-center rounded-xl bg-anglo-navy px-4 py-2 text-xs font-bold text-white hover:bg-anglo-blue"
                 >
                   Salvar Equipamento
                 </button>
@@ -759,7 +868,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
         onDetected={(raw) => {
           const parsed = parseScannedCode(raw);
           if (!parsed.valid) {
-            setSingleErr('QR Code inválido: use uma etiqueta entre 001 e 500.');
+            setSingleErr('QR Code inválido: informe um código alfanumérico válido (até 40 caracteres).');
             return;
           }
           setSingleErr(null);

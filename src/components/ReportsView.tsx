@@ -8,7 +8,7 @@ import {
   UserCheck,
 } from 'lucide-react';
 import { Assignment, Equipment, HistoryEntry } from '../types';
-import { formatCode3 } from '../utils/formatters';
+import { extractEquipmentCode } from '../utils/formatters';
 import {
   exportByClassExcel,
   exportByClassPdf,
@@ -109,7 +109,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
             </div>
             <div className="max-w-2xl">
               <h3 className="text-lg font-extrabold text-slate-900">
-                Relatório Geral do Inventário (001 a 500)
+                Relatório Geral do Inventário
               </h3>
               <p className="mt-1 text-xs leading-relaxed text-slate-600">
                 Exporta todos os Chromebooks e carregadores com Código, Tipo, Status,
@@ -254,7 +254,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                 <option value="">Escolha um cadastro ativo</option>
                 {peopleAssignments.map((a) => (
                   <option key={a.id} value={a.id}>
-                    {a.borrowerName} - Chrome {formatCode3(a.equipmentId)} (
+                    {a.borrowerName} - Chromebook {extractEquipmentCode(a.equipmentId)} (
                     {a.classOrSector || 'Sem turma'})
                   </option>
                 ))}

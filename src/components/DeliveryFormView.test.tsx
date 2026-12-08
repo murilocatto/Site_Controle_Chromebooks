@@ -11,7 +11,7 @@ const sampleEquipments: Equipment[] = [
     type: 'chromebook',
     status: 'fixed_in_use',
     model: 'Lenovo 100e',
-    serialNumber: 'ANGLO-CB-005',
+    serialNumber: '005',
     currentAssignmentId: 'asg-fixed-1',
     fixedOwnerAssignmentId: 'asg-fixed-1',
     linkedReserveEquipmentId: null,
@@ -20,12 +20,12 @@ const sampleEquipments: Equipment[] = [
     updatedAt: '2026-12-01T10:00:00.000Z',
   },
   {
-    id: 'CB-020',
-    code: '020',
+    id: 'CB-NXH8YAL001',
+    code: 'NXH8YAL001',
     type: 'chromebook',
     status: 'available',
     model: 'Lenovo 100e',
-    serialNumber: 'ANGLO-CB-020',
+    serialNumber: 'NXH8YAL001',
     currentAssignmentId: null,
     fixedOwnerAssignmentId: null,
     linkedReserveEquipmentId: null,
@@ -39,7 +39,7 @@ const sampleEquipments: Equipment[] = [
     type: 'chromebook',
     status: 'reserve_in_use',
     model: 'Lenovo 100e',
-    serialNumber: 'ANGLO-CB-021',
+    serialNumber: '021',
     currentAssignmentId: 'asg-reserve-1',
     fixedOwnerAssignmentId: null,
     linkedReserveEquipmentId: null,
@@ -116,7 +116,56 @@ describe('DeliveryFormView', () => {
     vi.restoreAllMocks();
   });
 
-  it('resets controlled fixed owner select and form fields after successful submission', async () => {
+  it('starts collapsed in fixed mode, opens on toggle click with focus, and auto-closes after successful delivery', async () => {
+    const user = userEvent.setup();
+    const onDeliver = vi.fn().mockResolvedValue({ ok: true, assignmentId: 'new-fixed-1' });
+
+    render(
+      <DeliveryFormView
+        mode="fixed"
+        equipments={sampleEquipments}
+        assignments={sampleAssignments}
+        onDeliver={onDeliver}
+        onReturnEquipment={vi.fn()}
+        onOpenEquipment={vi.fn()}
+        onEditAssignment={vi.fn()}
+        onDeleteAssignmentPrompt={vi.fn()}
+      />
+    );
+
+    const toggleBtn = screen.getByRole('button', { name: /nova entrega: kit fixo/i });
+    expect(toggleBtn).toHaveAttribute('aria-expanded', 'false');
+    expect(
+      screen.queryByRole('heading', { name: 'Nova Entrega: Kit Fixo (Aluno / Funcionário)' })
+    ).not.toBeInTheDocument();
+
+    await user.click(toggleBtn);
+    expect(toggleBtn).toHaveAttribute('aria-expanded', 'true');
+    const heading = screen.getByRole('heading', {
+      name: 'Nova Entrega: Kit Fixo (Aluno / Funcionário)',
+    });
+    expect(heading).toBeInTheDocument();
+    expect(document.activeElement).toBe(heading);
+
+    await user.type(screen.getByLabelText(/código do chromebook/i), 'NXH8YAL001');
+    await user.type(screen.getByLabelText(/nome da pessoa/i), 'Ana Beatriz');
+    await user.click(screen.getByRole('button', { name: /registrar entrega de kit fixo/i }));
+
+    await waitFor(() => {
+      expect(onDeliver).toHaveBeenCalledTimes(1);
+    });
+
+    await waitFor(() => {
+      expect(
+        screen.queryByRole('heading', { name: 'Nova Entrega: Kit Fixo (Aluno / Funcionário)' })
+      ).not.toBeInTheDocument();
+    });
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'Kit Fixo NXH8YAL001 entregue para Ana Beatriz!'
+    );
+  });
+
+  it('starts collapsed in reserve mode, handles fixed_broken selection, and auto-closes after successful delivery', async () => {
     const user = userEvent.setup();
     const onDeliver = vi.fn().mockResolvedValue({ ok: true, assignmentId: 'new-asg-1' });
 
@@ -133,14 +182,29 @@ describe('DeliveryFormView', () => {
       />
     );
 
+    const toggleBtn = screen.getByRole('button', {
+      name: /novo empréstimo: diário \/ reserva/i,
+    });
+    expect(toggleBtn).toHaveAttribute('aria-expanded', 'false');
+    expect(
+      screen.queryByRole('heading', { name: 'Novo Empréstimo Diário / Reserva' })
+    ).not.toBeInTheDocument();
+
+    await user.click(toggleBtn);
+    expect(
+      screen.getByRole('heading', { name: 'Novo Empréstimo Diário / Reserva' })
+    ).toBeInTheDocument();
+
     await user.click(screen.getByRole('button', { name: /fixo quebrou \/ manutenção/i }));
 
-    const fixedOwnerSelect = screen.getByLabelText(/selecionar titular com kit fixo/i) as HTMLSelectElement;
+    const fixedOwnerSelect = screen.getByLabelText(
+      /selecionar titular com kit fixo/i
+    ) as HTMLSelectElement;
     await user.selectOptions(fixedOwnerSelect, 'asg-fixed-1');
     expect(fixedOwnerSelect.value).toBe('asg-fixed-1');
 
-    const chromeCodeInput = screen.getAllByPlaceholderText('Ex: 012')[0] as HTMLInputElement;
-    await user.type(chromeCodeInput, '020');
+    const chromeCodeInput = screen.getByLabelText(/^código do chromebook \*$/i) as HTMLInputElement;
+    await user.type(chromeCodeInput, 'NXH8YAL001');
 
     await user.click(screen.getByRole('button', { name: /registrar empréstimo reserva/i }));
 
@@ -149,9 +213,13 @@ describe('DeliveryFormView', () => {
     });
 
     await waitFor(() => {
-      expect(fixedOwnerSelect.value).toBe('');
-      expect(chromeCodeInput.value).toBe('');
+      expect(
+        screen.queryByRole('heading', { name: 'Novo Empréstimo Diário / Reserva' })
+      ).not.toBeInTheDocument();
     });
+    expect(screen.getByRole('status')).toHaveTextContent(
+      /Reserva NXH8YAL001 entregue para Maria Clara/i
+    );
   });
 
   it('hides delete button for operators (canDelete=false) and shows it for admins (canDelete=true)', () => {
@@ -188,7 +256,7 @@ describe('DeliveryFormView', () => {
     expect(screen.getByRole('button', { name: /^excluir$/i })).toBeInTheDocument();
   });
 
-  it('displays error and keeps form inputs intact when async onDeliver returns ok:false', async () => {
+  it('displays error and keeps form open with inputs intact when async onDeliver returns ok:false', async () => {
     const user = userEvent.setup();
     const onDeliver = vi.fn().mockResolvedValue({
       ok: false,
@@ -208,12 +276,12 @@ describe('DeliveryFormView', () => {
       />
     );
 
-    const chromeCodeInput = screen.getAllByPlaceholderText('Ex: 012')[0] as HTMLInputElement;
-    const borrowerInput = screen.getByPlaceholderText(
-      /nome completo do aluno ou servidor/i
-    ) as HTMLInputElement;
+    await user.click(screen.getByRole('button', { name: /nova entrega: kit fixo/i }));
 
-    await user.type(chromeCodeInput, '020');
+    const chromeCodeInput = screen.getByLabelText(/^código do chromebook \*$/i) as HTMLInputElement;
+    const borrowerInput = screen.getByLabelText(/nome da pessoa/i) as HTMLInputElement;
+
+    await user.type(chromeCodeInput, 'NXH8YAL001');
     await user.type(borrowerInput, 'Ana Beatriz');
 
     await user.click(screen.getByRole('button', { name: /registrar entrega de kit fixo/i }));
@@ -224,7 +292,7 @@ describe('DeliveryFormView', () => {
       ).toBeInTheDocument();
     });
 
-    expect(chromeCodeInput.value).toBe('020');
+    expect(chromeCodeInput.value).toBe('NXH8YAL001');
     expect(borrowerInput.value).toBe('Ana Beatriz');
   });
 });

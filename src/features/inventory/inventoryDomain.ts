@@ -1,5 +1,5 @@
 import type { Assignment, Equipment, EquipmentStatus, EquipmentType } from '../../types';
-import { getIncompleteTags } from '../../utils/formatters';
+import { compareEquipmentCodes, getIncompleteTags } from '../../utils/formatters';
 
 export interface InventoryFilterParams {
   equipments: Equipment[];
@@ -36,7 +36,7 @@ export function buildInventoryViewData(params: InventoryFilterParams): Inventory
   const matchingStatusAndSearch = [...equipments]
     .sort((a, b) => {
       if (a.type !== b.type) return a.type === 'chromebook' ? -1 : 1;
-      return Number(a.code) - Number(b.code);
+      return compareEquipmentCodes(a.code, b.code);
     })
     .filter((eq) => {
       const asgId = eq.currentAssignmentId ?? eq.fixedOwnerAssignmentId;
@@ -52,7 +52,7 @@ export function buildInventoryViewData(params: InventoryFilterParams): Inventory
 
       if (!query) return true;
       return (
-        eq.code.includes(query) ||
+        eq.code.toLowerCase().includes(query) ||
         eq.id.toLowerCase().includes(query) ||
         eq.model.toLowerCase().includes(query) ||
         (asg?.borrowerName.toLowerCase().includes(query) ?? false) ||
