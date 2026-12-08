@@ -13,6 +13,31 @@ export default defineConfig({
     port: 4173,
     strictPort: true,
   },
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (!id.includes('node_modules')) return undefined;
+          if (id.includes('react-dom') || id.includes('/react/') || id.includes('\\react\\')) {
+            return 'vendor-react';
+          }
+          if (id.includes('@supabase')) {
+            return 'vendor-supabase';
+          }
+          if (id.includes('jspdf') || id.includes('html2canvas') || id.includes('canvg')) {
+            return 'vendor-pdf';
+          }
+          if (id.includes('write-excel-file')) {
+            return 'vendor-excel';
+          }
+          if (id.includes('html5-qrcode')) {
+            return 'vendor-scanner';
+          }
+          return undefined;
+        },
+      },
+    },
+  },
   test: {
     environment: 'jsdom',
     globals: true,
