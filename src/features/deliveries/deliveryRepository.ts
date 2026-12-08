@@ -2,6 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import {
   deliverEquipmentInputSchema,
   maintenanceNoteSchema,
+  returnEquipmentInputSchema,
   updateAssignmentInputSchema,
   uuidSchema,
   type DeliverEquipmentInput,
@@ -15,6 +16,8 @@ import type {
   HistoryEntry,
   LoanReason,
   ProfileType,
+  ReturnCondition,
+  ReturnContractPayload,
 } from '../../types';
 import { extractEquipmentCode } from '../../utils/formatters';
 import {
@@ -50,6 +53,16 @@ export interface RemoteAssignmentRow {
   deleted_at: string | null;
   created_at: string;
   updated_at: string;
+  delivery_contract_accepted?: boolean;
+  delivery_contract_version?: string;
+  return_condition?: ReturnCondition;
+  return_charger_returned?: boolean | null;
+  return_notes?: string;
+  return_contract_accepted?: boolean;
+  return_contract_version?: string;
+  return_signature_path?: string | null;
+  return_signature_timestamp?: string | null;
+  returned_by?: string | null;
 }
 
 export interface RemoteDetailedAuditLogRow {
@@ -80,6 +93,7 @@ export interface HydratedAssignment extends Assignment {
   remoteLinkedFixedEquipmentId: string | null;
   photoPath: string | null;
   signaturePath: string | null;
+  returnSignaturePath: string | null;
 }
 
 export interface HydratedRemoteState {
@@ -91,7 +105,7 @@ export interface HydratedRemoteState {
 }
 
 const ASSIGNMENT_SELECT_COLUMNS =
-  'id, equipment_id, charger_id, linked_fixed_equipment_id, borrower_name, ra, class_or_sector, profile_type, mode, reason, active, photo_path, signature_path, signature_timestamp, notes, delivered_by, returned_at, retention_expires_at, client_mutation_id, version, deleted_at, created_at, updated_at';
+  'id, equipment_id, charger_id, linked_fixed_equipment_id, borrower_name, ra, class_or_sector, profile_type, mode, reason, active, photo_path, signature_path, signature_timestamp, notes, delivered_by, returned_at, retention_expires_at, client_mutation_id, version, deleted_at, created_at, updated_at, delivery_contract_accepted, delivery_contract_version, return_condition, return_charger_returned, return_notes, return_contract_accepted, return_contract_version, return_signature_path, return_signature_timestamp, returned_by';
 
 interface SupabaseLikeError {
   code?: string;
@@ -390,6 +404,17 @@ export function hydrateRemoteState(
       remoteLinkedFixedEquipmentId: row.linked_fixed_equipment_id,
       photoPath: row.photo_path,
       signaturePath: row.signature_path,
+      deliveryContractAccepted: row.delivery_contract_accepted ?? false,
+      deliveryContractVersion: row.delivery_contract_version ?? '',
+      returnCondition: row.return_condition ?? '',
+      returnChargerReturned: row.return_charger_returned ?? null,
+      returnNotes: row.return_notes ?? '',
+      returnContractAccepted: row.return_contract_accepted ?? false,
+      returnContractVersion: row.return_contract_version ?? '',
+      returnSignaturePath: row.return_signature_path ?? null,
+      returnSignatureDataUrl: null,
+      returnSignatureTimestamp: row.return_signature_timestamp ?? null,
+      returnedBy: row.returned_by ?? null,
     };
 
     hydratedAssignments.push(mapped);
@@ -557,6 +582,8 @@ export async function deliverRemoteEquipment(
       p_client_mutation_id: clientMutationId,
       p_expected_equipment_version: data.expectedEquipmentVersion ?? null,
       p_expected_charger_version: data.expectedChargerVersion ?? null,
+      p_delivery_contract_accepted: data.deliveryContractAccepted ?? false,
+      p_delivery_contract_version: data.deliveryContractVersion ?? '',
     });
 
     if (error || typeof assignmentId !== 'string') {
@@ -583,24 +610,88 @@ export async function returnRemoteEquipment(
   client: SupabaseClient,
   equipmentUuid: string,
   restoreFixed = true,
-  expectedVersion: number | null = null
+  expectedVersion: number | null = null,
+  returnContract?: ReturnContractPayload,
+  mode?: AssignmentMode
 ): Promise<DeliveryMutationResult<string>> {
-  const parsedId = uuidSchema.safeParse(equipmentUuid);
-  if (!parsedId.success) {
-    return { ok: false, error: 'Identificador de equipamento inválido.' };
-  }
-
-  const { data, error } = await client.rpc('return_equipment', {
-    p_equipment_id: parsedId.data,
-    p_restore_fixed: restoreFixed,
-    p_expected_version: expectedVersion,
+  const parsed = returnEquipmentInputSchema.safeParse({
+    equipmentId: equipmentUuid,
+    ...(mode ? { mode } : {}),
+    restoreFixed,
+    expectedVersion,
+    returnCondition: returnContract?.condition ?? '',
+    returnChargerReturned: returnContract?.chargerReturned ?? null,
+    returnNotes: returnContract?.notes ?? '',
+    returnContractAccepted: returnContract?.contractAccepted ?? false,
+    returnContractVersion: returnContract?.contractVersion ?? '',
+    returnSignatureDataUrl: returnContract?.signatureDataUrl ?? null,
+    returnSignatureTimestamp: returnContract?.signatureTimestamp ?? null,
   });
 
-  if (error || typeof data !== 'string') {
-    return mapRpcError(error, 'Não foi possível registrar a devolução no servidor.');
+  if (!parsed.success) {
+    return {
+      ok: false,
+      error: parsed.error.issues[0]?.message ?? 'Dados inválidos para devolução.',
+    };
   }
 
-  return { ok: true, data };
+  const input = parsed.data;
+  const uploadedPaths: string[] = [];
+  let returnSignaturePath: string | null = input.returnSignaturePath ?? null;
+
+  if (
+    returnContract?.signatureDataUrl != null &&
+    returnContract.signatureDataUrl !== ''
+  ) {
+    const uploadSig = await uploadCustodyMedia(
+      client,
+      crypto.randomUUID(),
+      'return_signature',
+      input.returnSignatureDataUrl ?? returnContract.signatureDataUrl
+    );
+    if (!uploadSig.ok) {
+      return { ok: false, error: uploadSig.error };
+    }
+    returnSignaturePath = uploadSig.path;
+    uploadedPaths.push(uploadSig.path);
+  }
+
+  const returnSignatureTimestamp = returnSignaturePath
+    ? input.returnSignatureTimestamp ?? new Date().toISOString()
+    : null;
+
+  try {
+    const { data, error } = await client.rpc('return_equipment', {
+      p_equipment_id: input.equipmentId,
+      p_restore_fixed: input.restoreFixed,
+      p_expected_version: input.expectedVersion ?? null,
+      p_return_condition: input.returnCondition,
+      p_return_charger_returned: input.returnChargerReturned,
+      p_return_notes: input.returnNotes,
+      p_return_contract_accepted: input.returnContractAccepted,
+      p_return_contract_version: input.returnContractVersion,
+      p_return_signature_path: returnSignaturePath,
+      p_return_signature_timestamp: returnSignatureTimestamp,
+    });
+
+    if (error || typeof data !== 'string') {
+      if (uploadedPaths.length > 0) {
+        await deleteCustodyMediaPaths(client, uploadedPaths);
+      }
+      return mapRpcError(error, 'Não foi possível registrar a devolução no servidor.');
+    }
+
+    return { ok: true, data };
+  } catch (err) {
+    if (uploadedPaths.length > 0) {
+      await deleteCustodyMediaPaths(client, uploadedPaths);
+    }
+    const networkMsg = extractNetworkErrorMessage(err);
+    if (networkMsg) {
+      return { ok: false, error: networkMsg };
+    }
+    return { ok: false, error: 'Erro inesperado ao registrar devolução no servidor.' };
+  }
 }
 
 export async function sendRemoteToMaintenance(

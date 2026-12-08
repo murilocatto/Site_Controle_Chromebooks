@@ -77,6 +77,11 @@ describe('Adversarial QA suite', () => {
       screen.getByPlaceholderText(/Nome completo do aluno/i),
       'Marina Oliveira'
     );
+    await user.click(
+      screen.getByRole('checkbox', {
+        name: /Li e concordo com o Termo de Responsabilidade/i,
+      })
+    );
 
     const submitBtn = screen.getByRole('button', {
       name: /Registrar Entrega de Kit Fixo/i,
@@ -108,6 +113,8 @@ describe('Adversarial QA suite', () => {
           reason: 'fixed_kit',
           notes: '',
           expectedEquipmentVersion: 1,
+          deliveryContractAccepted: true,
+          deliveryContractVersion: 'v1.0',
         },
       },
     });
@@ -215,6 +222,8 @@ describe('Adversarial QA suite', () => {
         equipmentCode: '012',
         borrowerName: 'Ana Clara',
         photoPath: '../secrets/admin.png',
+        deliveryContractAccepted: true,
+        deliveryContractVersion: 'v1.0',
       }).success
     ).toBe(false);
 
@@ -224,6 +233,8 @@ describe('Adversarial QA suite', () => {
         equipmentCode: '012',
         borrowerName: 'Ana Clara',
         signaturePath: 'https://evil.example/sig.png',
+        deliveryContractAccepted: true,
+        deliveryContractVersion: 'v1.0',
       }).success
     ).toBe(false);
   });

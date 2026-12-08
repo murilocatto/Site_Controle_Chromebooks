@@ -4,6 +4,7 @@ import type {
   DeliverEquipmentInput,
   UpdateAssignmentInput,
 } from '../../shared/schemas/delivery';
+import type { AssignmentMode, ReturnContractPayload } from '../../types';
 import {
   deliverRemoteEquipment,
   finishRemoteMaintenance,
@@ -24,6 +25,8 @@ export type SyncQueuePayload =
         equipmentUuid: string;
         restoreFixed: boolean;
         expectedVersion: number | null;
+        returnContract?: ReturnContractPayload;
+        mode?: AssignmentMode;
       };
     }
   | {
@@ -65,7 +68,9 @@ export interface SyncExecutors {
     client: SupabaseClient,
     equipmentUuid: string,
     restoreFixed: boolean,
-    expectedVersion: number | null
+    expectedVersion: number | null,
+    returnContract?: ReturnContractPayload,
+    mode?: AssignmentMode
   ) => Promise<DeliveryMutationResult<string>>;
   sendToMaintenance: (
     client: SupabaseClient,
@@ -235,7 +240,9 @@ async function executeQueueItem(
         client,
         item.payload.data.equipmentUuid,
         item.payload.data.restoreFixed,
-        item.payload.data.expectedVersion
+        item.payload.data.expectedVersion,
+        item.payload.data.returnContract,
+        item.payload.data.mode
       );
     case 'send_to_maintenance':
       return exec.sendToMaintenance(
