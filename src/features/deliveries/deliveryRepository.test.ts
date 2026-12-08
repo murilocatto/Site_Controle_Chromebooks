@@ -223,6 +223,7 @@ describe('deliveryRepository', () => {
         deleted_at: null,
         created_at: '2026-12-01T10:00:00.000Z',
         updated_at: '2026-12-01T10:00:00.000Z',
+        return_box_returned: true,
       },
     ];
 
@@ -269,6 +270,9 @@ describe('deliveryRepository', () => {
     expect(reserveAsg?.linkedFixedEquipmentId).toBe('CB-005');
     expect(reserveAsg?.deliveredBy).toBe('ti@anglo.edu.br');
     expect(reserveAsg?.photoPath).toBe(`assignments/${ASG_RESERVE_UUID}/photo.jpg`);
+
+    const fixedAsg = hydrated.remoteAssignmentById.get(ASG_FIXED_UUID);
+    expect(fixedAsg?.returnBoxReturned).toBe(true);
 
     expect(hydrated.history).toHaveLength(1);
     expect(hydrated.history[0]?.action).toBe('reserve_assigned');
@@ -413,7 +417,7 @@ describe('deliveryRepository', () => {
     }
   });
 
-  it('uploads return_signature, calls 10-param return_equipment RPC, and rolls back on RPC failure', async () => {
+  it('uploads return_signature, calls 11-param return_equipment RPC, and rolls back on RPC failure', async () => {
     const uploadedPaths: string[] = [];
     const upload = vi.fn().mockImplementation((path: string) => {
       uploadedPaths.push(path);
@@ -437,9 +441,10 @@ describe('deliveryRepository', () => {
     const okRes = await returnRemoteEquipment(client, EQ_FIXED_UUID, false, 2, {
       condition: 'missing_charger',
       chargerReturned: false,
+      boxReturned: true,
       notes: 'Carregador ficou em casa',
       contractAccepted: true,
-      contractVersion: 'v1.0',
+      contractVersion: 'v2.0',
       signatureDataUrl: TINY_PNG_DATA_URL,
       signatureTimestamp: '2026-12-08T15:00:00.000Z',
     });
@@ -454,9 +459,10 @@ describe('deliveryRepository', () => {
         p_expected_version: 2,
         p_return_condition: 'missing_charger',
         p_return_charger_returned: false,
+        p_return_box_returned: true,
         p_return_notes: 'Carregador ficou em casa',
         p_return_contract_accepted: true,
-        p_return_contract_version: 'v1.0',
+        p_return_contract_version: 'v2.0',
         p_return_signature_path: uploadedPaths[0],
         p_return_signature_timestamp: '2026-12-08T15:00:00.000Z',
       })

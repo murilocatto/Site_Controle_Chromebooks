@@ -127,11 +127,56 @@ describe('inventory free alphanumeric code schemas and parsers', () => {
     const okSingle = createEquipmentInputSchema.safeParse({
       type: 'chromebook',
       code: '  nxh8yal001 ',
+      wmac: ' aa:bb:cc:dd:ee:ff ',
     });
     expect(okSingle.success).toBe(true);
     if (okSingle.success) {
       expect(okSingle.data.code).toBe('NXH8YAL001');
+      expect(okSingle.data.wmac).toBe('AA:BB:CC:DD:EE:FF');
     }
+
+    expect(
+      createEquipmentInputSchema.safeParse({
+        type: 'chromebook',
+        code: '1024',
+        wmac: 'A'.repeat(41),
+      }).success
+    ).toBe(false);
+    expect(
+      createEquipmentInputSchema.safeParse({
+        type: 'chromebook',
+        code: '1024',
+        wmac: '<script>',
+      }).success
+    ).toBe(false);
+    expect(
+      createEquipmentInputSchema.safeParse({
+        type: 'chromebook',
+        code: '1024',
+        wmac: '-BAD',
+      }).success
+    ).toBe(false);
+    expect(
+      createEquipmentInputSchema.safeParse({
+        type: 'chromebook',
+        code: '1024',
+        wmac: '=CMD',
+      }).success
+    ).toBe(false);
+    expect(
+      createEquipmentInputSchema.safeParse({
+        type: 'chromebook',
+        code: '1024',
+        wmac: 'AA..BB',
+      }).success
+    ).toBe(false);
+    expect(
+      createEquipmentInputSchema.safeParse({
+        type: 'chromebook',
+        code: '1024',
+        wmac: 'AA:BB:CC:11:22:33',
+      }).success
+    ).toBe(true);
 
     expect(
       createEquipmentInputSchema.safeParse({ type: 'chromebook', code: '1024' }).success

@@ -157,6 +157,16 @@ export const createEquipmentInputSchema = z.object({
     .trim()
     .max(80, 'Número de série deve ter no máximo 80 caracteres.')
     .default(''),
+  wmac: z
+    .string()
+    .trim()
+    .toUpperCase()
+    .max(40, 'Endereço MAC (WMAC) deve ter no máximo 40 caracteres.')
+    .refine(
+      (v) => v === '' || (!v.includes('..') && /^[A-Z0-9][A-Z0-9:._ -]{0,39}$/.test(v)),
+      'Informe um WMAC válido (letras, números, dois-pontos ou traço).'
+    )
+    .default(''),
   notes: z.string().trim().max(500, 'Observações devem ter no máximo 500 caracteres.').default(''),
 });
 
@@ -182,5 +192,5 @@ export const batchCreateEquipmentsInputSchema = z
     path: ['endNum'],
   });
 
-export type CreateEquipmentInput = z.infer<typeof createEquipmentInputSchema>;
+export type CreateEquipmentInput = z.input<typeof createEquipmentInputSchema>;
 export type BatchCreateEquipmentsInput = z.infer<typeof batchCreateEquipmentsInputSchema>;

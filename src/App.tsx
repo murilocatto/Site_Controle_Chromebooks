@@ -456,7 +456,7 @@ function AuthenticatedWorkspace({
                 type="button"
                 aria-current={view === id ? 'page' : undefined}
                 onClick={() => handleNavigate(id)}
-                className={`inline-flex min-h-[44px] shrink-0 items-center rounded-xl px-3.5 py-2 text-xs font-bold transition ${
+                className={`inline-flex min-h-[44px] shrink-0 items-center rounded-xl px-3.5 py-2 text-xs font-bold transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white ${
                   view === id
                     ? 'bg-white text-anglo-navy shadow-sm'
                     : 'text-blue-100 hover:bg-white/10 hover:text-white'
@@ -487,7 +487,7 @@ function AuthenticatedWorkspace({
               type="button"
               disabled={store.reloadingRemote}
               onClick={() => void store.retryLoadRemote()}
-              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-rose-800 px-4 py-2 text-xs font-bold text-white transition hover:bg-rose-900 disabled:opacity-50"
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-rose-800 px-4 py-2 text-xs font-bold text-white transition hover:bg-rose-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-900 disabled:opacity-50"
             >
               <RefreshCw
                 className={`h-4 w-4 ${store.reloadingRemote ? 'animate-spin' : ''}`}

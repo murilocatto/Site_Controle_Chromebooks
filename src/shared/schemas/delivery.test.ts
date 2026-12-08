@@ -215,12 +215,24 @@ describe('delivery Zod schemas', () => {
       expectedVersion: 2,
       returnCondition: 'missing_charger',
       returnChargerReturned: false,
+      returnBoxReturned: true,
       returnNotes: 'Carregador não entregue',
       returnContractAccepted: true,
-      returnContractVersion: 'v1.0',
+      returnContractVersion: 'v2.0',
       returnSignaturePath: `assignments/${VALID_UUID}/return_signature.png`,
     });
     expect(validReturn.success).toBe(true);
+    if (validReturn.success) {
+      expect(validReturn.data.returnBoxReturned).toBe(true);
+    }
+
+    const defaultBoxReturn = returnEquipmentInputSchema.safeParse({
+      equipmentId: VALID_UUID,
+    });
+    expect(defaultBoxReturn.success).toBe(true);
+    if (defaultBoxReturn.success) {
+      expect(defaultBoxReturn.data.returnBoxReturned).toBeNull();
+    }
 
     expect(
       returnEquipmentInputSchema.safeParse({

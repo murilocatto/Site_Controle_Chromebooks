@@ -81,6 +81,15 @@ const backupEquipmentSchema = z.object({
   status: equipmentStatusSchema,
   model: z.string().max(100),
   serialNumber: z.string().max(80),
+  wmac: z
+    .string()
+    .max(40)
+    .refine(
+      (v) => v === '' || (!v.includes('..') && /^[A-Z0-9][A-Z0-9:._ -]{0,39}$/.test(v)),
+      'WMAC inválido.'
+    )
+    .optional()
+    .default(''),
   currentAssignmentId: z.string().max(100).nullable(),
   fixedOwnerAssignmentId: z.string().max(100).nullable(),
   linkedReserveEquipmentId: z.string().max(100).nullable(),
@@ -114,6 +123,7 @@ const backupAssignmentSchema = z.object({
     .enum(['', 'good', 'damaged', 'missing_charger', 'damaged_and_missing_charger'])
     .optional(),
   returnChargerReturned: z.boolean().nullable().optional(),
+  returnBoxReturned: z.boolean().nullable().optional(),
   returnNotes: z.string().max(500).optional(),
   returnContractAccepted: z.boolean().optional(),
   returnContractVersion: z.string().max(20).optional(),
@@ -700,7 +710,8 @@ export function useAppStore(user: AuthenticatedStaffUser) {
       rawCode: string,
       model: string,
       serialNumber: string,
-      notes: string
+      notes: string,
+      wmac = ''
     ): Promise<{ ok: boolean; equipment?: Equipment; error?: string }> => {
       const normalizedCode = normalizeEquipmentCode(rawCode);
       const parsed = createEquipmentInputSchema.safeParse({
@@ -708,6 +719,7 @@ export function useAppStore(user: AuthenticatedStaffUser) {
         code: normalizedCode,
         model,
         serialNumber,
+        wmac,
         notes,
       });
       if (!parsed.success) {
@@ -747,6 +759,7 @@ export function useAppStore(user: AuthenticatedStaffUser) {
           model.trim() ||
           (type === 'chromebook' ? 'Chromebook Escolar' : 'Carregador USB-C'),
         serialNumber: serialNumber.trim() || code,
+        wmac: parsed.data.wmac,
         currentAssignmentId: null,
         fixedOwnerAssignmentId: null,
         linkedReserveEquipmentId: null,
@@ -1149,6 +1162,7 @@ export function useAppStore(user: AuthenticatedStaffUser) {
             returnedAt: returnedAtIso,
             returnCondition: returnContract?.condition ?? '',
             returnChargerReturned: returnContract?.chargerReturned ?? null,
+            returnBoxReturned: returnContract?.boxReturned ?? null,
             returnNotes: returnContract?.notes.trim() ?? '',
             returnContractAccepted: returnContract?.contractAccepted ?? false,
             returnContractVersion: returnContract?.contractVersion ?? '',
@@ -1252,6 +1266,7 @@ export function useAppStore(user: AuthenticatedStaffUser) {
           ? {
               returnCondition: returnContract.condition,
               returnChargerReturned: returnContract.chargerReturned,
+              returnBoxReturned: returnContract.boxReturned ?? null,
               returnNotes: returnContract.notes.trim(),
               returnContractAccepted: returnContract.contractAccepted,
               returnContractVersion: returnContract.contractVersion,
@@ -1307,6 +1322,7 @@ export function useAppStore(user: AuthenticatedStaffUser) {
             if (returnContract) {
               asg.returnCondition = returnContract.condition;
               asg.returnChargerReturned = returnContract.chargerReturned;
+              asg.returnBoxReturned = returnContract.boxReturned ?? null;
               asg.returnNotes = returnContract.notes.trim();
               asg.returnContractAccepted = returnContract.contractAccepted;
               asg.returnContractVersion = returnContract.contractVersion;

@@ -118,12 +118,66 @@ describe('inventoryRepository', () => {
       type: 'chromebook',
       code: '042',
       status: 'available',
+      wmac: '',
       notes: 'Modelo: Lenovo 100e\nTela ok',
     });
     if (res.ok) {
       const mapped = mapRemoteRowToEquipment(res.data);
       expect(mapped.model).toBe('Lenovo 100e');
       expect(mapped.id).toBe('CB-042');
+      expect(mapped.wmac).toBe('');
+    }
+  });
+
+  it('normalizes and persists wmac in createRemoteEquipment and rejects invalid wmac', async () => {
+    const insertedRow = {
+      id: '33333333-3333-4333-8333-333333333333',
+      tag: 'CB-043',
+      code: '043',
+      type: 'chromebook' as const,
+      status: 'available' as const,
+      wmac: 'AA:BB:CC:DD:EE:FF',
+      notes: '',
+      version: 1,
+      created_at: '2026-12-07T00:00:00.000Z',
+      updated_at: '2026-12-07T00:00:00.000Z',
+      deleted_at: null,
+    };
+    const single = vi.fn().mockResolvedValue({ data: insertedRow, error: null });
+    const select = vi.fn().mockReturnValue({ single });
+    const insert = vi.fn().mockReturnValue({ select });
+    const from = vi.fn().mockReturnValue({ insert });
+    const client = { from } as unknown as SupabaseClient;
+
+    const badWmac = await createRemoteEquipment(client, {
+      type: 'chromebook',
+      code: '043',
+      model: '',
+      serialNumber: '',
+      wmac: '<script>',
+      notes: '',
+    });
+    expect(badWmac.ok).toBe(false);
+    expect(from).not.toHaveBeenCalled();
+
+    const res = await createRemoteEquipment(client, {
+      type: 'chromebook',
+      code: '043',
+      model: '',
+      serialNumber: '',
+      wmac: '  aa:bb:cc:dd:ee:ff ',
+      notes: '',
+    });
+    expect(res.ok).toBe(true);
+    expect(insert).toHaveBeenCalledWith({
+      type: 'chromebook',
+      code: '043',
+      status: 'available',
+      wmac: 'AA:BB:CC:DD:EE:FF',
+      notes: '',
+    });
+    if (res.ok) {
+      expect(mapRemoteRowToEquipment(res.data).wmac).toBe('AA:BB:CC:DD:EE:FF');
     }
   });
 });

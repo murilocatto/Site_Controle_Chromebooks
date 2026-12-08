@@ -26,6 +26,7 @@ export type ReturnCondition =
 export interface ReturnContractPayload {
   condition: ReturnCondition;
   chargerReturned: boolean | null;
+  boxReturned?: boolean | null;
   notes: string;
   contractAccepted: boolean;
   contractVersion: string;
@@ -40,6 +41,7 @@ export interface Equipment {
   status: EquipmentStatus;
   model: string;
   serialNumber: string;
+  wmac?: string;
   currentAssignmentId: string | null;
   /**
    * Mantém o vínculo do dono original do kit fixo mesmo quando o equipamento
@@ -87,6 +89,7 @@ export interface Assignment {
   deliveryContractVersion?: string;
   returnCondition?: ReturnCondition;
   returnChargerReturned?: boolean | null;
+  returnBoxReturned?: boolean | null;
   returnNotes?: string;
   returnContractAccepted?: boolean;
   returnContractVersion?: string;

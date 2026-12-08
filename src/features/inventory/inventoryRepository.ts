@@ -20,6 +20,7 @@ export interface RemoteEquipmentRow {
   code: string;
   tag: string;
   status: EquipmentStatus;
+  wmac?: string | null;
   notes: string;
   version: number;
   deleted_at: string | null;
@@ -48,6 +49,7 @@ export function mapRemoteRowToEquipment(row: RemoteEquipmentRow): Equipment {
       modelMatch?.[1]?.trim() ||
       (row.type === 'chromebook' ? 'Chromebook Escolar' : 'Carregador USB-C'),
     serialNumber: row.code,
+    wmac: (row.wmac ?? '').trim(),
     currentAssignmentId: null,
     fixedOwnerAssignmentId: null,
     linkedReserveEquipmentId: null,
@@ -62,7 +64,7 @@ export async function listRemoteEquipments(
 ): Promise<{ ok: true; data: RemoteEquipmentRow[] } | { ok: false; error: string }> {
   const { data, error } = await client
     .from('equipments')
-    .select('id, type, code, tag, status, notes, version, deleted_at, created_at, updated_at')
+    .select('id, type, code, tag, status, wmac, notes, version, deleted_at, created_at, updated_at')
     .is('deleted_at', null)
     .order('type', { ascending: true })
     .order('code', { ascending: true });
@@ -95,9 +97,10 @@ export async function createRemoteEquipment(
       type: parsed.data.type,
       code: parsed.data.code,
       status: 'available',
+      wmac: parsed.data.wmac,
       notes: combinedNotes,
     })
-    .select('id, type, code, tag, status, notes, version, deleted_at, created_at, updated_at')
+    .select('id, type, code, tag, status, wmac, notes, version, deleted_at, created_at, updated_at')
     .single();
 
   if (error) {

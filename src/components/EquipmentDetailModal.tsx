@@ -361,6 +361,7 @@ export const EquipmentDetailModal: React.FC<EquipmentDetailModalProps> = ({
               </h3>
               <p className="text-xs text-blue-100">
                 {equipment.model} • Série: {equipment.serialNumber}
+                {equipment.wmac ? ` • WMAC: ${equipment.wmac}` : ''}
               </p>
             </div>
           </div>
@@ -386,7 +387,7 @@ export const EquipmentDetailModal: React.FC<EquipmentDetailModalProps> = ({
               >
                 {getStatusLabel(equipment.status)}
               </span>
-              <span className="text-xs text-slate-500">
+              <span className="text-xs text-slate-600">
                 Atualizado em {formatDateTimeBR(equipment.updatedAt)}
               </span>
             </div>
@@ -666,7 +667,7 @@ export const EquipmentDetailModal: React.FC<EquipmentDetailModalProps> = ({
                   )}
                 </div>
               ) : (
-                <div className="rounded-2xl border border-dashed border-slate-200 bg-slate-50 p-6 text-center text-xs text-slate-500">
+                <div className="rounded-2xl border border-dashed border-slate-200 bg-slate-50 p-6 text-center text-xs text-slate-600">
                   Este equipamento está sem vínculo ativo no momento.
                   {equipment.notes ? (
                     <p className="mt-2 text-slate-700">
@@ -719,7 +720,7 @@ export const EquipmentDetailModal: React.FC<EquipmentDetailModalProps> = ({
                           alt="Assinatura digital"
                           className="h-28 w-full rounded-xl border border-slate-100 bg-white object-contain"
                         />
-                        <p className="mt-1.5 text-[11px] text-slate-500">
+                        <p className="mt-1.5 text-[11px] text-slate-600">
                           Assinado em{' '}
                           {formatDateTimeBR(
                             activeAssignment.signatureTimestamp ??
@@ -783,6 +784,16 @@ export const EquipmentDetailModal: React.FC<EquipmentDetailModalProps> = ({
                           {retAsg.returnCondition && (
                             <span className="rounded-full border border-blue-200 bg-blue-50 px-2.5 py-0.5 text-[11px] font-bold text-anglo-navy">
                               {getReturnConditionLabel(retAsg.returnCondition)}
+                            </span>
+                          )}
+                          {retAsg.mode === 'fixed' && retAsg.returnBoxReturned === true && (
+                            <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-[11px] font-bold text-emerald-800">
+                              Caixa original devolvida
+                            </span>
+                          )}
+                          {retAsg.mode === 'fixed' && retAsg.returnBoxReturned === false && (
+                            <span className="rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-[11px] font-bold text-amber-900">
+                              Sem caixa original
                             </span>
                           )}
                         </div>
@@ -892,12 +903,12 @@ export const EquipmentDetailModal: React.FC<EquipmentDetailModalProps> = ({
                   >
                     <div>
                       <p className="font-semibold text-slate-800">{h.details}</p>
-                      <p className="text-[11px] text-slate-500">
+                      <p className="text-[11px] text-slate-600">
                         Operador: {h.operator}
                       </p>
                     </div>
                     <div className="flex items-center gap-2">
-                      <span className="font-mono text-[11px] text-slate-500">
+                      <span className="font-mono text-[11px] text-slate-600">
                         {formatDateTimeBR(h.timestamp)}
                       </span>
                     </div>
