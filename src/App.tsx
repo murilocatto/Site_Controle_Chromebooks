@@ -8,14 +8,19 @@ import {
   HardDrive,
   Laptop,
   LayoutGrid,
+  Monitor,
+  Moon,
   RefreshCw,
   RotateCcw,
+  Search,
   ShieldCheck,
   Smartphone,
+  Sun,
   Trash2,
   Upload,
   WifiOff,
 } from 'lucide-react';
+import { CommandPalette } from './components/CommandPalette';
 import { DashboardHome } from './components/DashboardHome';
 import { DeleteAssignmentModal } from './components/DeleteAssignmentModal';
 import { DeliveryFormView } from './components/DeliveryFormView';
@@ -31,8 +36,9 @@ import { PrivacyNoticeModal } from './shared/components/PrivacyNoticeModal';
 import { Toast, type ToastMessage, type ToastTone } from './shared/components/Toast';
 import { WorkspaceSkeleton } from './shared/components/WorkspaceSkeleton';
 import type { AuthenticatedStaffUser } from './shared/schemas/auth';
+import { useTheme, type ThemePreference } from './shared/theme/useTheme';
 import { useAppStore } from './store/useAppStore';
-import { ActiveView, Assignment, ReturnContractPayload } from './types';
+import { ActiveView, Assignment, EquipmentStatus, ReturnContractPayload } from './types';
 import {
   exportFixedDeliveryContractPdf,
   exportFixedReturnContractPdf,
@@ -60,14 +66,18 @@ interface WorkspaceProps {
 
 function Workspace({ user }: WorkspaceProps) {
   const store = useAppStore(user);
+  const { preference, isDark, setPreference, toggleTheme } = useTheme();
   const [view, setView] = useState<ActiveView>('dashboard');
   const [openDeliveryFormOnMount, setOpenDeliveryFormOnMount] = useState(false);
+  const [prefillDeliveryCode, setPrefillDeliveryCode] = useState('');
   const [inventoryPresetFilter, setInventoryPresetFilter] = useState<string>('all');
+  const [inventoryPresetSearch, setInventoryPresetSearch] = useState<string>('');
   const [selectedEquipmentId, setSelectedEquipmentId] = useState<string | null>(null);
   const [editingAssignment, setEditingAssignment] = useState<Assignment | null>(null);
   const [deletingAssignment, setDeletingAssignment] = useState<Assignment | null>(null);
   const [returningFixedAssignment, setReturningFixedAssignment] =
     useState<Assignment | null>(null);
+  const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const [backupModalOpen, setBackupModalOpen] = useState(false);
   const [privacyModalOpen, setPrivacyModalOpen] = useState(false);
   const [syncModalOpen, setSyncModalOpen] = useState(false);
@@ -103,6 +113,17 @@ function Workspace({ user }: WorkspaceProps) {
   }, []);
 
   useEffect(() => {
+    const onGlobalKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setCommandPaletteOpen((open) => !open);
+      }
+    };
+    window.addEventListener('keydown', onGlobalKeyDown);
+    return () => window.removeEventListener('keydown', onGlobalKeyDown);
+  }, []);
+
+  useEffect(() => {
     return () => {
       if (toastTimerRef.current !== null) {
         window.clearTimeout(toastTimerRef.current);
@@ -119,7 +140,7 @@ function Workspace({ user }: WorkspaceProps) {
     toastTimerRef.current = window.setTimeout(() => {
       setToast((cur) => (cur?.id === id ? null : cur));
       toastTimerRef.current = null;
-    }, 4000);
+    }, 2800);
   }, []);
 
   const dismissToast = useCallback(() => {
@@ -138,11 +159,19 @@ function Workspace({ user }: WorkspaceProps) {
     ? store.equipments.find((e) => e.id === selectedEquipmentId) ?? null
     : null;
 
-  const handleNavigate = (nextView: ActiveView, presetFilter?: string) => {
+  const handleNavigate = (
+    nextView: ActiveView,
+    presetFilter?: EquipmentStatus | 'all' | 'new',
+    openForm?: boolean,
+    prefillCode?: string,
+    inventorySearch?: string
+  ) => {
     if (nextView === 'inventory') {
-      setInventoryPresetFilter(presetFilter ?? 'all');
+      setInventoryPresetFilter(presetFilter && presetFilter !== 'new' ? presetFilter : 'all');
+      setInventoryPresetSearch(inventorySearch ?? '');
     }
-    setOpenDeliveryFormOnMount(presetFilter === 'new');
+    setOpenDeliveryFormOnMount(Boolean(openForm || presetFilter === 'new'));
+    setPrefillDeliveryCode(prefillCode ?? '');
     setView(nextView);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
@@ -298,169 +327,261 @@ function Workspace({ user }: WorkspaceProps) {
     { id: 'reports', label: 'Relatórios', mobileLabel: 'Relatórios', icon: FileText },
   ];
 
+  const handleFinishMaintenance = async (eqId: string, returnOwner: boolean) => {
+    const res = await store.finishMaintenance(eqId, returnOwner);
+    showToast(
+      res.ok
+        ? res.queued
+          ? 'Sem conexão: conclusão salva na fila offline.'
+          : 'Manutenção concluída.'
+        : res.error ?? 'Erro.',
+      res.ok ? (res.queued ? 'info' : 'success') : 'error'
+    );
+  };
+
+  const themeOptions: Array<{
+    value: ThemePreference;
+    label: string;
+    icon: React.ComponentType<{ className?: string }>;
+  }> = [
+    { value: 'light', label: 'Claro', icon: Sun },
+    { value: 'system', label: 'Sistema', icon: Monitor },
+    { value: 'dark', label: 'Escuro', icon: Moon },
+  ];
+
   return (
-    <div className="flex min-h-screen flex-col bg-white text-slate-900 lg:flex-row">
+    <div className="flex min-h-screen flex-col bg-[#F8FAFC] text-slate-900 dark:bg-[#0B1120] dark:text-slate-100 lg:flex-row">
       <a
         href="#main-content"
-        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[80] focus:rounded-lg focus:border focus:border-slate-300 focus:bg-white focus:px-3.5 py-2 focus:text-xs focus:font-semibold focus:text-slate-900 focus:shadow-lg"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[80] focus:rounded-lg focus:border focus:border-slate-300 focus:bg-white focus:px-3.5 focus:py-2 focus:text-xs focus:font-semibold focus:text-slate-900 focus:shadow-lg dark:focus:border-slate-700 dark:focus:bg-slate-900 dark:focus:text-slate-100"
       >
         Pular para o conteúdo
       </a>
 
-      {/* Barra lateral limpa (Desktop) */}
-      <aside className="hidden w-60 shrink-0 border-r border-slate-200 bg-[#F7F8FA] lg:block">
+      {/* Barra lateral (Desktop) */}
+      <aside className="hidden w-64 shrink-0 border-r border-slate-200/90 bg-white dark:border-slate-800/90 dark:bg-[#0D1424] lg:block">
         <div className="sticky top-0 flex h-screen flex-col justify-between">
           <div className="flex flex-col p-4">
-          <div className="flex items-center gap-2.5 px-2 pb-5 pt-1">
-            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-anglo-navy text-white">
-              <Laptop className="h-4 w-4" aria-hidden="true" />
-            </span>
-            <div className="min-w-0">
-              <p className="truncate text-sm font-semibold tracking-tight text-slate-900">
-                Chromebooks
-              </p>
-              <p className="truncate text-xs text-slate-500">Anglo Pinda</p>
+            <div className="flex items-center gap-2.5 px-2 pb-4 pt-1">
+              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-anglo-navy text-white shadow-sm dark:bg-blue-600">
+                <Laptop className="h-4 w-4" aria-hidden="true" />
+              </span>
+              <div className="min-w-0">
+                <p className="truncate text-sm font-semibold tracking-tight text-slate-900 dark:text-slate-50">
+                  Chromebooks
+                </p>
+                <p className="truncate text-xs text-slate-500 dark:text-slate-400">Anglo Pinda</p>
+              </div>
             </div>
+
+            {/* Gatilho global da paleta de comandos (Ctrl+K) */}
+            <button
+              type="button"
+              onClick={() => setCommandPaletteOpen(true)}
+              aria-label="Abrir busca rápida e comandos (Ctrl+K)"
+              className="mb-3 flex min-h-[40px] w-full items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50/80 px-2.5 text-xs text-slate-500 transition-colors hover:border-slate-300 hover:bg-slate-100 hover:text-slate-700 dark:border-slate-800 dark:bg-slate-900/70 dark:text-slate-400 dark:hover:border-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+            >
+              <span className="flex items-center gap-2 truncate">
+                <Search className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span className="truncate">Busca rápida…</span>
+              </span>
+              <kbd className="rounded border border-slate-200 bg-white px-1.5 py-0.5 font-mono text-[10px] text-slate-500 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-400">
+                Ctrl K
+              </kbd>
+            </button>
+
+            <nav aria-label="Navegação principal" className="space-y-0.5">
+              {navItems.map((item) => {
+                const Icon = item.icon;
+                const active = view === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    aria-current={active ? 'page' : undefined}
+                    onClick={() => handleNavigate(item.id)}
+                    className={`flex min-h-[44px] w-full items-center justify-between gap-2 rounded-lg px-2.5 text-sm transition-colors duration-150 ${
+                      active
+                        ? 'bg-slate-100 font-semibold text-slate-950 dark:bg-slate-800/90 dark:text-white'
+                        : 'font-medium text-slate-600 hover:bg-slate-100/70 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800/50 dark:hover:text-slate-100'
+                    }`}
+                  >
+                    <span className="flex items-center gap-2.5 truncate">
+                      <Icon
+                        className={`h-4 w-4 shrink-0 ${
+                          active
+                            ? 'text-anglo-navy dark:text-blue-400'
+                            : 'text-slate-400 dark:text-slate-500'
+                        }`}
+                        aria-hidden="true"
+                      />
+                      <span className="truncate">{item.label}</span>
+                    </span>
+                    {item.count !== undefined && (
+                      <span
+                        className={`rounded-md px-1.5 py-0.5 text-xs tabular-nums ${
+                          active
+                            ? 'bg-white font-semibold text-slate-800 shadow-[0_1px_1px_rgba(15,23,42,0.06)] dark:bg-slate-900 dark:text-slate-200'
+                            : 'text-slate-500 dark:text-slate-400'
+                        }`}
+                      >
+                        {item.count}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </nav>
           </div>
 
-          <nav aria-label="Navegação principal" className="space-y-0.5">
-            {navItems.map((item) => {
-              const Icon = item.icon;
-              const active = view === item.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  aria-current={active ? 'page' : undefined}
-                  onClick={() => handleNavigate(item.id)}
-                  className={`flex min-h-[44px] w-full items-center justify-between gap-2 rounded-lg px-2.5 text-sm transition-colors duration-150 ${
-                    active
-                      ? 'bg-white font-semibold text-slate-950 shadow-[0_1px_2px_rgba(15,23,42,0.06)] ring-1 ring-slate-200/80'
-                      : 'font-medium text-slate-600 hover:bg-slate-200/60 hover:text-slate-900'
-                  }`}
-                >
-                  <span className="flex items-center gap-2.5 truncate">
-                    <Icon
-                      className={`h-4 w-4 shrink-0 ${active ? 'text-anglo-navy' : 'text-slate-400'}`}
-                      aria-hidden="true"
-                    />
-                    <span className="truncate">{item.label}</span>
-                  </span>
-                  {item.count !== undefined && (
-                    <span
-                      className={`text-xs tabular-nums ${
-                        active ? 'font-semibold text-slate-700' : 'text-slate-500'
-                      }`}
-                    >
-                      {item.count}
-                    </span>
-                  )}
-                </button>
-              );
-            })}
-          </nav>
-        </div>
-
-        <div className="space-y-1 border-t border-slate-200 p-3">
-          {store.isRemote && !store.isOnline && (
+          <div className="space-y-1.5 border-t border-slate-200/90 p-3 dark:border-slate-800/90">
+            {/* Seletor de tema (Claro / Sistema / Escuro) */}
             <div
-              role="status"
-              className="mb-1 flex items-center gap-2 rounded-lg bg-amber-50 px-2.5 py-2 text-xs font-medium text-amber-900 ring-1 ring-amber-200"
+              role="group"
+              aria-label="Tema da interface"
+              className="mb-1 grid grid-cols-3 rounded-lg border border-slate-200/90 bg-slate-100/80 p-0.5 dark:border-slate-800 dark:bg-slate-900/90"
             >
-              <WifiOff className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-              Sem conexão
+              {themeOptions.map((opt) => {
+                const Icon = opt.icon;
+                const active = preference === opt.value;
+                return (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => setPreference(opt.value)}
+                    className={`inline-flex min-h-[34px] items-center justify-center gap-1 rounded-md px-1.5 text-[11px] font-medium transition-colors ${
+                      active
+                        ? 'bg-white text-slate-900 shadow-sm dark:bg-slate-800 dark:text-white'
+                        : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200'
+                    }`}
+                  >
+                    <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    <span>{opt.label}</span>
+                  </button>
+                );
+              })}
             </div>
-          )}
 
-          {store.isRemote && store.syncQueue.length > 0 && (
+            {store.isRemote && !store.isOnline && (
+              <div
+                role="status"
+                className="mb-1 flex items-center gap-2 rounded-lg bg-amber-50 px-2.5 py-2 text-xs font-medium text-amber-900 ring-1 ring-amber-200 dark:bg-amber-950/60 dark:text-amber-300 dark:ring-amber-800/70"
+              >
+                <WifiOff className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                Sem conexão
+              </div>
+            )}
+
+            {store.isRemote && store.syncQueue.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setSyncModalOpen(true)}
+                className={`flex min-h-[40px] w-full items-center gap-2 rounded-lg px-2.5 text-xs font-semibold tabular-nums transition-colors duration-150 ${
+                  conflictCount > 0 || failedCount > 0
+                    ? 'bg-rose-50 text-rose-800 hover:bg-rose-100 dark:bg-rose-950/60 dark:text-rose-300'
+                    : 'bg-amber-50 text-amber-900 hover:bg-amber-100 dark:bg-amber-950/60 dark:text-amber-300'
+                }`}
+              >
+                <RefreshCw
+                  className={`h-3.5 w-3.5 shrink-0 ${store.syncing ? 'animate-spin' : ''}`}
+                  aria-hidden="true"
+                />
+                {conflictCount > 0
+                  ? `${conflictCount} conflito(s)`
+                  : failedCount > 0
+                    ? `${failedCount} falha(s)`
+                    : `${pendingCount} pendente(s)`}
+              </button>
+            )}
+
+            {installPrompt && (
+              <button
+                type="button"
+                onClick={handleInstallPwa}
+                className="flex min-h-[40px] w-full items-center gap-2 rounded-lg px-2.5 text-xs font-medium text-emerald-800 transition-colors duration-150 hover:bg-emerald-50 dark:text-emerald-400 dark:hover:bg-emerald-950/40"
+              >
+                <Smartphone className="h-4 w-4 shrink-0" aria-hidden="true" />
+                Instalar aplicativo
+              </button>
+            )}
+
+            {!store.isRemote && (
+              <button
+                type="button"
+                disabled={store.undoStack.length === 0}
+                onClick={handleUndo}
+                title={
+                  store.undoStack[0]
+                    ? `Desfazer: ${store.undoStack[0].description}`
+                    : 'Nada para desfazer'
+                }
+                className="flex min-h-[40px] w-full items-center gap-2 rounded-lg px-2.5 text-xs font-medium text-slate-600 transition-colors duration-150 hover:bg-slate-100 hover:text-slate-900 disabled:cursor-not-allowed disabled:opacity-40 dark:text-slate-400 dark:hover:bg-slate-800/70 dark:hover:text-slate-100"
+              >
+                <RotateCcw className="h-4 w-4 shrink-0" aria-hidden="true" />
+                Desfazer último
+              </button>
+            )}
+
             <button
               type="button"
-              onClick={() => setSyncModalOpen(true)}
-              className={`flex min-h-[44px] w-full items-center gap-2 rounded-lg px-2.5 text-xs font-semibold tabular-nums transition-colors duration-150 ${
-                conflictCount > 0 || failedCount > 0
-                  ? 'bg-rose-50 text-rose-800 hover:bg-rose-100'
-                  : 'bg-amber-50 text-amber-900 hover:bg-amber-100'
-              }`}
+              onClick={() => setBackupModalOpen(true)}
+              className="flex min-h-[40px] w-full items-center gap-2 rounded-lg px-2.5 text-xs font-medium text-slate-600 transition-colors duration-150 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800/70 dark:hover:text-slate-100"
             >
-              <RefreshCw
-                className={`h-3.5 w-3.5 shrink-0 ${store.syncing ? 'animate-spin' : ''}`}
-                aria-hidden="true"
-              />
-              {conflictCount > 0
-                ? `${conflictCount} conflito(s)`
-                : failedCount > 0
-                  ? `${failedCount} falha(s)`
-                  : `${pendingCount} pendente(s)`}
+              <Database className="h-4 w-4 shrink-0" aria-hidden="true" />
+              Backup e dados
             </button>
-          )}
 
-          {installPrompt && (
             <button
               type="button"
-              onClick={handleInstallPwa}
-              className="flex min-h-[44px] w-full items-center gap-2 rounded-lg px-2.5 text-xs font-medium text-emerald-800 transition-colors duration-150 hover:bg-emerald-50"
+              onClick={() => setPrivacyModalOpen(true)}
+              className="flex min-h-[40px] w-full items-center gap-2 rounded-lg px-2.5 text-xs font-medium text-slate-600 transition-colors duration-150 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800/70 dark:hover:text-slate-100"
             >
-              <Smartphone className="h-4 w-4 shrink-0" aria-hidden="true" />
-              Instalar aplicativo
+              <ShieldCheck className="h-4 w-4 shrink-0" aria-hidden="true" />
+              Privacidade (LGPD)
             </button>
-          )}
-
-          {!store.isRemote && (
-            <button
-              type="button"
-              disabled={store.undoStack.length === 0}
-              onClick={handleUndo}
-              title={
-                store.undoStack[0]
-                  ? `Desfazer: ${store.undoStack[0].description}`
-                  : 'Nada para desfazer'
-              }
-              className="flex min-h-[44px] w-full items-center gap-2 rounded-lg px-2.5 text-xs font-medium text-slate-600 transition-colors duration-150 hover:bg-slate-200/60 hover:text-slate-900 disabled:cursor-not-allowed disabled:opacity-40"
-            >
-              <RotateCcw className="h-4 w-4 shrink-0" aria-hidden="true" />
-              Desfazer último
-            </button>
-          )}
-
-          <button
-            type="button"
-            onClick={() => setBackupModalOpen(true)}
-            className="flex min-h-[44px] w-full items-center gap-2 rounded-lg px-2.5 text-xs font-medium text-slate-600 transition-colors duration-150 hover:bg-slate-200/60 hover:text-slate-900"
-          >
-            <Database className="h-4 w-4 shrink-0" aria-hidden="true" />
-            Backup e dados
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setPrivacyModalOpen(true)}
-            className="flex min-h-[44px] w-full items-center gap-2 rounded-lg px-2.5 text-xs font-medium text-slate-600 transition-colors duration-150 hover:bg-slate-200/60 hover:text-slate-900"
-          >
-            <ShieldCheck className="h-4 w-4 shrink-0" aria-hidden="true" />
-            Privacidade (LGPD)
-          </button>
-        </div>
+          </div>
         </div>
       </aside>
 
       {/* Cabeçalho compacto translúcido (Mobile) */}
-      <header className="sticky top-0 z-30 flex h-14 items-center justify-between border-b border-slate-200 bg-white/90 px-4 backdrop-blur-md safe-area-top lg:hidden">
+      <header className="sticky top-0 z-30 flex h-14 items-center justify-between border-b border-slate-200/90 bg-white/90 px-4 backdrop-blur-md safe-area-top dark:border-slate-800 dark:bg-[#0D1424]/90 lg:hidden">
         <div className="flex min-w-0 items-center gap-2">
-          <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-anglo-navy text-white">
+          <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-anglo-navy text-white dark:bg-blue-600">
             <Laptop className="h-3.5 w-3.5" aria-hidden="true" />
           </span>
-          <span className="truncate text-sm font-semibold text-slate-900">
+          <span className="truncate text-sm font-semibold text-slate-900 dark:text-slate-50">
             Chromebooks · Anglo Pinda
           </span>
         </div>
 
-        <div className="flex items-center gap-1">
+        <div className="flex items-center gap-0.5">
+          <button
+            type="button"
+            onClick={() => setCommandPaletteOpen(true)}
+            aria-label="Abrir busca rápida"
+            className="inline-flex h-11 w-11 items-center justify-center rounded-lg text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white"
+          >
+            <Search className="h-4 w-4" aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            onClick={toggleTheme}
+            aria-label={isDark ? 'Ativar tema claro' : 'Ativar tema escuro'}
+            className="inline-flex h-11 w-11 items-center justify-center rounded-lg text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white"
+          >
+            {isDark ? (
+              <Sun className="h-4 w-4 text-amber-400" aria-hidden="true" />
+            ) : (
+              <Moon className="h-4 w-4" aria-hidden="true" />
+            )}
+          </button>
           {!store.isRemote && store.undoStack.length > 0 && (
             <button
               type="button"
               onClick={handleUndo}
               aria-label="Desfazer último lançamento"
-              className="inline-flex h-11 w-11 items-center justify-center rounded-lg text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+              className="inline-flex h-11 w-11 items-center justify-center rounded-lg text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white"
             >
               <RotateCcw className="h-4 w-4" aria-hidden="true" />
             </button>
@@ -469,7 +590,7 @@ function Workspace({ user }: WorkspaceProps) {
             type="button"
             onClick={() => setBackupModalOpen(true)}
             aria-label="Backup e dados"
-            className="inline-flex h-11 w-11 items-center justify-center rounded-lg text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+            className="inline-flex h-11 w-11 items-center justify-center rounded-lg text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white"
           >
             <Database className="h-4 w-4" aria-hidden="true" />
           </button>
@@ -479,21 +600,21 @@ function Workspace({ user }: WorkspaceProps) {
       {/* Área Principal */}
       <main
         id="main-content"
-        className="mx-auto w-full max-w-5xl flex-1 px-4 pb-24 pt-6 sm:px-8 sm:pt-8 lg:pb-12"
+        className="mx-auto w-full max-w-6xl flex-1 px-4 pb-24 pt-6 sm:px-8 sm:pt-8 lg:pb-12"
       >
         {store.loadError && (
           <div
             role="alert"
-            className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-950"
+            className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-950 dark:border-rose-900/70 dark:bg-rose-950/50 dark:text-rose-100"
           >
             <div className="flex items-start gap-2.5">
               <AlertTriangle
-                className="mt-0.5 h-4 w-4 shrink-0 text-rose-700"
+                className="mt-0.5 h-4 w-4 shrink-0 text-rose-700 dark:text-rose-400"
                 aria-hidden="true"
               />
               <div>
                 <p className="font-semibold">Erro ao sincronizar</p>
-                <p className="text-xs text-rose-800">{store.loadError}</p>
+                <p className="text-xs text-rose-800 dark:text-rose-200">{store.loadError}</p>
               </div>
             </div>
             <button
@@ -516,9 +637,13 @@ function Workspace({ user }: WorkspaceProps) {
             kpis={store.kpis}
             equipments={store.equipments}
             assignments={store.assignments}
+            history={store.history}
             canDelete={true}
             onNavigate={handleNavigate}
             onReturnReserveAndRestoreFixed={handleReturn}
+            onFinishMaintenance={handleFinishMaintenance}
+            onRequestFixedReturn={(asg) => setReturningFixedAssignment(asg)}
+            onEditAssignment={(asg) => setEditingAssignment(asg)}
             onOpenEquipment={(eq) => setSelectedEquipmentId(eq.id)}
             onDeleteAssignmentPrompt={(asg) => setDeletingAssignment(asg)}
           />
@@ -526,9 +651,10 @@ function Workspace({ user }: WorkspaceProps) {
 
         {view === 'fixed' && (
           <DeliveryFormView
-            key={`fixed-${openDeliveryFormOnMount ? 'open' : 'closed'}`}
+            key={`fixed-${openDeliveryFormOnMount ? 'open' : 'closed'}-${prefillDeliveryCode}`}
             mode="fixed"
             initialFormOpen={openDeliveryFormOnMount}
+            prefillEquipmentCode={prefillDeliveryCode}
             equipments={store.equipments}
             assignments={store.assignments}
             canDelete={true}
@@ -544,9 +670,10 @@ function Workspace({ user }: WorkspaceProps) {
 
         {view === 'reserve' && (
           <DeliveryFormView
-            key={`reserve-${openDeliveryFormOnMount ? 'open' : 'closed'}`}
+            key={`reserve-${openDeliveryFormOnMount ? 'open' : 'closed'}-${prefillDeliveryCode}`}
             mode="reserve"
             initialFormOpen={openDeliveryFormOnMount}
+            prefillEquipmentCode={prefillDeliveryCode}
             equipments={store.equipments}
             assignments={store.assignments}
             canDelete={true}
@@ -560,11 +687,15 @@ function Workspace({ user }: WorkspaceProps) {
 
         {view === 'inventory' && (
           <InventoryView
-            key={inventoryPresetFilter}
+            key={`${inventoryPresetFilter}-${inventoryPresetSearch}`}
             equipments={store.equipments}
             assignments={store.assignments}
             initialFilter={inventoryPresetFilter}
+            initialSearch={inventoryPresetSearch}
             onOpenEquipment={(eq) => setSelectedEquipmentId(eq.id)}
+            onQuickDeliver={(mode, code) => handleNavigate(mode, undefined, true, code)}
+            onQuickReturn={handleReturn}
+            onQuickFinishMaintenance={handleFinishMaintenance}
             onBatchCreate={store.batchCreateEquipments}
             onCreateSingle={store.createSingleEquipment}
             onImportEquipments={store.importEquipmentsBatch}
@@ -603,7 +734,7 @@ function Workspace({ user }: WorkspaceProps) {
       {/* Navegação inferior estilo app nativo (Mobile) */}
       <nav
         aria-label="Navegação inferior"
-        className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 border-t border-slate-200 bg-white/95 backdrop-blur-md safe-area-bottom lg:hidden"
+        className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 border-t border-slate-200/90 bg-white/95 backdrop-blur-md safe-area-bottom dark:border-slate-800 dark:bg-[#0D1424]/95 lg:hidden"
       >
         {navItems.map((item) => {
           const Icon = item.icon;
@@ -615,7 +746,9 @@ function Workspace({ user }: WorkspaceProps) {
               aria-current={active ? 'page' : undefined}
               onClick={() => handleNavigate(item.id)}
               className={`flex min-h-[54px] flex-col items-center justify-center gap-0.5 px-1 text-[11px] transition-colors duration-150 ${
-                active ? 'font-semibold text-anglo-navy' : 'font-medium text-slate-500'
+                active
+                  ? 'font-semibold text-anglo-navy dark:text-blue-400'
+                  : 'font-medium text-slate-500 dark:text-slate-400'
               }`}
             >
               <Icon className="h-4 w-4" aria-hidden="true" />
@@ -761,7 +894,7 @@ function Workspace({ user }: WorkspaceProps) {
         maxWidthClass="max-w-md"
         hasChildModalOpen={Boolean(confirmDialog || privacyModalOpen)}
       >
-        <div className="space-y-4 text-xs text-slate-600">
+        <div className="space-y-4 text-xs text-slate-600 dark:text-slate-400">
           <p className="leading-relaxed">
             {store.isRemote
               ? 'Os dados são salvos no banco Supabase com histórico de alterações e mídias privadas.'
@@ -772,14 +905,14 @@ function Workspace({ user }: WorkspaceProps) {
             <button
               type="button"
               onClick={handleExportBackup}
-              className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg bg-anglo-navy px-4 text-xs font-semibold text-white transition-colors duration-150 hover:bg-anglo-blue active:scale-[0.98]"
+              className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg bg-anglo-navy px-4 text-xs font-medium text-white transition-colors duration-150 hover:bg-anglo-blue active:scale-[0.98] dark:bg-blue-600 dark:hover:bg-blue-500"
             >
               <Download className="h-4 w-4" aria-hidden="true" />
               Exportar backup (.json)
             </button>
 
             {!store.isRemote && (
-              <label className="inline-flex min-h-[44px] cursor-pointer items-center justify-center gap-2 rounded-lg border border-slate-300 bg-white px-4 text-xs font-semibold text-slate-800 transition-colors duration-150 hover:bg-slate-50">
+              <label className="inline-flex min-h-[44px] cursor-pointer items-center justify-center gap-2 rounded-lg border border-slate-300 bg-white px-4 text-xs font-medium text-slate-800 transition-colors duration-150 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700">
                 <Upload className="h-4 w-4" aria-hidden="true" />
                 Restaurar backup (.json)
                 <input
@@ -794,7 +927,7 @@ function Workspace({ user }: WorkspaceProps) {
             <button
               type="button"
               onClick={() => setPrivacyModalOpen(true)}
-              className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg border border-slate-200 bg-white px-4 text-xs font-medium text-slate-700 transition-colors duration-150 hover:bg-slate-50"
+              className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg border border-slate-200 bg-white px-4 text-xs font-medium text-slate-700 transition-colors duration-150 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
             >
               <ShieldCheck className="h-4 w-4" aria-hidden="true" />
               Aviso de privacidade (LGPD)
@@ -802,8 +935,10 @@ function Workspace({ user }: WorkspaceProps) {
           </div>
 
           {store.isRemote && (
-            <div className="border-t border-slate-200 pt-3">
-              <p className="mb-2 font-semibold text-slate-800">Retenção de mídias (180 dias)</p>
+            <div className="border-t border-slate-200 pt-3 dark:border-slate-800">
+              <p className="mb-2 font-semibold text-slate-800 dark:text-slate-200">
+                Retenção de mídias (180 dias)
+              </p>
               <button
                 type="button"
                 disabled={purgingMedia}
@@ -836,7 +971,7 @@ function Workspace({ user }: WorkspaceProps) {
                     },
                   });
                 }}
-                className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg border border-amber-300 bg-amber-50 px-4 text-xs font-semibold text-amber-950 hover:bg-amber-100 disabled:opacity-50"
+                className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg border border-amber-300 bg-amber-50 px-4 text-xs font-semibold text-amber-950 hover:bg-amber-100 disabled:opacity-50 dark:border-amber-800/70 dark:bg-amber-950/50 dark:text-amber-300 dark:hover:bg-amber-950"
               >
                 <Trash2 className="h-4 w-4" aria-hidden="true" />
                 {purgingMedia ? 'Removendo…' : 'Expurgar mídias expiradas'}
@@ -845,8 +980,8 @@ function Workspace({ user }: WorkspaceProps) {
           )}
 
           {!store.isRemote && (
-            <div className="border-t border-slate-200 pt-3">
-              <p className="mb-2 font-semibold text-slate-800">Dados locais</p>
+            <div className="border-t border-slate-200 pt-3 dark:border-slate-800">
+              <p className="mb-2 font-semibold text-slate-800 dark:text-slate-200">Dados locais</p>
               <div className="grid grid-cols-2 gap-2">
                 <button
                   type="button"
@@ -863,7 +998,7 @@ function Workspace({ user }: WorkspaceProps) {
                       },
                     });
                   }}
-                  className="inline-flex min-h-[44px] items-center justify-center rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                  className="inline-flex min-h-[44px] items-center justify-center rounded-lg border border-slate-300 bg-white px-3 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
                 >
                   Restaurar exemplo
                 </button>
@@ -883,7 +1018,7 @@ function Workspace({ user }: WorkspaceProps) {
                       },
                     });
                   }}
-                  className="inline-flex min-h-[44px] items-center justify-center rounded-lg border border-rose-200 bg-rose-50 px-3 text-xs font-semibold text-rose-800 hover:bg-rose-100"
+                  className="inline-flex min-h-[44px] items-center justify-center rounded-lg border border-rose-200 bg-rose-50 px-3 text-xs font-medium text-rose-800 hover:bg-rose-100 dark:border-rose-800/70 dark:bg-rose-950/50 dark:text-rose-300 dark:hover:bg-rose-950"
                 >
                   Zerar banco local
                 </button>
@@ -892,6 +1027,23 @@ function Workspace({ user }: WorkspaceProps) {
           )}
         </div>
       </Modal>
+
+      <CommandPalette
+        open={commandPaletteOpen}
+        onClose={() => setCommandPaletteOpen(false)}
+        equipments={store.equipments}
+        assignments={store.assignments}
+        isDark={isDark}
+        onToggleTheme={toggleTheme}
+        onSelectEquipment={(eq) => setSelectedEquipmentId(eq.id)}
+        onQuickAction={(action) => {
+          if (action === 'new_fixed') handleNavigate('fixed', undefined, true);
+          else if (action === 'new_reserve') handleNavigate('reserve', undefined, true);
+          else if (action === 'inventory') handleNavigate('inventory');
+          else if (action === 'reports') handleNavigate('reports');
+          else if (action === 'backup') setBackupModalOpen(true);
+        }}
+      />
 
       <PrivacyNoticeModal open={privacyModalOpen} onClose={() => setPrivacyModalOpen(false)} />
 

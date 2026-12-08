@@ -59,7 +59,7 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({ dialog, onClose })
             type="button"
             disabled={busy}
             onClick={onClose}
-            className="inline-flex min-h-[44px] items-center justify-center rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-bold text-slate-800 transition-colors duration-150 hover:bg-slate-50 active:scale-[0.98] disabled:opacity-50"
+            className="inline-flex min-h-[44px] items-center justify-center rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-medium text-slate-800 transition-colors duration-150 hover:bg-slate-50 active:scale-[0.98] disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
           >
             {dialog.cancelLabel ?? 'Cancelar'}
           </button>
@@ -67,7 +67,7 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({ dialog, onClose })
             type="button"
             disabled={busy}
             onClick={() => void handleConfirm()}
-            className={`inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition-colors duration-150 active:scale-[0.98] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-50 ${confirmClasses}`}
+            className={`inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg px-4 py-2 text-xs font-medium transition-colors duration-150 active:scale-[0.98] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-50 ${confirmClasses}`}
           >
             {busy && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
             {busy ? 'Processando…' : dialog.confirmLabel}
@@ -75,23 +75,23 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({ dialog, onClose })
         </div>
       }
     >
-      <div className="space-y-3 text-sm text-slate-700">
+      <div className="space-y-3 text-sm text-slate-700 dark:text-slate-300">
         <div className="flex items-start gap-3">
           <span
-            className={`mt-0.5 inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${
+            className={`mt-0.5 inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${
               tone === 'danger'
-                ? 'bg-rose-50 text-anglo-red'
+                ? 'bg-rose-50 text-anglo-red dark:bg-rose-950/60 dark:text-rose-400'
                 : tone === 'warning'
-                  ? 'bg-amber-50 text-amber-800'
-                  : 'bg-blue-50 text-anglo-navy'
+                  ? 'bg-amber-50 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
+                  : 'bg-blue-50 text-anglo-navy dark:bg-blue-950/60 dark:text-blue-300'
             }`}
           >
             <AlertTriangle className="h-5 w-5" aria-hidden="true" />
           </span>
-          <p className="leading-relaxed text-slate-800">{dialog.description}</p>
+          <p className="leading-relaxed text-slate-800 dark:text-slate-200">{dialog.description}</p>
         </div>
         {dialog.consequence && (
-          <p className="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs leading-relaxed text-slate-700">
+          <p className="rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs leading-relaxed text-slate-700 dark:border-slate-800 dark:bg-slate-950/60 dark:text-slate-300">
             {dialog.consequence}
           </p>
         )}

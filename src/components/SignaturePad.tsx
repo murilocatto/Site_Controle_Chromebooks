@@ -207,15 +207,15 @@ export const SignaturePad: React.FC<SignaturePadProps> = ({
   return (
     <div className="space-y-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="flex items-center gap-1.5 text-sm font-semibold text-slate-800">
-          <PenTool className="h-4 w-4 text-anglo-primary" aria-hidden="true" />
+        <p className="flex items-center gap-1.5 text-sm font-medium text-slate-800 dark:text-slate-200">
+          <PenTool className="h-4 w-4 text-anglo-primary dark:text-blue-400" aria-hidden="true" />
           {label}
         </p>
         <button
           type="button"
           disabled={disabled}
           onClick={handleClear}
-          className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-800 transition-colors duration-150 hover:bg-slate-50 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50"
+          className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-medium text-slate-800 transition-colors duration-150 hover:bg-slate-50 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
         >
           <Eraser className="h-3.5 w-3.5" aria-hidden="true" />
           Limpar assinatura
@@ -223,7 +223,7 @@ export const SignaturePad: React.FC<SignaturePadProps> = ({
       </div>
 
       <div
-        className={`relative overflow-hidden rounded-2xl border-2 border-dashed border-slate-300 bg-white ${
+        className={`signature-paper relative overflow-hidden rounded-xl border-2 border-dashed border-slate-300 bg-white dark:border-slate-600 ${
           disabled ? 'pointer-events-none opacity-60' : ''
         }`}
       >

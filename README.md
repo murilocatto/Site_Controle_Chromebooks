@@ -1,6 +1,14 @@
 # Anglo ChromeControl
 
-Sistema web PWA para controle de Chromebooks e carregadores — **Anglo Pinda · Colégio Emílio Ribas Educação Bilíngue** — com códigos livres alfanuméricos, acesso direto ao painel operacional (modo local IndexedDB sem tela de login ou modo remoto Supabase), fila offline com resolução explícita de conflitos e relatórios em Excel (`.xlsx`), PDF e ZIP.
+Sistema web PWA para controle de Chromebooks e carregadores — **Anglo Pinda · Colégio Emílio Ribas Educação Bilíngue** — com códigos livres alfanuméricos, acesso direto ao painel operacional (modo local IndexedDB sem tela de login ou modo remoto Supabase), tema Claro/Sistema/Escuro, busca global (`Ctrl+K`), fila offline com resolução explícita de conflitos e relatórios em Excel (`.xlsx`), PDF e ZIP.
+
+## Principais recursos (v2.0)
+
+- **Acesso direto sem barreira de login:** abre direto em **Resumo** no modo local (IndexedDB), mantendo o módulo Supabase Auth + MFA TOTP pronto para uso remoto opcional.
+- **Dark Mode completo (`Claro` / `Sistema` / `Escuro`):** alternador persistido sem flash inicial (compatível com CSP `script-src 'self'`), preservando a área de assinatura digital clara para exportação PDF.
+- **Paleta de Comandos (`Ctrl+K` / `⌘K`):** busca instantânea por código, série, WMAC, nome, RA, turma e ações rápidas pelo teclado.
+- **Balcão rápido por código ou QR no Resumo:** consulta ao vivo com entrega pré-preenchida, devolução em 1 clique, termo de devolução ou liberação de manutenção.
+- **Saúde da frota e inventário ordenável:** barra proporcional de uso da frota, linha do tempo de movimentações, turmas clicáveis, ordenação de colunas e ações inline na tabela.
 
 ## Setup em 3 passos
 
