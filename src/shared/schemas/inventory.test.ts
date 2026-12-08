@@ -6,6 +6,8 @@ import {
   normalizeEquipmentCode,
   parseScannedEquipmentTag,
   parseStrictTagNumber,
+  stripAsciiControlChars,
+  updateEquipmentDetailsInputSchema,
 } from './inventory';
 
 describe('inventory free alphanumeric code schemas and parsers', () => {
@@ -226,5 +228,35 @@ describe('inventory free alphanumeric code schemas and parsers', () => {
         model: '',
       }).success
     ).toBe(false);
+  });
+
+  it('strips ASCII control chars from model and notes in create and update schemas', () => {
+    expect(stripAsciiControlChars('A\x00B\x08C\tD\nE\x0BF\x0CG\rH\x1FI\x7FJ')).toBe(
+      'ABC\tD\nEFG\rHIJ'
+    );
+
+    const created = createEquipmentInputSchema.safeParse({
+      type: 'chromebook',
+      code: 'NXH8YAL001',
+      model: '  \x00Acer\x07 C733\x1F  ',
+      notes: '\x00Linha 1\nLinha 2\x7F',
+    });
+    expect(created.success).toBe(true);
+    if (created.success) {
+      expect(created.data.model).toBe('Acer C733');
+      expect(created.data.notes).toBe('Linha 1\nLinha 2');
+    }
+
+    const updated = updateEquipmentDetailsInputSchema.safeParse({
+      equipmentId: '11111111-1111-4111-8111-111111111111',
+      model: 'Lenovo\x0B 100e\x0C',
+      wmac: 'AA:BB:CC:11:22:33',
+      notes: '  Sem\x01 avaria\tconfirmada\x1B  ',
+    });
+    expect(updated.success).toBe(true);
+    if (updated.success) {
+      expect(updated.data.model).toBe('Lenovo 100e');
+      expect(updated.data.notes).toBe('Sem avaria\tconfirmada');
+    }
   });
 });

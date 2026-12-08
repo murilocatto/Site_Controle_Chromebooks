@@ -180,4 +180,61 @@ describe('InventoryView', () => {
       'AA:BB:CC:DD:EE:FF'
     );
   });
+
+  it('imports equipments from uploaded .csv spreadsheet with preview and normalized WMAC', async () => {
+    const user = userEvent.setup();
+    const onImportEquipments = vi.fn().mockResolvedValue({
+      ok: true,
+      created: 1,
+      skipped: 0,
+    });
+
+    render(
+      <InventoryView
+        equipments={sampleEquipments}
+        assignments={[]}
+        canDelete={false}
+        onOpenEquipment={vi.fn()}
+        onBatchCreate={vi.fn(() => ({ created: 0, skipped: 0 }))}
+        onCreateSingle={vi.fn(() => ({ ok: true }))}
+        onImportEquipments={onImportEquipments}
+        onDeleteEquipments={vi.fn()}
+      />
+    );
+
+    await user.click(screen.getByRole('button', { name: /importar planilha/i }));
+    expect(
+      screen.getByRole('dialog', { name: /importar equipamentos/i })
+    ).toBeInTheDocument();
+
+    const csvContent = [
+      'Tipo;Codigo;Modelo;WMAC;Observacoes',
+      'Chromebook;nxh8yal010;Acer C733;aa:bb:cc:11:22:33;Sala 2',
+    ].join('\n');
+    const file = new File([csvContent], 'equipamentos.csv', { type: 'text/csv' });
+
+    const fileInput = screen.getByLabelText(/arquivo da planilha/i);
+    await user.upload(fileInput, file);
+
+    expect(
+      await screen.findByText(/1 equipamento\(s\) válido\(s\) pronto\(s\) para importar/i)
+    ).toBeInTheDocument();
+    expect(screen.getByText(/NXH8YAL010/)).toBeInTheDocument();
+    expect(screen.getByText(/AA:BB:CC:11:22:33/)).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /confirmar importação \(1\)/i }));
+
+    expect(onImportEquipments).toHaveBeenCalledWith([
+      {
+        type: 'chromebook',
+        code: 'NXH8YAL010',
+        model: 'Acer C733',
+        wmac: 'AA:BB:CC:11:22:33',
+        notes: 'Sala 2',
+      },
+    ]);
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      '1 equipamento(s) criado(s), 0 já existente(s) ignorado(s).'
+    );
+  });
 });

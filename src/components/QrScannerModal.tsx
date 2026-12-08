@@ -17,6 +17,8 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
   onDetected,
 }) => {
   const regionId = useId().replace(/:/g, '_');
+  const titleId = `qr-scanner-title-${regionId}`;
+  const closeBtnRef = useRef<HTMLButtonElement | null>(null);
   const scannerRef = useRef<Html5Qrcode | null>(null);
   const handledRef = useRef(false);
   const onDetectedRef = useRef(onDetected);
@@ -28,6 +30,25 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
     onDetectedRef.current = onDetected;
     onCloseRef.current = onClose;
   }, [onDetected, onClose]);
+
+  useEffect(() => {
+    if (!open) return;
+    const prev = document.activeElement as HTMLElement | null;
+    closeBtnRef.current?.focus();
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.stopImmediatePropagation();
+        setErrorMsg(null);
+        setManualFallback('');
+        onCloseRef.current();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown, true);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown, true);
+      prev?.focus();
+    };
+  }, [open]);
 
   useEffect(() => {
     if (!open) return;
@@ -134,19 +155,27 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/75 p-4">
-      <div className="w-full max-w-md overflow-hidden rounded-2xl bg-white shadow-2xl">
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        className="w-full max-w-md overflow-hidden rounded-2xl bg-white shadow-2xl"
+      >
         <div className="flex items-center justify-between bg-anglo-navy px-5 py-4 text-white">
           <div className="flex items-center gap-2.5">
-            <Camera className="h-5 w-5 text-red-400" />
-            <h3 className="text-base font-bold">{title}</h3>
+            <Camera className="h-5 w-5 text-red-400" aria-hidden="true" />
+            <h3 id={titleId} className="text-base font-bold">
+              {title}
+            </h3>
           </div>
           <button
+            ref={closeBtnRef}
             type="button"
             onClick={handleClose}
-            className="rounded-lg p-1.5 text-slate-300 transition hover:bg-white/10 hover:text-white"
+            className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg p-1.5 text-slate-300 transition hover:bg-white/10 hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
             aria-label="Fechar leitor de QR Code"
           >
-            <X className="h-5 w-5" />
+            <X className="h-5 w-5" aria-hidden="true" />
           </button>
         </div>
 
@@ -181,7 +210,7 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
               />
               <button
                 type="submit"
-                className="rounded-xl bg-anglo-navy px-4 py-2 text-sm font-semibold text-white transition hover:bg-anglo-blue"
+                className="min-h-[44px] rounded-xl bg-anglo-navy px-4 py-2 text-sm font-semibold text-white transition hover:bg-anglo-blue focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-anglo-navy"
               >
                 Usar
               </button>

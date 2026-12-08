@@ -445,10 +445,10 @@ function AuthenticatedWorkspace({
             {(
               [
                 ['dashboard', 'Painel Inicial'],
-                ['fixed', '1. Kits Fixos'],
-                ['reserve', '2. Diário / Reserva'],
-                ['inventory', '3. Inventário Geral'],
-                ['reports', '4. Relatórios'],
+                ['fixed', 'Kits Fixos'],
+                ['reserve', 'Diário / Reserva'],
+                ['inventory', 'Inventário Geral'],
+                ['reports', 'Relatórios'],
               ] as Array<[ActiveView, string]>
             ).map(([id, label]) => (
               <button
@@ -551,6 +551,7 @@ function AuthenticatedWorkspace({
             onOpenEquipment={(eq) => setSelectedEquipmentId(eq.id)}
             onBatchCreate={store.batchCreateEquipments}
             onCreateSingle={store.createSingleEquipment}
+            onImportEquipments={store.importEquipmentsBatch}
             canDelete={user.role === 'admin'}
             onDeleteEquipments={async (ids) => {
               const res = await store.deleteEquipments(ids);
@@ -570,12 +571,22 @@ function AuthenticatedWorkspace({
             history={store.history}
             canDelete={user.role === 'admin'}
             onDeleteAssignmentPrompt={(asg) => setDeletingAssignment(asg)}
+            onDeleteReturnedAssignments={async (ids) => {
+              const res = await store.deleteReturnedAssignments(ids);
+              if (res.ok) {
+                showToast(`${res.deleted} contrato(s) devolvido(s) excluído(s).`);
+              } else if (res.error) {
+                showToast(res.error);
+              }
+              return res;
+            }}
           />
         )}
       </main>
 
       {/* Ficha Detalhada */}
       <EquipmentDetailModal
+        key={selectedEquipment?.id ?? 'none'}
         equipment={selectedEquipment}
         equipments={store.equipments}
         assignments={store.assignments}
@@ -604,6 +615,18 @@ function AuthenticatedWorkspace({
           );
         }}
         onEditAssignment={(asg) => setEditingAssignment(asg)}
+        onUpdateEquipment={async (eqId, payload) => {
+          const res = await store.updateEquipmentDetails(eqId, payload);
+          if (res.ok) {
+            showToast('Dados do equipamento atualizados com sucesso!');
+          } else if (res.conflict) {
+            showToast(
+              res.error ??
+                'Conflito de versão: outro operador alterou o equipamento e os dados foram atualizados.'
+            );
+          }
+          return res;
+        }}
         onDeleteEquipment={async (eqId) => {
           const res = await store.deleteEquipments([eqId]);
           if (res.deleted > 0) {

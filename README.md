@@ -21,6 +21,7 @@ pnpm install --frozen-lockfile
    - [0005_free_equipment_codes.sql](supabase/migrations/0005_free_equipment_codes.sql)
    - [0006_fixed_contracts.sql](supabase/migrations/0006_fixed_contracts.sql)
    - [0007_wmac_and_return_box.sql](supabase/migrations/0007_wmac_and_return_box.sql)
+   - [0008_ops_cleanup_and_equipment_edit.sql](supabase/migrations/0008_ops_cleanup_and_equipment_edit.sql)
 3. Em **Authentication > Sign In / Providers**, desative **Allow new users to sign up**.
 4. Em **Authentication > Users**, crie o primeiro usuário de TI e cadastre seu perfil `admin` em `public.profiles`.
 

@@ -1,4 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { z } from 'zod';
 import {
   deliverEquipmentInputSchema,
   maintenanceNoteSchema,
@@ -962,4 +963,65 @@ export async function anonymizeRemoteReturnedAssignment(
   }
 
   return { ok: true, data: paths };
+}
+
+const returnedAssignmentIdsSchema = z
+  .array(uuidSchema)
+  .min(1, 'Nenhum contrato devolvido selecionado para exclusão.')
+  .max(500, 'Limite máximo de 500 contratos por limpeza.');
+
+export async function softDeleteReturnedRemoteAssignments(
+  client: SupabaseClient,
+  assignmentIds: string[]
+): Promise<
+  | { ok: true; data: { deleted: number; mediaPaths: string[] } }
+  | { ok: false; error: string; conflict?: boolean; deleted?: number }
+> {
+  const parsed = returnedAssignmentIdsSchema.safeParse(assignmentIds);
+  if (!parsed.success) {
+    return {
+      ok: false,
+      error: parsed.error.issues[0]?.message ?? 'Lista de contratos inválida para limpeza.',
+    };
+  }
+
+  const uniqueIds = Array.from(new Set(parsed.data));
+  const { data, error } = await client.rpc('soft_delete_returned_assignments', {
+    p_assignment_ids: uniqueIds,
+  });
+
+  if (error) {
+    return mapRpcError(error, 'Não foi possível excluir os contratos devolvidos.');
+  }
+
+  const row = Array.isArray(data) ? data[0] : data;
+  const deleted =
+    row &&
+    typeof row === 'object' &&
+    typeof (row as { deleted_count?: unknown }).deleted_count === 'number'
+      ? (row as { deleted_count: number }).deleted_count
+      : 0;
+  const mediaPaths =
+    row &&
+    typeof row === 'object' &&
+    Array.isArray((row as { media_paths?: unknown }).media_paths)
+      ? ((row as { media_paths: unknown[] }).media_paths).filter(
+          (p): p is string => typeof p === 'string'
+        )
+      : [];
+
+  if (mediaPaths.length > 0) {
+    const delRes = await deleteCustodyMediaPaths(client, mediaPaths);
+    if (!delRes.ok) {
+      return {
+        ok: false,
+        deleted,
+        error:
+          delRes.error ||
+          'Contratos removidos no banco, mas falhou ao excluir arquivos do Storage.',
+      };
+    }
+  }
+
+  return { ok: true, data: { deleted, mediaPaths } };
 }
