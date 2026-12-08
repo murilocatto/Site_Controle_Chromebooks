@@ -148,16 +148,70 @@ export function parseScannedEquipmentTag(raw: string): ParsedScannedTag {
   return { code: '', detectedType: null, valid: false };
 }
 
+export const wmacSchema = z
+  .string()
+  .trim()
+  .toUpperCase()
+  .max(40, 'Endereço MAC (WMAC) deve ter no máximo 40 caracteres.')
+  .refine(
+    (v) => v === '' || (!v.includes('..') && /^[A-Z0-9][A-Z0-9:._ -]{0,39}$/.test(v)),
+    'Informe um WMAC válido (letras, números, dois-pontos ou traço).'
+  );
+
+/**
+ * Strips disallowed ASCII control characters ([\x00-\x08\x0B\x0C\x0E-\x1F\x7F]) while preserving tabs and newlines.
+ */
+export function stripAsciiControlChars(s: string): string {
+  let out = '';
+  for (let i = 0; i < s.length; i += 1) {
+    const code = s.charCodeAt(i);
+    if (
+      (code >= 0x00 && code <= 0x08) ||
+      code === 0x0b ||
+      code === 0x0c ||
+      (code >= 0x0e && code <= 0x1f) ||
+      code === 0x7f
+    ) {
+      continue;
+    }
+    out += s[i];
+  }
+  return out;
+}
+
+const sanitizedEquipmentModelSchema = z
+  .string()
+  .transform(stripAsciiControlChars)
+  .transform((v) => v.trim())
+  .refine((v) => v.length <= 100, 'Modelo deve ter no máximo 100 caracteres.')
+  .default('');
+
+const sanitizedEquipmentNotesSchema = z
+  .string()
+  .transform(stripAsciiControlChars)
+  .transform((v) => v.trim())
+  .refine((v) => v.length <= 500, 'Observações devem ter no máximo 500 caracteres.')
+  .default('');
+
 export const createEquipmentInputSchema = z.object({
   type: equipmentTypeSchema,
   code: equipmentCodeSchema,
-  model: z.string().trim().max(100, 'Modelo deve ter no máximo 100 caracteres.').default(''),
+  model: sanitizedEquipmentModelSchema,
   serialNumber: z
     .string()
     .trim()
     .max(80, 'Número de série deve ter no máximo 80 caracteres.')
     .default(''),
-  notes: z.string().trim().max(500, 'Observações devem ter no máximo 500 caracteres.').default(''),
+  wmac: wmacSchema.default(''),
+  notes: sanitizedEquipmentNotesSchema,
+});
+
+export const updateEquipmentDetailsInputSchema = z.object({
+  equipmentId: z.string().uuid('Identificador de equipamento inválido.'),
+  model: sanitizedEquipmentModelSchema,
+  wmac: wmacSchema.default(''),
+  notes: sanitizedEquipmentNotesSchema,
+  expectedVersion: z.number().int().min(1).nullable().optional(),
 });
 
 export const batchCreateEquipmentsInputSchema = z
@@ -182,5 +236,6 @@ export const batchCreateEquipmentsInputSchema = z
     path: ['endNum'],
   });
 
-export type CreateEquipmentInput = z.infer<typeof createEquipmentInputSchema>;
+export type CreateEquipmentInput = z.input<typeof createEquipmentInputSchema>;
+export type UpdateEquipmentDetailsInput = z.input<typeof updateEquipmentDetailsInputSchema>;
 export type BatchCreateEquipmentsInput = z.infer<typeof batchCreateEquipmentsInputSchema>;

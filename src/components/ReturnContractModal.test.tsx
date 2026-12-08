@@ -174,7 +174,8 @@ describe('ReturnContractModal', () => {
       returnChargerReturned: false,
       returnNotes: 'Carregador ficou em casa',
       returnContractAccepted: true,
-      returnContractVersion: 'v1.0',
+      returnContractVersion: 'v2.0',
+      returnBoxReturned: true,
     };
     const onConfirmReturn = vi.fn().mockResolvedValue({
       ok: true,
@@ -193,9 +194,16 @@ describe('ReturnContractModal', () => {
       />
     );
 
+    expect(screen.getAllByText(/15\s*(?:\(quinze\)\s*)?dias úteis/i).length).toBeGreaterThanOrEqual(
+      1
+    );
+
     await user.selectOptions(
       screen.getByLabelText(/estado físico do equipamento na devolução/i),
       'missing_charger'
+    );
+    await user.click(
+      screen.getByLabelText(/embalagem original \(caixa de papelão\) devolvida/i)
     );
     await user.type(
       screen.getByLabelText(/observações da devolução \/ avarias/i),
@@ -214,9 +222,10 @@ describe('ReturnContractModal', () => {
         expect.objectContaining({
           condition: 'missing_charger',
           chargerReturned: false,
+          boxReturned: true,
           notes: 'Carregador ficou em casa',
           contractAccepted: true,
-          contractVersion: 'v1.0',
+          contractVersion: 'v2.0',
           signatureDataUrl: null,
         })
       );

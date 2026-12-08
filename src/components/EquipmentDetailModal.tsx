@@ -28,7 +28,6 @@ import {
 } from '../utils/formatters';
 import { exportIndividualPdf } from '../utils/reports';
 import { IncompleteTags } from './IncompleteTags';
-import { QrCodePreview } from './QrCodePreview';
 
 interface EquipmentDetailModalProps {
   equipment: Equipment | null;
@@ -43,6 +42,10 @@ interface EquipmentDetailModalProps {
     returnToFixedOwner: boolean
   ) => Promise<void> | void;
   onEditAssignment: (asg: Assignment) => void;
+  onUpdateEquipment?: (
+    equipmentId: string,
+    payload: { model: string; wmac: string; notes: string }
+  ) => Promise<{ ok: boolean; error?: string; conflict?: boolean }>;
   onDeleteEquipment: (equipmentId: string) => Promise<void> | void;
   onDeleteAssignment: (assignmentId: string) => Promise<void> | void;
   onAnonymizeAssignment?: (assignmentId: string) => Promise<void> | void;
@@ -63,6 +66,7 @@ export const EquipmentDetailModal: React.FC<EquipmentDetailModalProps> = ({
   onSendMaintenance,
   onFinishMaintenance,
   onEditAssignment,
+  onUpdateEquipment,
   onDeleteEquipment,
   onDeleteAssignment,
   onAnonymizeAssignment,
@@ -77,8 +81,14 @@ export const EquipmentDetailModal: React.FC<EquipmentDetailModalProps> = ({
   useEffect(() => {
     onCloseRef.current = onClose;
   }, [onClose]);
-  const [maintPrompt, setMaintPrompt] = useState(false);
+  const [maintPromptForEquipmentId, setMaintPromptForEquipmentId] = useState<string | null>(null);
   const [maintNote, setMaintNote] = useState('');
+  const [editingForEquipmentId, setEditingForEquipmentId] = useState<string | null>(null);
+  const [editModel, setEditModel] = useState('');
+  const [editWmac, setEditWmac] = useState('');
+  const [editNotes, setEditNotes] = useState('');
+  const [editError, setEditError] = useState<string | null>(null);
+  const [savingEquipment, setSavingEquipment] = useState(false);
   const [busyPdf, setBusyPdf] = useState(false);
   const [busyAction, setBusyAction] = useState(false);
   const [returnedSigUrls, setReturnedSigUrls] = useState<Record<string, string>>({});
@@ -156,6 +166,8 @@ export const EquipmentDetailModal: React.FC<EquipmentDetailModalProps> = ({
   ]);
 
   const equipmentId = equipment?.id ?? null;
+  const maintPrompt = Boolean(equipmentId) && maintPromptForEquipmentId === equipmentId;
+  const editingEquipment = Boolean(equipmentId) && editingForEquipmentId === equipmentId;
 
   useEffect(() => {
     if (!equipmentId) return;
@@ -286,9 +298,43 @@ export const EquipmentDetailModal: React.FC<EquipmentDetailModalProps> = ({
     e.preventDefault();
     await runBusy(async () => {
       await onSendMaintenance(equipment.id, maintNote);
-      setMaintPrompt(false);
+      setMaintPromptForEquipmentId(null);
       setMaintNote('');
     });
+  };
+
+  const handleToggleEditEquipment = () => {
+    if (editingEquipment) {
+      setEditingForEquipmentId(null);
+      setEditError(null);
+      return;
+    }
+    setEditModel(equipment.model);
+    setEditWmac(equipment.wmac ?? '');
+    setEditNotes(equipment.notes);
+    setEditError(null);
+    setEditingForEquipmentId(equipment.id);
+  };
+
+  const handleSaveEquipment = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!onUpdateEquipment || savingEquipment) return;
+    setEditError(null);
+    setSavingEquipment(true);
+    try {
+      const res = await onUpdateEquipment(equipment.id, {
+        model: editModel,
+        wmac: equipment.type === 'chromebook' ? editWmac : '',
+        notes: editNotes,
+      });
+      if (!res.ok) {
+        setEditError(res.error ?? 'Não foi possível atualizar os dados do equipamento.');
+        return;
+      }
+      setEditingForEquipmentId(null);
+    } finally {
+      setSavingEquipment(false);
+    }
   };
 
   const handleExportPdf = async (fn: () => Promise<void> | void) => {
@@ -361,6 +407,7 @@ export const EquipmentDetailModal: React.FC<EquipmentDetailModalProps> = ({
               </h3>
               <p className="text-xs text-blue-100">
                 {equipment.model} • Série: {equipment.serialNumber}
+                {equipment.wmac ? ` • WMAC: ${equipment.wmac}` : ''}
               </p>
             </div>
           </div>
@@ -386,12 +433,25 @@ export const EquipmentDetailModal: React.FC<EquipmentDetailModalProps> = ({
               >
                 {getStatusLabel(equipment.status)}
               </span>
-              <span className="text-xs text-slate-500">
+              <span className="text-xs text-slate-600">
                 Atualizado em {formatDateTimeBR(equipment.updatedAt)}
               </span>
             </div>
 
             <div className="flex flex-wrap gap-2">
+              {onUpdateEquipment && (
+                <button
+                  type="button"
+                  aria-expanded={editingEquipment}
+                  disabled={busyAction || savingEquipment}
+                  onClick={handleToggleEditEquipment}
+                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-bold text-slate-800 hover:bg-slate-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-anglo-navy disabled:opacity-50"
+                >
+                  <Edit3 className="h-3.5 w-3.5" aria-hidden="true" />
+                  Editar Equipamento
+                </button>
+              )}
+
               {activeAssignment && (
                 <>
                   <button
@@ -496,7 +556,12 @@ export const EquipmentDetailModal: React.FC<EquipmentDetailModalProps> = ({
                 <button
                   type="button"
                   disabled={busyAction}
-                  onClick={() => setMaintPrompt((v) => !v)}
+                  onClick={() => {
+                    setMaintNote('');
+                    setMaintPromptForEquipmentId((cur) =>
+                      cur === equipment.id ? null : equipment.id
+                    );
+                  }}
                   className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs font-bold text-rose-700 hover:bg-rose-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-anglo-navy disabled:opacity-50"
                 >
                   <Wrench className="h-3.5 w-3.5" aria-hidden="true" />
@@ -548,7 +613,7 @@ export const EquipmentDetailModal: React.FC<EquipmentDetailModalProps> = ({
                 type="button"
                 disabled={busyAction}
                 onClick={() => {
-                  setMaintPrompt(false);
+                  setMaintPromptForEquipmentId(null);
                   setMaintNote('');
                 }}
                 className="inline-flex min-h-[44px] items-center justify-center rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-anglo-navy disabled:opacity-50"
@@ -565,16 +630,107 @@ export const EquipmentDetailModal: React.FC<EquipmentDetailModalProps> = ({
             </form>
           )}
 
-          {/* Grid principal: QR Code + Dados do Responsável */}
-          <div className="grid grid-cols-1 gap-5 md:grid-cols-3">
-            <div className="flex flex-col items-center justify-start">
-              <QrCodePreview
-                value={equipment.code}
-                label={`Colégio Anglo Emílio Ribas - ${equipment.code}`}
-              />
-            </div>
+          {editingEquipment && onUpdateEquipment && (
+            <form
+              onSubmit={handleSaveEquipment}
+              className="space-y-3 rounded-2xl border border-blue-200 bg-blue-50/50 p-4"
+            >
+              <h4 className="text-sm font-extrabold text-anglo-navy">
+                Editar Dados do Equipamento
+              </h4>
 
-            <div className="space-y-4 md:col-span-2">
+              {editError && (
+                <div
+                  role="alert"
+                  className="rounded-xl border border-rose-300 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-900"
+                >
+                  {editError}
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <label
+                    htmlFor="edit-eq-model"
+                    className="mb-1 block text-xs font-bold text-slate-700"
+                  >
+                    Modelo
+                  </label>
+                  <input
+                    id="edit-eq-model"
+                    type="text"
+                    maxLength={100}
+                    value={editModel}
+                    onChange={(e) => setEditModel(e.target.value)}
+                    placeholder="Ex.: Acer C733"
+                    className="min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 placeholder:text-slate-500 focus:border-anglo-blue focus:outline-none focus:ring-2 focus:ring-anglo-blue/20"
+                  />
+                </div>
+
+                {equipment.type === 'chromebook' && (
+                  <div>
+                    <label
+                      htmlFor="edit-eq-wmac"
+                      className="mb-1 block text-xs font-bold text-slate-700"
+                    >
+                      Endereço MAC (WMAC) (opcional)
+                    </label>
+                    <input
+                      id="edit-eq-wmac"
+                      type="text"
+                      maxLength={40}
+                      value={editWmac}
+                      onChange={(e) => setEditWmac(e.target.value)}
+                      placeholder="Ex.: AA:BB:CC:DD:EE:FF"
+                      className="min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3 py-2 font-mono text-xs text-slate-900 placeholder:text-slate-500 focus:border-anglo-blue focus:outline-none focus:ring-2 focus:ring-anglo-blue/20"
+                    />
+                  </div>
+                )}
+
+                <div className={equipment.type === 'chromebook' ? 'sm:col-span-2' : ''}>
+                  <label
+                    htmlFor="edit-eq-notes"
+                    className="mb-1 block text-xs font-bold text-slate-700"
+                  >
+                    Observações do equipamento (opcional)
+                  </label>
+                  <input
+                    id="edit-eq-notes"
+                    type="text"
+                    maxLength={500}
+                    value={editNotes}
+                    onChange={(e) => setEditNotes(e.target.value)}
+                    placeholder="Anotações gerais sobre o equipamento..."
+                    className="min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 placeholder:text-slate-500 focus:border-anglo-blue focus:outline-none focus:ring-2 focus:ring-anglo-blue/20"
+                  />
+                </div>
+              </div>
+
+              <div className="flex flex-wrap justify-end gap-2">
+                <button
+                  type="button"
+                  disabled={savingEquipment}
+                  onClick={() => {
+                    setEditingForEquipmentId(null);
+                    setEditError(null);
+                  }}
+                  className="inline-flex min-h-[44px] items-center justify-center rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-anglo-navy disabled:opacity-50"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingEquipment}
+                  className="inline-flex min-h-[44px] items-center justify-center rounded-xl bg-anglo-navy px-4 py-2 text-xs font-bold text-white hover:bg-anglo-blue focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-anglo-navy disabled:opacity-50"
+                >
+                  {savingEquipment ? 'Salvando...' : 'Salvar Dados'}
+                </button>
+              </div>
+            </form>
+          )}
+
+          {/* Dados do Responsável */}
+          <div className="space-y-4">
               {activeAssignment ? (
                 <div className="rounded-2xl border border-slate-200 p-4">
                   <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
@@ -666,7 +822,7 @@ export const EquipmentDetailModal: React.FC<EquipmentDetailModalProps> = ({
                   )}
                 </div>
               ) : (
-                <div className="rounded-2xl border border-dashed border-slate-200 bg-slate-50 p-6 text-center text-xs text-slate-500">
+                <div className="rounded-2xl border border-dashed border-slate-200 bg-slate-50 p-6 text-center text-xs text-slate-600">
                   Este equipamento está sem vínculo ativo no momento.
                   {equipment.notes ? (
                     <p className="mt-2 text-slate-700">
@@ -719,7 +875,7 @@ export const EquipmentDetailModal: React.FC<EquipmentDetailModalProps> = ({
                           alt="Assinatura digital"
                           className="h-28 w-full rounded-xl border border-slate-100 bg-white object-contain"
                         />
-                        <p className="mt-1.5 text-[11px] text-slate-500">
+                        <p className="mt-1.5 text-[11px] text-slate-600">
                           Assinado em{' '}
                           {formatDateTimeBR(
                             activeAssignment.signatureTimestamp ??
@@ -748,7 +904,6 @@ export const EquipmentDetailModal: React.FC<EquipmentDetailModalProps> = ({
                 </div>
               )}
             </div>
-          </div>
 
           {/* Vínculos Encerrados (Devolvidos) e LGPD */}
           {returnedAssignments.length > 0 && (
@@ -783,6 +938,16 @@ export const EquipmentDetailModal: React.FC<EquipmentDetailModalProps> = ({
                           {retAsg.returnCondition && (
                             <span className="rounded-full border border-blue-200 bg-blue-50 px-2.5 py-0.5 text-[11px] font-bold text-anglo-navy">
                               {getReturnConditionLabel(retAsg.returnCondition)}
+                            </span>
+                          )}
+                          {retAsg.mode === 'fixed' && retAsg.returnBoxReturned === true && (
+                            <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-[11px] font-bold text-emerald-800">
+                              Caixa original devolvida
+                            </span>
+                          )}
+                          {retAsg.mode === 'fixed' && retAsg.returnBoxReturned === false && (
+                            <span className="rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-[11px] font-bold text-amber-900">
+                              Sem caixa original
                             </span>
                           )}
                         </div>
@@ -892,12 +1057,12 @@ export const EquipmentDetailModal: React.FC<EquipmentDetailModalProps> = ({
                   >
                     <div>
                       <p className="font-semibold text-slate-800">{h.details}</p>
-                      <p className="text-[11px] text-slate-500">
+                      <p className="text-[11px] text-slate-600">
                         Operador: {h.operator}
                       </p>
                     </div>
                     <div className="flex items-center gap-2">
-                      <span className="font-mono text-[11px] text-slate-500">
+                      <span className="font-mono text-[11px] text-slate-600">
                         {formatDateTimeBR(h.timestamp)}
                       </span>
                     </div>

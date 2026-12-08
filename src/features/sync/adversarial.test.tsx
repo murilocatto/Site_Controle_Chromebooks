@@ -79,7 +79,7 @@ describe('Adversarial QA suite', () => {
     );
     await user.click(
       screen.getByRole('checkbox', {
-        name: /Li e concordo com o Termo de Responsabilidade/i,
+        name: /Li e concordo com o Termo de Comodato/i,
       })
     );
 

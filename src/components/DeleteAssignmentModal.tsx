@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
 import { AlertTriangle, BatteryCharging, Laptop, Trash2, UserX, X } from 'lucide-react';
 import { Assignment } from '../types';
 import { extractEquipmentCode } from '../utils/formatters';
@@ -20,6 +20,56 @@ export const DeleteAssignmentModal: React.FC<DeleteAssignmentModalProps> = ({
 }) => {
   if (!assignment) return null;
 
+  return (
+    <DeleteAssignmentDialog
+      key={assignment.id}
+      assignment={assignment}
+      canDelete={canDelete}
+      onClose={onClose}
+      onDeleteRecordOnly={onDeleteRecordOnly}
+      onDeleteEquipments={onDeleteEquipments}
+    />
+  );
+};
+
+interface DeleteAssignmentDialogProps {
+  assignment: Assignment;
+  canDelete: boolean;
+  onClose: () => void;
+  onDeleteRecordOnly: (assignmentId: string) => void;
+  onDeleteEquipments: (equipmentIds: string[]) => void;
+}
+
+const DeleteAssignmentDialog: React.FC<DeleteAssignmentDialogProps> = ({
+  assignment,
+  canDelete,
+  onClose,
+  onDeleteRecordOnly,
+  onDeleteEquipments,
+}) => {
+  const closeBtnRef = useRef<HTMLButtonElement | null>(null);
+  const onCloseRef = useRef(onClose);
+
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
+
+  useEffect(() => {
+    const prev = document.activeElement as HTMLElement | null;
+    closeBtnRef.current?.focus();
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.stopImmediatePropagation();
+        onCloseRef.current();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown, true);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown, true);
+      prev?.focus();
+    };
+  }, []);
+
   const chromeLabel = `Chromebook ${extractEquipmentCode(assignment.equipmentId)}`;
   const chargerLabel = assignment.chargerId
     ? `Carregador ${extractEquipmentCode(assignment.chargerId)}`
@@ -27,18 +77,27 @@ export const DeleteAssignmentModal: React.FC<DeleteAssignmentModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/70 p-4">
-      <div className="w-full max-w-md overflow-hidden rounded-3xl bg-white shadow-2xl">
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="delete-assignment-modal-title"
+        className="w-full max-w-md overflow-hidden rounded-3xl bg-white shadow-2xl"
+      >
         <div className="flex items-center justify-between bg-anglo-red px-5 py-4 text-white">
           <div className="flex items-center gap-2">
-            <AlertTriangle className="h-5 w-5" />
-            <h3 className="text-base font-extrabold">O que deseja excluir?</h3>
+            <AlertTriangle className="h-5 w-5" aria-hidden="true" />
+            <h3 id="delete-assignment-modal-title" className="text-base font-extrabold">
+              O que deseja excluir?
+            </h3>
           </div>
           <button
+            ref={closeBtnRef}
             type="button"
             onClick={onClose}
-            className="rounded-lg p-1 text-red-100 hover:bg-white/15 hover:text-white"
+            aria-label="Fechar modal de exclusão"
+            className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg p-1 text-red-100 hover:bg-white/15 hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
           >
-            <X className="h-5 w-5" />
+            <X className="h-5 w-5" aria-hidden="true" />
           </button>
         </div>
 
@@ -145,7 +204,7 @@ export const DeleteAssignmentModal: React.FC<DeleteAssignmentModalProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="rounded-xl border border-slate-300 px-4 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50"
+              className="inline-flex min-h-[44px] items-center justify-center rounded-xl border border-slate-300 px-4 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-anglo-navy"
             >
               Cancelar
             </button>
