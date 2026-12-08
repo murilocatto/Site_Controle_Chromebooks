@@ -23,7 +23,7 @@ begin
   begin perform public.deliver_equipment('reserve', '001', null, 'Anon Teste'); raise exception 'FAIL: anon called deliver_equipment'; exception when insufficient_privilege then end;
   begin perform public.deliver_equipment('fixed', '001', null, 'Anon Teste', '', '', '', 'fixed_kit', null, '', null, null, null, null, null, null, true, 'v1.0'); raise exception 'FAIL: anon called deliver_equipment 18-param'; exception when insufficient_privilege then end;
   begin perform public.return_equipment(gen_random_uuid(), true, null); raise exception 'FAIL: anon called return_equipment'; exception when insufficient_privilege then end;
-  begin perform public.return_equipment(gen_random_uuid(), true, null, 'good', true, '', true, 'v1.0', null, null); raise exception 'FAIL: anon called return_equipment 10-param'; exception when insufficient_privilege then end;
+  begin perform public.return_equipment(gen_random_uuid(), true, null, 'good', true, '', true, 'v2.0', null, null, true); raise exception 'FAIL: anon called return_equipment 11-param'; exception when insufficient_privilege then end;
   begin perform public.send_to_maintenance(gen_random_uuid(), 'Teste', null); raise exception 'FAIL: anon called send_to_maintenance'; exception when insufficient_privilege then end;
   begin perform public.finish_maintenance(gen_random_uuid(), true, null); raise exception 'FAIL: anon called finish_maintenance'; exception when insufficient_privilege then end;
   begin perform * from public.update_assignment_details(gen_random_uuid(), 'Anon Teste'); raise exception 'FAIL: anon called update_assignment_details'; exception when insufficient_privilege then end;
@@ -38,8 +38,33 @@ reset role;
 -- 2. Free alphanumeric code check constraint (accepts NXH8YAL001, 1024; rejects empty, -5, =CMD, >40 chars)
 do $$
 begin
-  insert into public.equipments (type, code) values ('chromebook', 'NXH8YAL001');
+  insert into public.equipments (type, code, wmac) values ('chromebook', 'NXH8YAL001', 'AA:BB:CC:DD:EE:FF');
   insert into public.equipments (type, code) values ('chromebook', '1024');
+
+  begin
+    insert into public.equipments (type, code, wmac) values ('chromebook', 'WMAC41', repeat('A', 41));
+    raise exception 'FAIL: >40 chars wmac accepted';
+  exception when check_violation then end;
+
+  begin
+    insert into public.equipments (type, code, wmac) values ('chromebook', 'WMACBAD1', '-BAD');
+    raise exception 'FAIL: leading hyphen wmac accepted';
+  exception when check_violation then end;
+
+  begin
+    insert into public.equipments (type, code, wmac) values ('chromebook', 'WMACBAD2', '=CMD');
+    raise exception 'FAIL: formula leading wmac accepted';
+  exception when check_violation then end;
+
+  begin
+    insert into public.equipments (type, code, wmac) values ('chromebook', 'WMACBAD3', 'AA..BB');
+    raise exception 'FAIL: traversal sequence .. wmac accepted';
+  exception when check_violation then end;
+
+  begin
+    insert into public.equipments (type, code, wmac) values ('chromebook', 'WMACBAD4', 'aa:bb');
+    raise exception 'FAIL: unnormalized lowercase wmac accepted';
+  exception when check_violation then end;
 
   begin
     insert into public.equipments (type, code) values ('chromebook', '');
@@ -443,10 +468,18 @@ begin
     false,
     'Carregador ficou em casa',
     true,
-    'v1.0',
+    'v2.0',
     'assignments/44444444-4444-4444-8444-444444444444/return_signature.png',
-    now()
+    now(),
+    p_return_box_returned => true
   );
+  select count(*) into v_cnt
+  from public.assignments
+  where id = v_contract_asg_id
+    and return_box_returned = true;
+  if v_cnt <> 1 then
+    raise exception 'FAIL: return_equipment did not persist return_box_returned = true';
+  end if;
   select status into v_status from public.equipments where type = 'charger' and code = '491' and deleted_at is null;
   if v_status <> 'maintenance' then
     raise exception 'FAIL: charger 491 expected maintenance when return_charger_returned = false';

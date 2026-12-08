@@ -2,13 +2,11 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   BatteryCharging,
-  CheckSquare,
   Laptop,
   Layers,
   Plus,
   QrCode,
   Search,
-  Square,
   Trash2,
   X,
 } from 'lucide-react';
@@ -47,7 +45,8 @@ interface InventoryViewProps {
     code: string,
     model: string,
     serialNumber: string,
-    notes: string
+    notes: string,
+    wmac?: string
   ) => { ok: boolean; error?: string } | Promise<{ ok: boolean; error?: string }>;
   onDeleteEquipments: (equipmentIds: string[]) => void | Promise<void>;
   canDelete?: boolean;
@@ -86,11 +85,26 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
   const [singleCode, setSingleCode] = useState('');
   const [singleModel, setSingleModel] = useState('');
   const [singleSerial, setSingleSerial] = useState('');
+  const [singleWmac, setSingleWmac] = useState('');
   const [singleNotes, setSingleNotes] = useState('');
   const [singleErr, setSingleErr] = useState<string | null>(null);
 
   const [scannerOpen, setScannerOpen] = useState(false);
   const previousFocusRef = useRef<HTMLElement | null>(null);
+  const batchCloseBtnRef = useRef<HTMLButtonElement | null>(null);
+  const singleCloseBtnRef = useRef<HTMLButtonElement | null>(null);
+
+  useEffect(() => {
+    if (batchOpen) {
+      batchCloseBtnRef.current?.focus();
+    }
+  }, [batchOpen]);
+
+  useEffect(() => {
+    if (singleOpen) {
+      singleCloseBtnRef.current?.focus();
+    }
+  }, [singleOpen]);
 
   const closeBatchModal = () => {
     setBatchOpen(false);
@@ -100,6 +114,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
 
   const closeSingleModal = () => {
     setSingleOpen(false);
+    setSingleWmac('');
     previousFocusRef.current?.focus();
     previousFocusRef.current = null;
   };
@@ -168,115 +183,110 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
     return (
       <div
         key={eq.id}
-        onClick={() => (selectionMode ? toggleSelect() : onOpenEquipment(eq))}
-        role="button"
-        tabIndex={0}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter' || e.key === ' ') {
-            e.preventDefault();
-            if (selectionMode) toggleSelect();
-            else onOpenEquipment(eq);
-          }
-        }}
-        className={`flex cursor-pointer flex-col justify-between rounded-2xl border bg-white p-4 text-left shadow-sm transition hover:-translate-y-0.5 hover:shadow-md ${
+        className={`flex flex-col justify-between rounded-2xl border bg-white p-4 text-left shadow-sm transition hover:-translate-y-0.5 hover:shadow-md ${
           isSelected
             ? 'border-anglo-red ring-2 ring-anglo-red/20'
             : 'border-slate-200 hover:border-anglo-blue'
         }`}
       >
-        <div className="w-full space-y-2">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              {canDelete && selectionMode && (
-                <span className="text-anglo-red">
-                  {isSelected ? (
-                    <CheckSquare className="h-5 w-5" />
+        <div className="flex items-start justify-between gap-2">
+          {canDelete && selectionMode && (
+            <input
+              type="checkbox"
+              checked={isSelected}
+              onChange={toggleSelect}
+              aria-label={`Selecionar ${getEquipmentLabel(eq)}`}
+              className="mt-1.5 h-5 w-5 shrink-0 cursor-pointer rounded border-slate-300 text-anglo-red focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-anglo-navy"
+            />
+          )}
+
+          <button
+            type="button"
+            onClick={() => (selectionMode ? toggleSelect() : onOpenEquipment(eq))}
+            className="flex min-w-0 flex-1 flex-col gap-2 rounded-xl text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-anglo-navy"
+          >
+            <div className="flex w-full items-center justify-between gap-2">
+              <div className="flex min-w-0 items-center gap-2">
+                <span
+                  className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl ${
+                    eq.type === 'chromebook'
+                      ? 'bg-blue-50 text-anglo-navy'
+                      : 'bg-amber-50 text-amber-700'
+                  }`}
+                >
+                  {eq.type === 'chromebook' ? (
+                    <Laptop className="h-4 w-4" aria-hidden="true" />
                   ) : (
-                    <Square className="h-5 w-5 text-slate-400" />
+                    <BatteryCharging className="h-4 w-4" aria-hidden="true" />
                   )}
                 </span>
-              )}
-              <span
-                className={`flex h-8 w-8 items-center justify-center rounded-xl ${
-                  eq.type === 'chromebook'
-                    ? 'bg-blue-50 text-anglo-navy'
-                    : 'bg-amber-50 text-amber-700'
-                }`}
-              >
-                {eq.type === 'chromebook' ? (
-                  <Laptop className="h-4 w-4" />
-                ) : (
-                  <BatteryCharging className="h-4 w-4" />
-                )}
-              </span>
-              <div>
-                <span className="font-mono text-sm font-extrabold text-anglo-navy">
-                  {eq.code}
-                </span>
-                <p className="text-[11px] text-slate-500">{eq.model}</p>
+                <div className="min-w-0">
+                  <span className="font-mono text-sm font-extrabold text-anglo-navy">
+                    {eq.code}
+                  </span>
+                  <p className="truncate text-[11px] text-slate-600">{eq.model}</p>
+                </div>
               </div>
-            </div>
 
-            <div className="flex items-center gap-1.5">
               <span
-                className={`rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${getStatusBadgeClasses(
+                className={`shrink-0 rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${getStatusBadgeClasses(
                   eq.status
                 )}`}
               >
                 {getStatusLabel(eq.status)}
               </span>
-              {canDelete && !selectionMode && (
-                <button
-                  type="button"
-                  title={`Excluir ${getEquipmentLabel(eq)}`}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    const warn =
-                      eq.status !== 'available'
-                        ? '\n\nAtenção: este item possui um vínculo/status ativo que também será removido.'
-                        : '';
-                    if (
-                      window.confirm(
-                        `Excluir ${getEquipmentLabel(eq)} do inventário?${warn}`
-                      )
-                    ) {
-                      onDeleteEquipments([eq.id]);
-                    }
-                  }}
-                  className="inline-flex min-h-[44px] items-center gap-1 rounded-lg border border-rose-200 bg-rose-50/70 px-2.5 py-1.5 text-[11px] font-bold text-rose-700 transition hover:bg-rose-100"
-                >
-                  <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                  Excluir
-                </button>
-              )}
             </div>
-          </div>
 
-          {asg ? (
-            <div className="rounded-xl bg-slate-50 p-2.5 text-xs">
-              <p className="font-bold text-slate-900">{asg.borrowerName}</p>
-              <p className="text-[11px] text-slate-600">
-                {asg.classOrSector || 'Sem turma/setor'}
-                {asg.ra ? ` • RA ${asg.ra}` : ''}
-              </p>
-              {eq.linkedReserveEquipmentId && (
-                <p className="mt-1 text-[11px] font-bold text-amber-800">
-                  Reserva em uso: {extractEquipmentCode(eq.linkedReserveEquipmentId)}
+            {asg ? (
+              <div className="w-full rounded-xl bg-slate-50 p-2.5 text-xs">
+                <p className="font-bold text-slate-900">{asg.borrowerName}</p>
+                <p className="text-[11px] text-slate-600">
+                  {asg.classOrSector || 'Sem turma/setor'}
+                  {asg.ra ? ` • RA ${asg.ra}` : ''}
                 </p>
-              )}
-              {asg.linkedFixedEquipmentId && (
-                <p className="mt-1 text-[11px] font-bold text-rose-700">
-                  Fixo em manutenção: {extractEquipmentCode(asg.linkedFixedEquipmentId)}
-                </p>
-              )}
-              {tags.length > 0 && (
-                <div className="mt-1.5">
-                  <IncompleteTags tags={tags} />
-                </div>
-              )}
-            </div>
-          ) : (
-            <p className="text-xs font-medium text-slate-600">Sem vínculo ativo</p>
+                {eq.linkedReserveEquipmentId && (
+                  <p className="mt-1 text-[11px] font-bold text-amber-800">
+                    Reserva em uso: {extractEquipmentCode(eq.linkedReserveEquipmentId)}
+                  </p>
+                )}
+                {asg.linkedFixedEquipmentId && (
+                  <p className="mt-1 text-[11px] font-bold text-rose-700">
+                    Fixo em manutenção: {extractEquipmentCode(asg.linkedFixedEquipmentId)}
+                  </p>
+                )}
+                {tags.length > 0 && (
+                  <div className="mt-1.5">
+                    <IncompleteTags tags={tags} />
+                  </div>
+                )}
+              </div>
+            ) : (
+              <p className="text-xs font-medium text-slate-600">Sem vínculo ativo</p>
+            )}
+          </button>
+
+          {canDelete && !selectionMode && (
+            <button
+              type="button"
+              title={`Excluir ${getEquipmentLabel(eq)}`}
+              onClick={() => {
+                const warn =
+                  eq.status !== 'available'
+                    ? '\n\nAtenção: este item possui um vínculo/status ativo que também será removido.'
+                    : '';
+                if (
+                  window.confirm(
+                    `Excluir ${getEquipmentLabel(eq)} do inventário?${warn}`
+                  )
+                ) {
+                  onDeleteEquipments([eq.id]);
+                }
+              }}
+              className="inline-flex min-h-[44px] shrink-0 items-center gap-1 rounded-lg border border-rose-200 bg-rose-50/70 px-2.5 py-1.5 text-[11px] font-bold text-rose-700 transition hover:bg-rose-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-anglo-navy"
+            >
+              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+              Excluir
+            </button>
           )}
         </div>
       </div>
@@ -308,13 +318,23 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
   const handleSingleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setSingleErr(null);
-    const res = await onCreateSingle(
-      singleType,
-      singleCode,
-      singleModel,
-      singleSerial,
-      singleNotes
-    );
+    const cleanWmac = singleType === 'chromebook' ? singleWmac.trim() : '';
+    const res = cleanWmac
+      ? await onCreateSingle(
+          singleType,
+          singleCode,
+          singleModel,
+          singleSerial,
+          singleNotes,
+          cleanWmac
+        )
+      : await onCreateSingle(
+          singleType,
+          singleCode,
+          singleModel,
+          singleSerial,
+          singleNotes
+        );
     if (!res.ok) {
       setSingleErr(res.error ?? 'Não foi possível cadastrar.');
       return;
@@ -322,6 +342,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
     setSingleCode('');
     setSingleModel('');
     setSingleSerial('');
+    setSingleWmac('');
     setSingleNotes('');
     closeSingleModal();
   };
@@ -334,7 +355,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
           <h2 className="text-lg font-extrabold text-slate-900">
             Inventário Geral
           </h2>
-          <p className="text-xs text-slate-500">
+          <p className="text-xs text-slate-600">
             Clique em qualquer Chromebook ou carregador para abrir a Ficha Detalhada.
           </p>
         </div>
@@ -376,6 +397,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
             onClick={() => {
               previousFocusRef.current = document.activeElement as HTMLElement | null;
               setSingleErr(null);
+              setSingleWmac('');
               setSingleOpen(true);
             }}
             className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-anglo-navy px-4 py-2.5 text-xs font-bold text-white transition hover:bg-anglo-blue"
@@ -496,7 +518,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
 
       {/* Seções Separadas: Chromebooks e Carregadores */}
       {(typeFilter === 'all' || typeFilter === 'chromebook') && (
-        <section className="space-y-3 rounded-3xl border border-slate-200 bg-white/70 p-4 shadow-sm sm:p-5">
+        <section className="space-y-3 rounded-3xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-3">
             <div className="flex items-center gap-2.5">
               <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-anglo-navy text-white">
@@ -506,7 +528,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                 <h3 className="text-base font-extrabold text-anglo-navy">
                   Chromebooks ({filteredChromebooks.length})
                 </h3>
-                <p className="text-xs text-slate-500">
+                <p className="text-xs text-slate-600">
                   Equipamentos principais cadastrados
                 </p>
               </div>
@@ -535,7 +557,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
       )}
 
       {(typeFilter === 'all' || typeFilter === 'charger') && (
-        <section className="space-y-3 rounded-3xl border border-slate-200 bg-white/70 p-4 shadow-sm sm:p-5">
+        <section className="space-y-3 rounded-3xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-3">
             <div className="flex items-center gap-2.5">
               <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-amber-600 text-white">
@@ -545,7 +567,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                 <h3 className="text-base font-extrabold text-slate-900">
                   Carregadores ({filteredChargers.length})
                 </h3>
-                <p className="text-xs text-slate-500">
+                <p className="text-xs text-slate-600">
                   Fontes e carregadores cadastrados
                 </p>
               </div>
@@ -580,13 +602,14 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
             role="dialog"
             aria-modal="true"
             aria-labelledby="batch-create-modal-title"
-            className="w-full max-w-md overflow-hidden rounded-3xl bg-white shadow-2xl"
+            className="flex max-h-[90vh] w-full max-w-md flex-col overflow-hidden rounded-3xl bg-white shadow-2xl"
           >
-            <div className="flex items-center justify-between bg-anglo-navy px-5 py-4 text-white">
+            <div className="flex shrink-0 items-center justify-between bg-anglo-navy px-5 py-4 text-white">
               <h3 id="batch-create-modal-title" className="text-base font-extrabold">
                 Cadastro em Lote
               </h3>
               <button
+                ref={batchCloseBtnRef}
                 type="button"
                 onClick={closeBatchModal}
                 aria-label="Fechar modal de cadastro em lote"
@@ -596,7 +619,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
               </button>
             </div>
 
-            <form onSubmit={handleBatchSubmit} noValidate className="space-y-4 p-5">
+            <form onSubmit={handleBatchSubmit} noValidate className="flex-1 space-y-4 overflow-y-auto p-5">
               <div>
                 <label
                   htmlFor="batch-type"
@@ -653,7 +676,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                   />
                 </div>
               </div>
-              <p className="text-[11px] text-slate-500">
+              <p className="text-[11px] text-slate-600">
                 Gera uma sequência numérica contínua (útil para adesivos numerados).
               </p>
 
@@ -718,13 +741,14 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
             role="dialog"
             aria-modal="true"
             aria-labelledby="single-create-modal-title"
-            className="w-full max-w-md overflow-hidden rounded-3xl bg-white shadow-2xl"
+            className="flex max-h-[90vh] w-full max-w-md flex-col overflow-hidden rounded-3xl bg-white shadow-2xl"
           >
-            <div className="flex items-center justify-between bg-anglo-navy px-5 py-4 text-white">
+            <div className="flex shrink-0 items-center justify-between bg-anglo-navy px-5 py-4 text-white">
               <h3 id="single-create-modal-title" className="text-base font-extrabold">
                 Cadastrar Equipamento
               </h3>
               <button
+                ref={singleCloseBtnRef}
                 type="button"
                 onClick={closeSingleModal}
                 aria-label="Fechar modal de cadastro de equipamento"
@@ -734,7 +758,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
               </button>
             </div>
 
-            <form onSubmit={handleSingleSubmit} className="space-y-4 p-5">
+            <form onSubmit={handleSingleSubmit} className="flex-1 space-y-4 overflow-y-auto p-5">
               {singleErr && (
                 <div
                   role="alert"
@@ -825,12 +849,32 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                 />
               </div>
 
+              {singleType === 'chromebook' && (
+                <div>
+                  <label
+                    htmlFor="single-eq-wmac"
+                    className="mb-1 block text-xs font-bold text-slate-700"
+                  >
+                    Endereço MAC (WMAC) (opcional)
+                  </label>
+                  <input
+                    id="single-eq-wmac"
+                    type="text"
+                    maxLength={40}
+                    value={singleWmac}
+                    onChange={(e) => setSingleWmac(e.target.value)}
+                    placeholder="Ex.: AA:BB:CC:DD:EE:FF (opcional)"
+                    className="min-h-[44px] w-full rounded-xl border border-slate-300 px-3 py-2 font-mono text-sm placeholder:text-slate-500 focus:border-anglo-blue focus:outline-none focus:ring-2 focus:ring-anglo-blue/20"
+                  />
+                </div>
+              )}
+
               <div>
                 <label
                   htmlFor="single-notes"
                   className="mb-1 block text-xs font-bold text-slate-700"
                 >
-                  Observações
+                  Observações (opcional)
                 </label>
                 <input
                   id="single-notes"

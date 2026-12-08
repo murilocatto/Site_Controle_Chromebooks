@@ -57,6 +57,7 @@ export interface RemoteAssignmentRow {
   delivery_contract_version?: string;
   return_condition?: ReturnCondition;
   return_charger_returned?: boolean | null;
+  return_box_returned?: boolean | null;
   return_notes?: string;
   return_contract_accepted?: boolean;
   return_contract_version?: string;
@@ -105,7 +106,7 @@ export interface HydratedRemoteState {
 }
 
 const ASSIGNMENT_SELECT_COLUMNS =
-  'id, equipment_id, charger_id, linked_fixed_equipment_id, borrower_name, ra, class_or_sector, profile_type, mode, reason, active, photo_path, signature_path, signature_timestamp, notes, delivered_by, returned_at, retention_expires_at, client_mutation_id, version, deleted_at, created_at, updated_at, delivery_contract_accepted, delivery_contract_version, return_condition, return_charger_returned, return_notes, return_contract_accepted, return_contract_version, return_signature_path, return_signature_timestamp, returned_by';
+  'id, equipment_id, charger_id, linked_fixed_equipment_id, borrower_name, ra, class_or_sector, profile_type, mode, reason, active, photo_path, signature_path, signature_timestamp, notes, delivered_by, returned_at, retention_expires_at, client_mutation_id, version, deleted_at, created_at, updated_at, delivery_contract_accepted, delivery_contract_version, return_condition, return_charger_returned, return_box_returned, return_notes, return_contract_accepted, return_contract_version, return_signature_path, return_signature_timestamp, returned_by';
 
 interface SupabaseLikeError {
   code?: string;
@@ -408,6 +409,7 @@ export function hydrateRemoteState(
       deliveryContractVersion: row.delivery_contract_version ?? '',
       returnCondition: row.return_condition ?? '',
       returnChargerReturned: row.return_charger_returned ?? null,
+      returnBoxReturned: row.return_box_returned ?? null,
       returnNotes: row.return_notes ?? '',
       returnContractAccepted: row.return_contract_accepted ?? false,
       returnContractVersion: row.return_contract_version ?? '',
@@ -621,6 +623,7 @@ export async function returnRemoteEquipment(
     expectedVersion,
     returnCondition: returnContract?.condition ?? '',
     returnChargerReturned: returnContract?.chargerReturned ?? null,
+    returnBoxReturned: returnContract?.boxReturned ?? null,
     returnNotes: returnContract?.notes ?? '',
     returnContractAccepted: returnContract?.contractAccepted ?? false,
     returnContractVersion: returnContract?.contractVersion ?? '',
@@ -672,6 +675,7 @@ export async function returnRemoteEquipment(
       p_return_contract_version: input.returnContractVersion,
       p_return_signature_path: returnSignaturePath,
       p_return_signature_timestamp: returnSignatureTimestamp,
+      p_return_box_returned: input.returnBoxReturned,
     });
 
     if (error || typeof data !== 'string') {
