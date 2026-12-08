@@ -137,10 +137,10 @@ export const PhotoCapture: React.FC<PhotoCaptureProps> = ({
   return (
     <div className="space-y-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <label className="flex items-center gap-1.5 text-sm font-semibold text-slate-700">
+        <p className="flex items-center gap-1.5 text-sm font-semibold text-slate-700">
           <Camera className="h-4 w-4 text-anglo-blue" aria-hidden="true" />
           Foto na Entrega (opcional, pode salvar sem foto)
-        </label>
+        </p>
         {value && (
           <button
             type="button"

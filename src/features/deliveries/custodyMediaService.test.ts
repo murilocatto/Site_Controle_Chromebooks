@@ -66,6 +66,17 @@ describe('custodyMediaService', () => {
     expect(uploadedBlob).toBeInstanceOf(Blob);
     expect(options).toEqual({ contentType: 'image/png', upsert: false });
     expect(getPublicUrl).not.toHaveBeenCalled();
+
+    const returnSigRes = await uploadCustodyMedia(
+      client,
+      VALID_UUID,
+      'return_signature',
+      TINY_PNG_DATA_URL
+    );
+    expect(returnSigRes).toEqual({
+      ok: true,
+      path: `assignments/${VALID_UUID}/return_signature.png`,
+    });
   });
 
   it('rejects path traversal and non-UUID assignment ids before touching storage', async () => {

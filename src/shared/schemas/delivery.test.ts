@@ -3,6 +3,7 @@ import {
   custodyMediaPathSchema,
   deliverEquipmentInputSchema,
   maintenanceNoteSchema,
+  returnEquipmentInputSchema,
   updateAssignmentInputSchema,
   uuidSchema,
 } from './delivery';
@@ -19,6 +20,12 @@ describe('delivery Zod schemas', () => {
     ).toBe(true);
     expect(
       custodyMediaPathSchema.safeParse(`assignments/${VALID_UUID}/photo.webp`).success
+    ).toBe(true);
+    expect(
+      custodyMediaPathSchema.safeParse(`assignments/${VALID_UUID}/return_signature.png`).success
+    ).toBe(true);
+    expect(
+      custodyMediaPathSchema.safeParse(`assignments/${VALID_UUID}/return_signature.webp`).success
     ).toBe(true);
 
     expect(custodyMediaPathSchema.safeParse('../secret.png').success).toBe(false);
@@ -186,5 +193,122 @@ describe('delivery Zod schemas', () => {
 
     expect(maintenanceNoteSchema.safeParse('Tela com linha vertical').success).toBe(true);
     expect(maintenanceNoteSchema.safeParse('x'.repeat(501)).success).toBe(false);
+  });
+
+  it('validates returnEquipmentInputSchema and deliveryContract fields', () => {
+    const validDelivery = deliverEquipmentInputSchema.safeParse({
+      mode: 'fixed',
+      equipmentCode: 'NXH8YAL001',
+      borrowerName: 'Ana Clara',
+      deliveryContractAccepted: true,
+      deliveryContractVersion: 'v1.0',
+    });
+    expect(validDelivery.success).toBe(true);
+    if (validDelivery.success) {
+      expect(validDelivery.data.deliveryContractAccepted).toBe(true);
+      expect(validDelivery.data.deliveryContractVersion).toBe('v1.0');
+    }
+
+    const validReturn = returnEquipmentInputSchema.safeParse({
+      equipmentId: VALID_UUID,
+      restoreFixed: false,
+      expectedVersion: 2,
+      returnCondition: 'missing_charger',
+      returnChargerReturned: false,
+      returnNotes: 'Carregador não entregue',
+      returnContractAccepted: true,
+      returnContractVersion: 'v1.0',
+      returnSignaturePath: `assignments/${VALID_UUID}/return_signature.png`,
+    });
+    expect(validReturn.success).toBe(true);
+
+    expect(
+      returnEquipmentInputSchema.safeParse({
+        equipmentId: VALID_UUID,
+        returnCondition: 'invalid_condition',
+      }).success
+    ).toBe(false);
+
+    expect(
+      returnEquipmentInputSchema.safeParse({
+        equipmentId: VALID_UUID,
+        returnSignaturePath: '../evil.png',
+      }).success
+    ).toBe(false);
+
+    // Rejects fixed delivery without contract acceptance or version
+    expect(
+      deliverEquipmentInputSchema.safeParse({
+        mode: 'fixed',
+        equipmentCode: 'NXH8YAL001',
+        borrowerName: 'Ana Clara',
+        deliveryContractAccepted: false,
+        deliveryContractVersion: 'v1.0',
+      }).success
+    ).toBe(false);
+
+    expect(
+      deliverEquipmentInputSchema.safeParse({
+        mode: 'fixed',
+        equipmentCode: 'NXH8YAL001',
+        borrowerName: 'Ana Clara',
+        deliveryContractAccepted: true,
+        deliveryContractVersion: '   ',
+      }).success
+    ).toBe(false);
+
+    // Rejects fixed return without contract acceptance, version or condition
+    expect(
+      returnEquipmentInputSchema.safeParse({
+        equipmentId: VALID_UUID,
+        mode: 'fixed',
+        returnCondition: 'good',
+        returnContractAccepted: false,
+        returnContractVersion: 'v1.0',
+      }).success
+    ).toBe(false);
+
+    expect(
+      returnEquipmentInputSchema.safeParse({
+        equipmentId: VALID_UUID,
+        mode: 'fixed',
+        returnCondition: 'good',
+        returnContractAccepted: true,
+        returnContractVersion: '',
+      }).success
+    ).toBe(false);
+
+    expect(
+      returnEquipmentInputSchema.safeParse({
+        equipmentId: VALID_UUID,
+        mode: 'fixed',
+        returnCondition: '',
+        returnContractAccepted: true,
+        returnContractVersion: 'v1.0',
+      }).success
+    ).toBe(false);
+
+    // Rejects malformed returnSignatureDataUrl
+    for (const badDataUrl of [
+      'https://evil.example/sig.png',
+      'data:image/svg+xml;base64,PHN2Zz4=',
+      'not-a-data-url',
+      '',
+    ]) {
+      expect(
+        returnEquipmentInputSchema.safeParse({
+          equipmentId: VALID_UUID,
+          returnSignatureDataUrl: badDataUrl,
+        }).success
+      ).toBe(false);
+    }
+
+    expect(
+      returnEquipmentInputSchema.safeParse({
+        equipmentId: VALID_UUID,
+        returnSignatureDataUrl:
+          'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+      }).success
+    ).toBe(true);
   });
 });

@@ -1,5 +1,11 @@
 import type { jsPDF as JsPDFType } from 'jspdf';
 import {
+  FIXED_CONTRACT_VERSION,
+  FIXED_DELIVERY_CONTRACT,
+  FIXED_RETURN_CONTRACT,
+  getReturnConditionLabel,
+} from '../features/deliveries/contractTemplates';
+import {
   fetchSignedImageAsDataUrl,
   getSignedCustodyMediaUrl,
 } from '../features/deliveries/custodyMediaService';
@@ -1157,4 +1163,375 @@ export async function exportIndividualPdf(
       .replace(/^_+|_+$/g, '')
       .slice(0, 30) || 'Cadastro';
   doc.save(`Anglo_Ficha_${safeName}_${formatLocalDateStamp()}.pdf`);
+}
+
+function buildSafePdfFileName(borrowerName: string): string {
+  return (
+    borrowerName
+      .replace(/[^a-zA-Z0-9À-ÿ]+/g, '_')
+      .replace(/^_+|_+$/g, '')
+      .slice(0, 30) || 'Titular'
+  );
+}
+
+function getExactEquipmentCode(
+  equipmentId: string | null | undefined,
+  equipments: Equipment[]
+): string {
+  if (!equipmentId) return '';
+  const found = equipments.find((e) => e.id === equipmentId);
+  if (found?.code) return found.code;
+  return extractEquipmentCode(equipmentId) || equipmentId;
+}
+
+/* ============================================================================
+ * 4. TERMOS INSTITUCIONAIS DE ENTREGA E DEVOLUÇÃO DE CHROMEBOOK FIXO (PDF A4)
+ * ============================================================================ */
+
+export async function exportFixedDeliveryContractPdf(
+  assignment: Assignment,
+  ctx: ReportContext
+): Promise<void> {
+  const { jsPDF } = await import('jspdf');
+  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+  const pageWidth = doc.internal.pageSize.getWidth();
+  const version = assignment.deliveryContractVersion || FIXED_CONTRACT_VERSION;
+
+  addSchoolHeaderPdf(
+    doc,
+    FIXED_DELIVERY_CONTRACT.title,
+    `Versão ${version}`
+  );
+
+  const chromeCode = getExactEquipmentCode(assignment.equipmentId, ctx.equipments);
+  const chargerCode = assignment.chargerId
+    ? getExactEquipmentCode(assignment.chargerId, ctx.equipments)
+    : '';
+
+  // Bloco 1: Identificação do Titular e Equipamento
+  doc.setDrawColor(203, 213, 225);
+  doc.setFillColor(248, 250, 252);
+  doc.roundedRect(14, 30, pageWidth - 28, 38, 2.5, 2.5, 'FD');
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(9.5);
+  doc.setTextColor(15, 41, 74);
+  doc.text('1. IDENTIFICAÇÃO DO TITULAR E EQUIPAMENTO', 18, 36.5);
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(9);
+  doc.setTextColor(30, 41, 59);
+  doc.text(`Nome: ${assignment.borrowerName}`, 18, 43);
+  doc.text(`Vínculo: ${getProfileLabel(assignment.profile)}`, 18, 49);
+  doc.text(`RA: ${assignment.ra || 'Não informado'}`, 112, 43);
+  doc.text(`Turma / Setor: ${assignment.classOrSector || 'Não informado'}`, 112, 49);
+  doc.text(`Chromebook: ${chromeCode || 'Não informado'}`, 18, 55);
+  doc.text(
+    `Carregador: ${chargerCode || 'Sem carregador'}`,
+    112,
+    55
+  );
+  doc.text(
+    `Data / Hora de Entrega: ${formatDateTimeBR(assignment.deliveredAt)}`,
+    18,
+    61
+  );
+  doc.text(
+    `Emitido em: ${formatDateTimeBR(new Date().toISOString())}`,
+    112,
+    61
+  );
+
+  // Bloco 2: Cláusulas do Termo e Confirmação de Ciência
+  const clausesStartY = 72;
+  const clausesBoxH = 78;
+  doc.setFillColor(255, 255, 255);
+  doc.roundedRect(14, clausesStartY, pageWidth - 28, clausesBoxH, 2.5, 2.5, 'FD');
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(9.5);
+  doc.setTextColor(15, 41, 74);
+  doc.text('2. CLÁUSULAS DO TERMO DE RESPONSABILIDADE', 18, clausesStartY + 6.5);
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8.4);
+  doc.setTextColor(30, 41, 59);
+  let cursorY = clausesStartY + 12.5;
+  FIXED_DELIVERY_CONTRACT.clauses.forEach((clause, idx) => {
+    const lines = doc.splitTextToSize(`${idx + 1}. ${clause}`, pageWidth - 36);
+    doc.text(lines, 18, cursorY);
+    cursorY += lines.length * 4 + 2.2;
+  });
+
+  const acceptanceLabel = assignment.deliveryContractAccepted
+    ? `Aceito digitalmente (${version})`
+    : 'Pendente';
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8.6);
+  doc.setTextColor(
+    assignment.deliveryContractAccepted ? 21 : 180,
+    assignment.deliveryContractAccepted ? 128 : 83,
+    assignment.deliveryContractAccepted ? 61 : 9
+  );
+  doc.text(`Confirmação de ciência: ${acceptanceLabel}`, 18, clausesStartY + clausesBoxH - 4.5);
+
+  // Bloco 3: Foto na Entrega + Assinatura Digital de Retirada
+  const mediaY = 155;
+  const mediaH = 66;
+  const colW = (pageWidth - 34) / 2;
+
+  doc.setDrawColor(203, 213, 225);
+  doc.setFillColor(255, 255, 255);
+  doc.roundedRect(14, mediaY, colW, mediaH, 2.5, 2.5, 'FD');
+  doc.roundedRect(14 + colW + 6, mediaY, colW, mediaH, 2.5, 2.5, 'FD');
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(9);
+  doc.setTextColor(15, 41, 74);
+  doc.text('3. FOTO NA ENTREGA', 18, mediaY + 6.5);
+  doc.text('ASSINATURA DIGITAL DE RETIRADA', 18 + colW + 6, mediaY + 6.5);
+
+  const [resolvedPhoto, resolvedSig] = await Promise.all([
+    resolveMediaForPdf(assignment.photoDataUrl, assignment.photoPath),
+    resolveMediaForPdf(assignment.signatureDataUrl, assignment.signaturePath),
+  ]);
+  const [photoPrepared, sigPrepared] = await Promise.all([
+    preparePdfImage(resolvedPhoto),
+    preparePdfImage(resolvedSig),
+  ]);
+
+  if (photoPrepared) {
+    const fit = fitImageInBox(
+      photoPrepared.naturalWidth,
+      photoPrepared.naturalHeight,
+      colW - 8,
+      mediaH - 14
+    );
+    doc.addImage(
+      photoPrepared.dataUrl,
+      photoPrepared.format,
+      18 + fit.xOffset,
+      mediaY + 10 + fit.yOffset,
+      fit.width,
+      fit.height
+    );
+  } else {
+    doc.setFont('helvetica', 'italic');
+    doc.setFontSize(8.8);
+    doc.setTextColor(100, 116, 139);
+    doc.text('Sem fotografia registrada', 14 + colW / 2, mediaY + 35, {
+      align: 'center',
+    });
+  }
+
+  if (sigPrepared) {
+    const fit = fitImageInBox(
+      sigPrepared.naturalWidth,
+      sigPrepared.naturalHeight,
+      colW - 8,
+      38
+    );
+    doc.addImage(
+      sigPrepared.dataUrl,
+      sigPrepared.format,
+      18 + colW + 6 + fit.xOffset,
+      mediaY + 10 + fit.yOffset,
+      fit.width,
+      fit.height
+    );
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8);
+    doc.setTextColor(71, 85, 105);
+    doc.text(
+      `Assinado em: ${formatDateTimeBR(assignment.signatureTimestamp ?? assignment.deliveredAt)}`,
+      18 + colW + 6,
+      mediaY + 58
+    );
+  } else {
+    doc.setFont('helvetica', 'italic');
+    doc.setFontSize(8.8);
+    doc.setTextColor(100, 116, 139);
+    doc.text('Assinatura pendente', 14 + colW + 6 + colW / 2, mediaY + 35, {
+      align: 'center',
+    });
+  }
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8);
+  doc.setTextColor(71, 85, 105);
+  doc.text(
+    FIXED_DELIVERY_CONTRACT.subtitle,
+    14,
+    234
+  );
+  doc.text(
+    `Responsável pelo registro (TI): ${assignment.deliveredBy || 'Equipe de TI'}`,
+    14,
+    240
+  );
+
+  doc.save(
+    `Anglo_Termo_Entrega_${buildSafePdfFileName(assignment.borrowerName)}_${formatLocalDateStamp()}.pdf`
+  );
+}
+
+export async function exportFixedReturnContractPdf(
+  assignment: Assignment,
+  ctx: ReportContext
+): Promise<void> {
+  const { jsPDF } = await import('jspdf');
+  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+  const pageWidth = doc.internal.pageSize.getWidth();
+  const version = assignment.returnContractVersion || FIXED_CONTRACT_VERSION;
+
+  addSchoolHeaderPdf(
+    doc,
+    FIXED_RETURN_CONTRACT.title,
+    `Versão ${version}`
+  );
+
+  const chromeCode = getExactEquipmentCode(assignment.equipmentId, ctx.equipments);
+  const chargerCode = assignment.chargerId
+    ? getExactEquipmentCode(assignment.chargerId, ctx.equipments)
+    : '';
+  const chargerSummary = !assignment.chargerId
+    ? 'Sem carregador'
+    : assignment.returnChargerReturned === true
+      ? `${chargerCode} (Devolvido)`
+      : assignment.returnChargerReturned === false
+        ? `${chargerCode} (Não devolvido)`
+        : chargerCode;
+
+  // Bloco 1: Identificação do Titular, Equipamento e Datas
+  doc.setDrawColor(203, 213, 225);
+  doc.setFillColor(248, 250, 252);
+  doc.roundedRect(14, 30, pageWidth - 28, 38, 2.5, 2.5, 'FD');
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(9.5);
+  doc.setTextColor(15, 41, 74);
+  doc.text('1. IDENTIFICAÇÃO DO TITULAR, EQUIPAMENTO E DATAS', 18, 36.5);
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(9);
+  doc.setTextColor(30, 41, 59);
+  doc.text(`Nome: ${assignment.borrowerName}`, 18, 43);
+  doc.text(`Vínculo: ${getProfileLabel(assignment.profile)}`, 18, 49);
+  doc.text(`RA: ${assignment.ra || 'Não informado'}`, 112, 43);
+  doc.text(`Turma / Setor: ${assignment.classOrSector || 'Não informado'}`, 112, 49);
+  doc.text(`Chromebook: ${chromeCode || 'Não informado'}`, 18, 55);
+  doc.text(`Carregador: ${chargerSummary}`, 112, 55);
+  doc.text(`Data Entrega: ${formatDateTimeBR(assignment.deliveredAt)}`, 18, 61);
+  doc.text(`Data Devolução: ${formatDateTimeBR(assignment.returnedAt)}`, 112, 61);
+
+  // Bloco 2: Conferência de Estado e Observações
+  doc.setFillColor(255, 255, 255);
+  doc.roundedRect(14, 72, pageWidth - 28, 34, 2.5, 2.5, 'FD');
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(9.5);
+  doc.setTextColor(15, 41, 74);
+  doc.text('2. CONFERÊNCIA DE ESTADO E OBSERVAÇÕES', 18, 78.5);
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(9);
+  doc.setTextColor(30, 41, 59);
+  doc.text(
+    `Estado verificado: ${getReturnConditionLabel(assignment.returnCondition)}`,
+    18,
+    85
+  );
+  doc.text(
+    `Termo confirmado: ${assignment.returnContractAccepted ? `Aceito digitalmente (${version})` : 'Pendente'}`,
+    112,
+    85
+  );
+  const notesText = assignment.returnNotes?.trim() || 'Sem observações registradas.';
+  const obsLines = doc.splitTextToSize(`Observações: ${notesText}`, pageWidth - 36);
+  doc.setFontSize(8.5);
+  doc.text(obsLines.slice(0, 3), 18, 91.5);
+
+  // Bloco 3: Cláusulas do Termo de Devolução
+  const clausesY = 110;
+  const clausesH = 56;
+  doc.setFillColor(255, 255, 255);
+  doc.roundedRect(14, clausesY, pageWidth - 28, clausesH, 2.5, 2.5, 'FD');
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(9.5);
+  doc.setTextColor(15, 41, 74);
+  doc.text('3. CLÁUSULAS DO TERMO DE DEVOLUÇÃO', 18, clausesY + 6.5);
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8.4);
+  doc.setTextColor(30, 41, 59);
+  let cursorY = clausesY + 12.5;
+  FIXED_RETURN_CONTRACT.clauses.forEach((clause, idx) => {
+    const lines = doc.splitTextToSize(`${idx + 1}. ${clause}`, pageWidth - 36);
+    doc.text(lines, 18, cursorY);
+    cursorY += lines.length * 4 + 2;
+  });
+
+  // Bloco 4: Assinatura Digital na Devolução + Conferência TI
+  const sigBlockY = 171;
+  const sigBlockH = 66;
+  doc.setFillColor(255, 255, 255);
+  doc.roundedRect(14, sigBlockY, pageWidth - 28, sigBlockH, 2.5, 2.5, 'FD');
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(9.5);
+  doc.setTextColor(15, 41, 74);
+  doc.text('4. ASSINATURA DIGITAL NA DEVOLUÇÃO E CONFERÊNCIA TI', 18, sigBlockY + 6.5);
+
+  const resolvedReturnSig = await resolveMediaForPdf(
+    assignment.returnSignatureDataUrl,
+    assignment.returnSignaturePath
+  );
+  const returnSigPrepared = await preparePdfImage(resolvedReturnSig);
+
+  if (returnSigPrepared) {
+    const fit = fitImageInBox(
+      returnSigPrepared.naturalWidth,
+      returnSigPrepared.naturalHeight,
+      88,
+      36
+    );
+    doc.addImage(
+      returnSigPrepared.dataUrl,
+      returnSigPrepared.format,
+      18 + fit.xOffset,
+      sigBlockY + 10 + fit.yOffset,
+      fit.width,
+      fit.height
+    );
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8.2);
+    doc.setTextColor(71, 85, 105);
+    doc.text(
+      `Assinado na devolução em: ${formatDateTimeBR(assignment.returnSignatureTimestamp ?? assignment.returnedAt)}`,
+      18,
+      sigBlockY + 52
+    );
+  } else {
+    doc.setFont('helvetica', 'italic');
+    doc.setFontSize(8.8);
+    doc.setTextColor(100, 116, 139);
+    doc.text('Assinatura na devolução não registrada', 18, sigBlockY + 30);
+  }
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8.5);
+  doc.setTextColor(30, 41, 59);
+  doc.text('Conferência Setor de TI:', 114, sigBlockY + 34);
+  doc.line(114, sigBlockY + 46, pageWidth - 18, sigBlockY + 46);
+  doc.setFontSize(7.8);
+  doc.setTextColor(71, 85, 105);
+  doc.text('Assinatura / Carimbo TI', 114, sigBlockY + 51);
+
+  doc.setFontSize(8);
+  doc.text(FIXED_RETURN_CONTRACT.subtitle, 14, 246);
+
+  doc.save(
+    `Anglo_Termo_Devolucao_${buildSafePdfFileName(assignment.borrowerName)}_${formatLocalDateStamp()}.pdf`
+  );
 }

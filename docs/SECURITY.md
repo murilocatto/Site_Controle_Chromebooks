@@ -25,10 +25,11 @@ Documentação dos controles aplicados na versão `1.0.0` do Anglo ChromeControl
 ## Storage privado e LGPD
 
 - Bucket `custody-media` configurado como privado (`public = false`), limite de `5 MB` e MIME restrito a `image/jpeg`, `image/png` e `image/webp`.
-- Nomes de objeto validados por regex estrita (`assignments/<uuid>/(photo|signature).(jpg|png|webp)`) no frontend, na policy de `storage.objects` e em `CHECK` constraints de `public.assignments`.
-- Visualização de fotos e assinaturas usa exclusivamente `createSignedUrl(..., 60)` (TTL de 60 segundos), sem chamadas a `getPublicUrl()`.
-- Retenção de 180 dias contada a partir da devolução ou encerramento do vínculo (`retention_expires_at`).
-- Expurgo (`purge_expired_custody_media`) e anonimização de vínculos devolvidos (`anonymize_returned_assignment`, incluindo mascaramento de PII em `audit_logs`) exigem perfil `admin`.
+- Nomes de objeto validados por regex estrita (`assignments/<uuid>/(photo|signature|return_signature).(jpg|png|webp)`) no frontend, na policy de `storage.objects` e em `CHECK` constraints de `public.assignments` (`supabase/migrations/0006_fixed_contracts.sql`).
+- Visualização de fotos, assinaturas de entrega e assinaturas de devolução (`return_signature`) usa exclusivamente `createSignedUrl(..., 60)` (TTL de 60 segundos), sem chamadas a `getPublicUrl()`.
+- Contratos de entrega e devolução nos Chromebooks Fixos (`supabase/migrations/0006_fixed_contracts.sql`) registram ciência e versão do termo (`delivery_contract_accepted`, `delivery_contract_version`, `return_contract_accepted`, `return_contract_version`), estado físico na devolução (`return_condition`, `return_charger_returned`, `return_notes`) e operador responsável (`returned_by`).
+- Retenção de 180 dias contada a partir da devolução ou encerramento do vínculo (`retention_expires_at`), cobrindo `photo_path`, `signature_path` e `return_signature_path`.
+- Expurgo (`purge_expired_custody_media`) e anonimização de vínculos devolvidos (`anonymize_returned_assignment`, incluindo remoção de `return_signature_path`, limpeza de `return_notes` e mascaramento de PII em `audit_logs`) exigem perfil `admin`.
 
 ## Frontend, relatórios e modo offline
 
