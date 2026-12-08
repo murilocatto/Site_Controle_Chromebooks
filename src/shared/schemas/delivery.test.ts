@@ -36,11 +36,32 @@ describe('delivery Zod schemas', () => {
     ).toBe(false);
   });
 
-  it('rejects equipment codes outside 001..500 and borrowerName shorter than 2 chars', () => {
+  it('accepts normalized alphanumeric codes and rejects dangerous or empty codes and short borrowerName', () => {
+    const validAlpha = deliverEquipmentInputSchema.safeParse({
+      mode: 'reserve',
+      equipmentCode: '  nxh8yal001 ',
+      chargerCode: '5cd2410klm',
+      borrowerName: 'Ana Clara',
+    });
+    expect(validAlpha.success).toBe(true);
+    if (validAlpha.success) {
+      expect(validAlpha.data.equipmentCode).toBe('NXH8YAL001');
+      expect(validAlpha.data.chargerCode).toBe('5CD2410KLM');
+    }
+
     expect(
       deliverEquipmentInputSchema.safeParse({
         mode: 'reserve',
-        equipmentCode: '000',
+        equipmentCode: '1024',
+        chargerCode: 'A1-B2/3',
+        borrowerName: 'Ana Clara',
+      }).success
+    ).toBe(true);
+
+    expect(
+      deliverEquipmentInputSchema.safeParse({
+        mode: 'reserve',
+        equipmentCode: '',
         borrowerName: 'Ana Clara',
       }).success
     ).toBe(false);
@@ -48,7 +69,7 @@ describe('delivery Zod schemas', () => {
     expect(
       deliverEquipmentInputSchema.safeParse({
         mode: 'reserve',
-        equipmentCode: '501',
+        equipmentCode: '-5',
         borrowerName: 'Ana Clara',
       }).success
     ).toBe(false);
@@ -56,8 +77,24 @@ describe('delivery Zod schemas', () => {
     expect(
       deliverEquipmentInputSchema.safeParse({
         mode: 'reserve',
-        equipmentCode: '015',
-        chargerCode: '501',
+        equipmentCode: '=SUM(1)',
+        borrowerName: 'Ana Clara',
+      }).success
+    ).toBe(false);
+
+    expect(
+      deliverEquipmentInputSchema.safeParse({
+        mode: 'reserve',
+        equipmentCode: 'NXH8YAL001',
+        chargerCode: '=CMD',
+        borrowerName: 'Ana Clara',
+      }).success
+    ).toBe(false);
+
+    expect(
+      deliverEquipmentInputSchema.safeParse({
+        mode: 'reserve',
+        equipmentCode: 'A'.repeat(41),
         borrowerName: 'Ana Clara',
       }).success
     ).toBe(false);

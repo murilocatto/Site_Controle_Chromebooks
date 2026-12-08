@@ -29,6 +29,9 @@ test.describe('Slice 1 - Auth Gate & Responsive Login UI', () => {
     await expect(page.getByText(/Criar conta/i)).toHaveCount(0);
     await expect(page.getByText(/Cadastre-se/i)).toHaveCount(0);
 
+    const bodyText = await page.locator('body').innerText();
+    expect(bodyText).not.toMatch(/001[–-]500|001 a 500|CB-001|CAR-001/);
+
     // Verify legacy forgeable session key was scrubbed
     const scrubbed = await page.evaluate(() => localStorage.getItem('anglo_ti_session_user'));
     expect(scrubbed).toBeNull();

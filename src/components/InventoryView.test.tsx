@@ -11,7 +11,7 @@ const sampleEquipments: Equipment[] = [
     type: 'chromebook',
     status: 'available',
     model: 'Lenovo 100e',
-    serialNumber: 'ANGLO-CB-001',
+    serialNumber: '001',
     currentAssignmentId: null,
     fixedOwnerAssignmentId: null,
     linkedReserveEquipmentId: null,
@@ -25,7 +25,7 @@ const sampleEquipments: Equipment[] = [
     type: 'charger',
     status: 'available',
     model: 'USB-C 45W',
-    serialNumber: 'ANGLO-CAR-001',
+    serialNumber: '001',
     currentAssignmentId: null,
     fixedOwnerAssignmentId: null,
     linkedReserveEquipmentId: null,
@@ -34,12 +34,12 @@ const sampleEquipments: Equipment[] = [
     updatedAt: '2026-12-07T10:00:00.000Z',
   },
   {
-    id: 'CAR-002',
-    code: '002',
+    id: 'CAR-NXH8YAL001',
+    code: 'NXH8YAL001',
     type: 'charger',
     status: 'available',
     model: 'USB-C 45W',
-    serialNumber: 'ANGLO-CAR-002',
+    serialNumber: 'NXH8YAL001',
     currentAssignmentId: null,
     fixedOwnerAssignmentId: null,
     linkedReserveEquipmentId: null,
@@ -50,9 +50,9 @@ const sampleEquipments: Equipment[] = [
 ];
 
 describe('InventoryView', () => {
-  it('keeps tab counts accurate when filtering by type and hides delete controls for operators', async () => {
+  it('renders exact equipment codes without CB-/CAR- prefixes or 001-500 copy and keeps tab counts accurate', async () => {
     const user = userEvent.setup();
-    render(
+    const { container } = render(
       <InventoryView
         equipments={sampleEquipments}
         assignments={[]}
@@ -63,6 +63,10 @@ describe('InventoryView', () => {
         onDeleteEquipments={vi.fn()}
       />
     );
+
+    const renderedText = container.textContent ?? '';
+    expect(renderedText).not.toMatch(/001[–-]500|001 a 500|CB-001|CAR-001|004|099/);
+    expect(screen.getByText('NXH8YAL001')).toBeInTheDocument();
 
     expect(screen.queryByRole('button', { name: /excluir vários/i })).not.toBeInTheDocument();
 
@@ -75,9 +79,9 @@ describe('InventoryView', () => {
     expect(screen.getByRole('button', { name: 'Carregadores (2)' })).toBeInTheDocument();
   });
 
-  it('rejects negative or out-of-range batch numbers before calling onBatchCreate', async () => {
+  it('rejects negative batch numbers and supports sequential batch ranges above 500', async () => {
     const user = userEvent.setup();
-    const onBatchCreate = vi.fn(() => ({ created: 0, skipped: 0 }));
+    const onBatchCreate = vi.fn(() => ({ created: 100, skipped: 0 }));
 
     render(
       <InventoryView
@@ -94,12 +98,48 @@ describe('InventoryView', () => {
     expect(screen.getByRole('button', { name: /excluir vários/i })).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: /cadastrar em lote/i }));
-    const startInput = screen.getByDisplayValue('001');
-    await user.clear(startInput);
+    const startInput = screen.getByPlaceholderText('Início');
+    const endInput = screen.getByPlaceholderText('Fim');
+
     await user.type(startInput, '-5');
+    await user.type(endInput, '10');
     await user.click(screen.getByRole('button', { name: /gerar lote/i }));
 
     expect(onBatchCreate).not.toHaveBeenCalled();
-    expect(screen.getByText(/estritamente entre 001 e 500/i)).toBeInTheDocument();
+    expect(screen.getByText(/inteiros positivos válidos/i)).toBeInTheDocument();
+
+    await user.clear(startInput);
+    await user.clear(endInput);
+    await user.type(startInput, '501');
+    await user.type(endInput, '600');
+    await user.click(screen.getByRole('button', { name: /gerar lote/i }));
+
+    expect(onBatchCreate).toHaveBeenCalledWith('charger', 501, 600, '');
+  });
+
+  it('allows creating a single equipment with an alphanumeric code', async () => {
+    const user = userEvent.setup();
+    const onCreateSingle = vi.fn(() => ({ ok: true }));
+
+    render(
+      <InventoryView
+        equipments={sampleEquipments}
+        assignments={[]}
+        canDelete={false}
+        onOpenEquipment={vi.fn()}
+        onBatchCreate={vi.fn(() => ({ created: 0, skipped: 0 }))}
+        onCreateSingle={onCreateSingle}
+        onDeleteEquipments={vi.fn()}
+      />
+    );
+
+    await user.click(screen.getByRole('button', { name: /novo equipamento/i }));
+    await user.type(
+      screen.getByPlaceholderText('Código ou leia o QR'),
+      '5CD2410KLM'
+    );
+    await user.click(screen.getByRole('button', { name: /salvar equipamento/i }));
+
+    expect(onCreateSingle).toHaveBeenCalledWith('chromebook', '5CD2410KLM', '', '', '');
   });
 });

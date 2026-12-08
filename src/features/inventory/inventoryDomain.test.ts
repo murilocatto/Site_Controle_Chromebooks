@@ -121,4 +121,29 @@ describe('inventoryDomain', () => {
     expect(closed?.returnedAt).toBe('2026-12-07T12:00:00.000Z');
     expect(preserved).toEqual(oldHistoryAsg);
   });
+
+  it('sorts alphanumeric codes naturally and filters case-insensitively', () => {
+    const eq1024 = makeEq({ id: 'CB-1024', code: '1024', type: 'chromebook' });
+    const eq2 = makeEq({ id: 'CB-2', code: '2', type: 'chromebook' });
+    const eq10 = makeEq({ id: 'CB-10', code: '10', type: 'chromebook' });
+    const eqAlpha = makeEq({ id: 'CB-NXH8YAL001', code: 'NXH8YAL001', type: 'chromebook' });
+
+    const all = buildInventoryViewData({
+      equipments: [eq1024, eqAlpha, eq10, eq2],
+      assignments: [],
+      typeFilter: 'all',
+      statusFilter: 'all',
+      search: '',
+    });
+    expect(all.filteredList.map((e) => e.code)).toEqual(['2', '10', '1024', 'NXH8YAL001']);
+
+    const searched = buildInventoryViewData({
+      equipments: [eq1024, eqAlpha, eq10, eq2],
+      assignments: [],
+      typeFilter: 'all',
+      statusFilter: 'all',
+      search: 'nxh8',
+    });
+    expect(searched.filteredList.map((e) => e.code)).toEqual(['NXH8YAL001']);
+  });
 });

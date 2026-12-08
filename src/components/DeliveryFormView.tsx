@@ -1,16 +1,23 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowLeftRight,
   CheckCircle2,
   Edit3,
   Laptop,
+  Plus,
   QrCode,
   RotateCcw,
   Search,
   Trash2,
   UserCheck,
+  X,
 } from 'lucide-react';
+import {
+  isValidEquipmentCode,
+  MAX_EQUIPMENT_CODE_LENGTH,
+  normalizeEquipmentCode,
+} from '../shared/schemas/inventory';
 import { DeliveryPayload } from '../store/useAppStore';
 import {
   Assignment,
@@ -20,14 +27,14 @@ import {
   ProfileType,
 } from '../types';
 import {
-  formatCode3,
+  compareEquipmentCodes,
+  extractEquipmentCode,
   formatDateTimeBR,
   getIncompleteTags,
   getProfileLabel,
   getReasonLabel,
   getStatusBadgeClasses,
   getStatusLabel,
-  makeEquipmentId,
   parseScannedCode,
 } from '../utils/formatters';
 import { IncompleteTags } from './IncompleteTags';
@@ -64,6 +71,10 @@ export const DeliveryFormView: React.FC<DeliveryFormViewProps> = ({
   onEditAssignment,
   onDeleteAssignmentPrompt,
 }) => {
+  const [isFormOpen, setIsFormOpen] = useState(false);
+  const formHeadingRef = useRef<HTMLHeadingElement | null>(null);
+  const shouldFocusFormRef = useRef(false);
+
   const [equipmentCode, setEquipmentCode] = useState('');
   const [chargerCode, setChargerCode] = useState('');
   const [borrowerName, setBorrowerName] = useState('');
@@ -91,6 +102,23 @@ export const DeliveryFormView: React.FC<DeliveryFormViewProps> = ({
   const [searchTerm, setSearchTerm] = useState('');
   const [onlyIncomplete, setOnlyIncomplete] = useState(false);
 
+  useEffect(() => {
+    if (isFormOpen && shouldFocusFormRef.current) {
+      shouldFocusFormRef.current = false;
+      formHeadingRef.current?.focus();
+    }
+  }, [isFormOpen]);
+
+  const handleToggleForm = () => {
+    setIsFormOpen((prev) => {
+      const next = !prev;
+      if (next) {
+        shouldFocusFormRef.current = true;
+      }
+      return next;
+    });
+  };
+
   // Chromes Fixos ativos que podem precisar de reserva
   const fixedOwners = useMemo(() => {
     return assignments.filter((a) => {
@@ -100,20 +128,20 @@ export const DeliveryFormView: React.FC<DeliveryFormViewProps> = ({
     });
   }, [assignments, equipments]);
 
-  // Verifica em tempo real se o Chrome ou Carregador digitado já está em uso/manutenção
+  // Verifica em tempo real se o Chromebook ou Carregador digitado já está em uso/manutenção
   const chromeConflict = useMemo(() => {
-    const code = formatCode3(equipmentCode);
-    if (!code) return null;
-    const eq = equipments.find((e) => e.id === makeEquipmentId('chromebook', code));
+    const code = normalizeEquipmentCode(equipmentCode);
+    if (!isValidEquipmentCode(code)) return null;
+    const eq = equipments.find((e) => e.type === 'chromebook' && e.code === code);
     if (!eq || eq.status === 'available') return null;
     const holder = assignments.find((a) => a.id === eq.currentAssignmentId);
     return { eq, holder };
   }, [equipmentCode, equipments, assignments]);
 
   const chargerConflict = useMemo(() => {
-    const code = formatCode3(chargerCode);
-    if (!code) return null;
-    const eq = equipments.find((e) => e.id === makeEquipmentId('charger', code));
+    const code = normalizeEquipmentCode(chargerCode);
+    if (!isValidEquipmentCode(code)) return null;
+    const eq = equipments.find((e) => e.type === 'charger' && e.code === code);
     if (!eq || eq.status === 'available') return null;
     const holder = assignments.find((a) => a.id === eq.currentAssignmentId);
     return { eq, holder };
@@ -127,7 +155,7 @@ export const DeliveryFormView: React.FC<DeliveryFormViewProps> = ({
     setRa(found.ra);
     setClassOrSector(found.classOrSector);
     setProfile(found.profile);
-    setLinkedFixedCode(formatCode3(found.equipmentId));
+    setLinkedFixedCode(extractEquipmentCode(found.equipmentId));
   };
 
   const handleQrDetected = (raw: string) => {
@@ -140,7 +168,7 @@ export const DeliveryFormView: React.FC<DeliveryFormViewProps> = ({
       setChargerCode(val);
     } else if (scannerTarget === 'linkedFixed') {
       setLinkedFixedCode(val);
-      const fxEq = equipments.find((e) => e.id === makeEquipmentId('chromebook', val));
+      const fxEq = equipments.find((e) => e.type === 'chromebook' && e.code === val);
       const ownerAsg = fxEq?.currentAssignmentId
         ? assignments.find((a) => a.id === fxEq.currentAssignmentId)
         : undefined;
@@ -195,17 +223,21 @@ export const DeliveryFormView: React.FC<DeliveryFormViewProps> = ({
       if (!res.ok) {
         setFeedback({ type: 'error', text: res.error ?? 'Erro ao salvar entrega.' });
       } else {
+        const displayCode = normalizeEquipmentCode(equipmentCode) || equipmentCode.trim();
+        const displayFixedCode =
+          normalizeEquipmentCode(linkedFixedCode) || linkedFixedCode.trim();
         setFeedback({
           type: 'success',
           text: res.queued
             ? 'Sem conexão: entrega salva na fila offline para envio automático ao reconectar.'
             : mode === 'fixed'
-              ? `Kit Fixo ${formatCode3(equipmentCode)} entregue para ${borrowerName.trim()}!`
+              ? `Kit Fixo ${displayCode} entregue para ${borrowerName.trim()}!`
               : reason === 'fixed_broken'
-                ? `Reserva ${formatCode3(equipmentCode)} entregue para ${borrowerName.trim()} e Fixo ${formatCode3(linkedFixedCode)} movido para Manutenção!`
-                : `Reserva ${formatCode3(equipmentCode)} entregue para ${borrowerName.trim()}!`,
+                ? `Reserva ${displayCode} entregue para ${borrowerName.trim()} e Fixo ${displayFixedCode} movido para Manutenção!`
+                : `Reserva ${displayCode} entregue para ${borrowerName.trim()}!`,
         });
         resetForm();
+        setIsFormOpen(false);
       }
     } catch {
       setFeedback({ type: 'error', text: 'Erro inesperado ao salvar entrega.' });
@@ -231,383 +263,457 @@ export const DeliveryFormView: React.FC<DeliveryFormViewProps> = ({
         if (onlyIncomplete && getIncompleteTags(a).length === 0) return false;
         if (!searchTerm.trim()) return true;
         const q = searchTerm.toLowerCase();
+        const eq = equipments.find((e) => e.id === a.equipmentId);
         return (
           a.borrowerName.toLowerCase().includes(q) ||
           a.ra.toLowerCase().includes(q) ||
           a.classOrSector.toLowerCase().includes(q) ||
           a.equipmentId.toLowerCase().includes(q) ||
+          (eq?.code.toLowerCase().includes(q) ?? false) ||
           (a.chargerId ?? '').toLowerCase().includes(q)
         );
       });
-  }, [assignments, mode, onlyIncomplete, searchTerm]);
+  }, [assignments, equipments, mode, onlyIncomplete, searchTerm]);
 
   const availableChromesHint = useMemo(
     () =>
       equipments
         .filter((e) => e.type === 'chromebook' && e.status === 'available')
-        .sort((a, b) => Number(a.code) - Number(b.code))
+        .sort((a, b) => compareEquipmentCodes(a.code, b.code))
         .slice(0, 8),
     [equipments]
   );
 
   return (
     <div className="space-y-6">
-      {/* Formulário de entrega sem travas */}
-      <section className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
-        <div className="mb-5 flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
-          <div className="flex items-center gap-3">
-            <div
-              className={`flex h-11 w-11 items-center justify-center rounded-2xl text-white ${
-                mode === 'fixed' ? 'bg-anglo-navy' : 'bg-anglo-red'
-              }`}
-            >
-              {mode === 'fixed' ? (
-                <Laptop className="h-5 w-5" aria-hidden="true" />
-              ) : (
-                <ArrowLeftRight className="h-5 w-5" aria-hidden="true" />
-              )}
-            </div>
+      {/* Barra superior com ação sob demanda */}
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-3xl border border-slate-200 bg-white p-5 shadow-sm">
+        <div className="flex items-center gap-3">
+          <div
+            className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl text-white ${
+              mode === 'fixed' ? 'bg-anglo-navy' : 'bg-anglo-red'
+            }`}
+          >
+            {mode === 'fixed' ? (
+              <Laptop className="h-5 w-5" aria-hidden="true" />
+            ) : (
+              <ArrowLeftRight className="h-5 w-5" aria-hidden="true" />
+            )}
+          </div>
+          <div>
+            <h2 className="text-lg font-extrabold text-slate-900">
+              {mode === 'fixed'
+                ? 'Kits Fixos (Aluno / Funcionário)'
+                : 'Diário / Reserva'}
+            </h2>
+            <p className="text-xs text-slate-600">{activeList.length} ativo(s)</p>
+          </div>
+        </div>
+
+        <button
+          type="button"
+          onClick={handleToggleForm}
+          aria-expanded={isFormOpen}
+          aria-controls="delivery-form-panel"
+          className={`inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-xs font-extrabold transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-anglo-navy ${
+            isFormOpen
+              ? 'border border-slate-300 bg-white text-slate-800 hover:bg-slate-50'
+              : mode === 'fixed'
+                ? 'bg-anglo-navy text-white hover:bg-anglo-blue'
+                : 'bg-anglo-red text-white hover:bg-anglo-redHover'
+          }`}
+        >
+          {isFormOpen ? (
+            <>
+              <X className="h-4 w-4" aria-hidden="true" />
+              Fechar Formulário
+            </>
+          ) : (
+            <>
+              <Plus className="h-4 w-4" aria-hidden="true" />
+              {mode === 'fixed'
+                ? 'Nova Entrega: Kit Fixo'
+                : 'Novo Empréstimo: Diário / Reserva'}
+            </>
+          )}
+        </button>
+      </div>
+
+      {/* Feedback fora do painel colapsável para permanecer visível após fechamento */}
+      {feedback && (
+        <div
+          role={feedback.type === 'error' ? 'alert' : 'status'}
+          className={`flex items-start gap-2.5 rounded-2xl border p-3.5 text-sm font-medium ${
+            feedback.type === 'success'
+              ? 'border-emerald-200 bg-emerald-50 text-emerald-900'
+              : 'border-rose-200 bg-rose-50 text-rose-900'
+          }`}
+        >
+          {feedback.type === 'success' ? (
+            <CheckCircle2
+              className="mt-0.5 h-5 w-5 shrink-0 text-emerald-700"
+              aria-hidden="true"
+            />
+          ) : (
+            <AlertTriangle
+              className="mt-0.5 h-5 w-5 shrink-0 text-rose-700"
+              aria-hidden="true"
+            />
+          )}
+          <span>{feedback.text}</span>
+        </div>
+      )}
+
+      {/* Formulário de entrega sob demanda */}
+      {isFormOpen && (
+        <section
+          id="delivery-form-panel"
+          aria-labelledby="delivery-form-heading"
+          className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6"
+        >
+          <div className="mb-5 flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
             <div>
-              <h2 className="text-lg font-extrabold text-slate-900">
+              <h3
+                id="delivery-form-heading"
+                ref={formHeadingRef}
+                tabIndex={-1}
+                className="text-lg font-extrabold text-slate-900 focus:outline-none"
+              >
                 {mode === 'fixed'
                   ? 'Nova Entrega: Kit Fixo (Aluno / Funcionário)'
                   : 'Novo Empréstimo Diário / Reserva'}
-              </h2>
-              <p className="text-xs text-slate-500">
-                Atendimento sem travas: apenas <strong>Código do Chrome</strong> e{' '}
+              </h3>
+              <p className="text-xs text-slate-600">
+                Atendimento sem travas: apenas <strong>Código do Chromebook</strong> e{' '}
                 <strong>Nome</strong> são obrigatórios na hora.
               </p>
             </div>
-          </div>
 
-          {availableChromesHint.length > 0 && (
-            <div className="flex flex-wrap items-center gap-1.5 text-xs">
-              <span className="font-semibold text-slate-500">Disponíveis:</span>
-              {availableChromesHint.map((c) => (
-                <button
-                  key={c.id}
-                  type="button"
-                  onClick={() => setEquipmentCode(c.code)}
-                  className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg border border-emerald-300 bg-emerald-50 px-2.5 py-1 font-mono text-xs font-bold text-emerald-900 hover:bg-emerald-100"
-                >
-                  {c.code}
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
-
-        {feedback && (
-          <div
-            className={`mb-5 flex items-start gap-2.5 rounded-2xl border p-3.5 text-sm font-medium ${
-              feedback.type === 'success'
-                ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
-                : 'border-rose-200 bg-rose-50 text-rose-800'
-            }`}
-          >
-            {feedback.type === 'success' ? (
-              <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-emerald-700" aria-hidden="true" />
-            ) : (
-              <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-rose-700" aria-hidden="true" />
-            )}
-            <span>{feedback.text}</span>
-          </div>
-        )}
-
-        <form onSubmit={handleSubmit} className="space-y-5">
-          {/* Motivo da Reserva (Botão 2) */}
-          {mode === 'reserve' && (
-            <div className="space-y-3 rounded-2xl border border-slate-200 bg-slate-50 p-4">
-              <label className="block text-xs font-bold uppercase tracking-wider text-slate-600">
-                Motivo do Empréstimo Reserva
-              </label>
-              <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-                {(
-                  [
-                    ['fixed_broken', 'Fixo quebrou / Manutenção'],
-                    ['forgot_home', 'Esqueceu em casa'],
-                    ['class_single', 'Uso avulso / Aula'],
-                  ] as Array<[LoanReason, string]>
-                ).map(([val, label]) => (
+            {availableChromesHint.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                <span className="font-semibold text-slate-600">Disponíveis:</span>
+                {availableChromesHint.map((c) => (
                   <button
-                    key={val}
+                    key={c.id}
                     type="button"
-                    onClick={() => setReason(val)}
-                    className={`min-h-[44px] rounded-xl border px-3.5 py-2.5 text-left text-xs font-bold transition ${
-                      reason === val
-                        ? 'border-anglo-red bg-anglo-red text-white shadow-sm'
-                        : 'border-slate-300 bg-white text-slate-800 hover:bg-slate-100'
-                    }`}
+                    onClick={() => setEquipmentCode(c.code)}
+                    className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg border border-emerald-300 bg-emerald-50 px-2.5 py-1 font-mono text-xs font-bold text-emerald-900 hover:bg-emerald-100"
                   >
-                    {label}
+                    {c.code}
                   </button>
                 ))}
               </div>
+            )}
+          </div>
 
-              {reason === 'fixed_broken' && (
-                <div className="mt-3 grid grid-cols-1 gap-3 rounded-xl border border-amber-200 bg-amber-50/70 p-3.5 sm:grid-cols-2">
-                  <div>
-                    <label
-                      htmlFor="delivery-fixed-owner"
-                      className="mb-1 block text-xs font-semibold text-amber-950"
+          <form onSubmit={handleSubmit} className="space-y-5">
+            {/* Motivo da Reserva (Botão 2) */}
+            {mode === 'reserve' && (
+              <div className="space-y-3 rounded-2xl border border-slate-200 bg-slate-50 p-4">
+                <label className="block text-xs font-bold uppercase tracking-wider text-slate-600">
+                  Motivo do Empréstimo Reserva
+                </label>
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                  {(
+                    [
+                      ['fixed_broken', 'Fixo quebrou / Manutenção'],
+                      ['forgot_home', 'Esqueceu em casa'],
+                      ['class_single', 'Uso avulso / Aula'],
+                    ] as Array<[LoanReason, string]>
+                  ).map(([val, label]) => (
+                    <button
+                      key={val}
+                      type="button"
+                      onClick={() => setReason(val)}
+                      className={`min-h-[44px] rounded-xl border px-3.5 py-2.5 text-left text-xs font-bold transition ${
+                        reason === val
+                          ? 'border-anglo-red bg-anglo-red text-white shadow-sm'
+                          : 'border-slate-300 bg-white text-slate-800 hover:bg-slate-100'
+                      }`}
                     >
-                      Selecionar titular com Kit Fixo (preenche automático)
-                    </label>
-                    <select
-                      id="delivery-fixed-owner"
-                      name="selectedFixedOwnerId"
-                      aria-label="Selecionar titular com Kit Fixo"
-                      value={selectedFixedOwnerId}
-                      onChange={(e) => handleSelectFixedOwner(e.target.value)}
-                      className="min-h-[44px] w-full rounded-xl border border-amber-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-anglo-blue focus:outline-none"
-                    >
-                      <option value="">-- Escolha um aluno/funcionário --</option>
-                      {fixedOwners.map((owner) => (
-                        <option key={owner.id} value={owner.id}>
-                          Chrome {formatCode3(owner.equipmentId)} - {owner.borrowerName} (
-                          {owner.classOrSector || 'Sem turma'})
-                        </option>
-                      ))}
-                    </select>
-                  </div>
+                      {label}
+                    </button>
+                  ))}
+                </div>
 
-                  <div>
-                    <label
-                      htmlFor="delivery-linked-fixed-code"
-                      className="mb-1 block text-xs font-semibold text-amber-950"
-                    >
-                      Cód. do Chrome Fixo que vai para Manutenção *
-                    </label>
-                    <div className="flex gap-2">
-                      <input
-                        id="delivery-linked-fixed-code"
-                        name="linkedFixedCode"
-                        type="text"
-                        value={linkedFixedCode}
-                        onChange={(e) => setLinkedFixedCode(e.target.value)}
-                        placeholder="Ex: 004"
-                        className="min-h-[44px] w-full rounded-xl border border-amber-300 bg-white px-3 py-2 font-mono text-sm text-slate-900 placeholder:text-slate-500 focus:border-anglo-blue focus:outline-none"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setScannerTarget('linkedFixed')}
-                        className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center gap-1 rounded-xl bg-anglo-navy px-3 py-2 text-xs font-bold text-white hover:bg-anglo-blue"
-                        title="Ler QR Code do Chrome Fixo"
+                {reason === 'fixed_broken' && (
+                  <div className="mt-3 grid grid-cols-1 gap-3 rounded-xl border border-amber-200 bg-amber-50/70 p-3.5 sm:grid-cols-2">
+                    <div>
+                      <label
+                        htmlFor="delivery-fixed-owner"
+                        className="mb-1 block text-xs font-semibold text-amber-950"
                       >
-                        <QrCode className="h-4 w-4" aria-hidden="true" />
-                        QR
-                      </button>
+                        Selecionar titular com Kit Fixo (preenche automático)
+                      </label>
+                      <select
+                        id="delivery-fixed-owner"
+                        name="selectedFixedOwnerId"
+                        aria-label="Selecionar titular com Kit Fixo"
+                        value={selectedFixedOwnerId}
+                        onChange={(e) => handleSelectFixedOwner(e.target.value)}
+                        className="min-h-[44px] w-full rounded-xl border border-amber-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-anglo-blue focus:outline-none focus:ring-2 focus:ring-anglo-blue/20"
+                      >
+                        <option value="">-- Escolha um aluno/funcionário --</option>
+                        {fixedOwners.map((owner) => (
+                          <option key={owner.id} value={owner.id}>
+                            Chromebook {extractEquipmentCode(owner.equipmentId)} -{' '}
+                            {owner.borrowerName} ({owner.classOrSector || 'Sem turma'})
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div>
+                      <label
+                        htmlFor="delivery-linked-fixed-code"
+                        className="mb-1 block text-xs font-semibold text-amber-950"
+                      >
+                        Código do Chromebook Fixo para Manutenção *
+                      </label>
+                      <div className="flex gap-2">
+                        <input
+                          id="delivery-linked-fixed-code"
+                          name="linkedFixedCode"
+                          type="text"
+                          maxLength={MAX_EQUIPMENT_CODE_LENGTH}
+                          value={linkedFixedCode}
+                          onChange={(e) => setLinkedFixedCode(e.target.value)}
+                          placeholder="Código do fixo"
+                          className="min-h-[44px] min-w-0 w-full rounded-xl border border-amber-300 bg-white px-3 py-2 font-mono text-sm text-slate-900 placeholder:text-slate-500 focus:border-anglo-blue focus:outline-none focus:ring-2 focus:ring-anglo-blue/20"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setScannerTarget('linkedFixed')}
+                          className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center gap-1 rounded-xl bg-anglo-navy px-3 py-2 text-xs font-bold text-white hover:bg-anglo-blue"
+                          title="Ler QR Code do Chromebook Fixo"
+                        >
+                          <QrCode className="h-4 w-4" aria-hidden="true" />
+                          QR
+                        </button>
+                      </div>
                     </div>
                   </div>
-                </div>
-              )}
-            </div>
-          )}
+                )}
+              </div>
+            )}
 
-          {/* Campos Obrigatórios mínimos */}
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-            <div>
-              <label
-                htmlFor="delivery-equipment-code"
-                className="mb-1.5 block text-xs font-bold text-slate-800"
-              >
-                Código do Chromebook (001–500) <span className="text-anglo-red">*</span>
-              </label>
-              <div className="flex gap-2">
+            {/* Campos Obrigatórios mínimos */}
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+              <div>
+                <label
+                  htmlFor="delivery-equipment-code"
+                  className="mb-1.5 block text-xs font-bold text-slate-800"
+                >
+                  Código do Chromebook <span className="text-anglo-red">*</span>
+                </label>
+                <div className="flex gap-2">
+                  <input
+                    id="delivery-equipment-code"
+                    name="equipmentCode"
+                    type="text"
+                    required
+                    maxLength={MAX_EQUIPMENT_CODE_LENGTH}
+                    value={equipmentCode}
+                    onChange={(e) => setEquipmentCode(e.target.value)}
+                    placeholder="Código ou leia o QR"
+                    className="min-h-[44px] min-w-0 w-full rounded-xl border border-slate-300 px-3.5 py-2.5 font-mono text-sm font-bold text-anglo-navy placeholder:text-slate-500 focus:border-anglo-blue focus:outline-none focus:ring-2 focus:ring-anglo-blue/20"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setScannerTarget('chrome')}
+                    className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-xl bg-anglo-navy px-3.5 py-2.5 text-xs font-bold text-white transition hover:bg-anglo-blue"
+                  >
+                    <QrCode className="h-4 w-4" aria-hidden="true" />
+                    Ler QR
+                  </button>
+                </div>
+                {chromeConflict && (
+                  <div className="mt-1.5 rounded-xl border border-rose-300 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-800">
+                    Alerta: Chromebook {chromeConflict.eq.code} já está{' '}
+                    {getStatusLabel(chromeConflict.eq.status)}
+                    {chromeConflict.holder
+                      ? ` com ${chromeConflict.holder.borrowerName}`
+                      : ''}
+                    !
+                  </div>
+                )}
+              </div>
+
+              <div>
+                <label
+                  htmlFor="delivery-charger-code"
+                  className="mb-1.5 block text-xs font-bold text-slate-800"
+                >
+                  Código do Carregador{' '}
+                  <span className="font-normal text-slate-600">(opcional)</span>
+                </label>
+                <div className="flex gap-2">
+                  <input
+                    id="delivery-charger-code"
+                    name="chargerCode"
+                    type="text"
+                    maxLength={MAX_EQUIPMENT_CODE_LENGTH}
+                    value={chargerCode}
+                    onChange={(e) => setChargerCode(e.target.value)}
+                    placeholder="Código do carregador"
+                    className="min-h-[44px] min-w-0 w-full rounded-xl border border-slate-300 px-3.5 py-2.5 font-mono text-sm text-slate-900 placeholder:text-slate-500 focus:border-anglo-blue focus:outline-none focus:ring-2 focus:ring-anglo-blue/20"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setScannerTarget('charger')}
+                    className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-slate-50 px-3 py-2.5 text-xs font-bold text-slate-800 transition hover:bg-slate-100"
+                  >
+                    <QrCode className="h-4 w-4" aria-hidden="true" />
+                    QR
+                  </button>
+                </div>
+                {chargerConflict && (
+                  <div className="mt-1.5 rounded-xl border border-rose-300 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-800">
+                    Alerta: Carregador {chargerConflict.eq.code} já está em uso
+                    {chargerConflict.holder
+                      ? ` (${chargerConflict.holder.borrowerName})`
+                      : ''}
+                    !
+                  </div>
+                )}
+              </div>
+
+              <div>
+                <label
+                  htmlFor="delivery-borrower-name"
+                  className="mb-1.5 block text-xs font-bold text-slate-800"
+                >
+                  Nome da Pessoa <span className="text-anglo-red">*</span>
+                </label>
                 <input
-                  id="delivery-equipment-code"
-                  name="equipmentCode"
+                  id="delivery-borrower-name"
+                  name="borrowerName"
                   type="text"
                   required
-                  value={equipmentCode}
-                  onChange={(e) => setEquipmentCode(e.target.value)}
-                  placeholder="Ex: 012"
-                  className="min-h-[44px] w-full rounded-xl border border-slate-300 px-3.5 py-2.5 font-mono text-sm font-bold text-anglo-navy placeholder:text-slate-500 focus:border-anglo-blue focus:outline-none focus:ring-2 focus:ring-anglo-blue/20"
+                  value={borrowerName}
+                  onChange={(e) => setBorrowerName(e.target.value)}
+                  placeholder="Nome completo do aluno ou servidor"
+                  className="min-h-[44px] w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-500 focus:border-anglo-blue focus:outline-none focus:ring-2 focus:ring-anglo-blue/20"
                 />
-                <button
-                  type="button"
-                  onClick={() => setScannerTarget('chrome')}
-                  className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-xl bg-anglo-navy px-3.5 py-2.5 text-xs font-bold text-white transition hover:bg-anglo-blue"
-                >
-                  <QrCode className="h-4 w-4" aria-hidden="true" />
-                  Ler QR
-                </button>
               </div>
-              {chromeConflict && (
-                <div className="mt-1.5 rounded-xl border border-rose-300 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-800">
-                  Alerta: Chrome {chromeConflict.eq.code} já está{' '}
-                  {getStatusLabel(chromeConflict.eq.status)}
-                  {chromeConflict.holder
-                    ? ` com ${chromeConflict.holder.borrowerName}`
-                    : ''}
-                  !
-                </div>
-              )}
             </div>
 
-            <div>
-              <label
-                htmlFor="delivery-charger-code"
-                className="mb-1.5 block text-xs font-bold text-slate-800"
-              >
-                Nº do Carregador (001–500) <span className="font-normal text-slate-600">(opcional)</span>
-              </label>
-              <div className="flex gap-2">
+            {/* Campos Opcionais */}
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+              <div>
+                <label
+                  htmlFor="delivery-profile"
+                  className="mb-1.5 block text-xs font-semibold text-slate-700"
+                >
+                  Perfil (opcional)
+                </label>
+                <select
+                  id="delivery-profile"
+                  name="profile"
+                  value={profile}
+                  onChange={(e) => setProfile(e.target.value as ProfileType)}
+                  className="min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:border-anglo-blue focus:outline-none focus:ring-2 focus:ring-anglo-blue/20"
+                >
+                  <option value="">Informar depois...</option>
+                  <option value="student">Aluno</option>
+                  <option value="staff">Funcionário / Professor</option>
+                </select>
+              </div>
+
+              <div>
+                <label
+                  htmlFor="delivery-ra"
+                  className="mb-1.5 block text-xs font-semibold text-slate-700"
+                >
+                  RA (opcional)
+                </label>
                 <input
-                  id="delivery-charger-code"
-                  name="chargerCode"
+                  id="delivery-ra"
+                  name="ra"
                   type="text"
-                  value={chargerCode}
-                  onChange={(e) => setChargerCode(e.target.value)}
-                  placeholder="Ex: 012"
-                  className="min-h-[44px] w-full rounded-xl border border-slate-300 px-3.5 py-2.5 font-mono text-sm text-slate-900 placeholder:text-slate-500 focus:border-anglo-blue focus:outline-none focus:ring-2 focus:ring-anglo-blue/20"
+                  value={ra}
+                  onChange={(e) => setRa(e.target.value)}
+                  placeholder="Ex: 20260142"
+                  className="min-h-[44px] w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-500 focus:border-anglo-blue focus:outline-none focus:ring-2 focus:ring-anglo-blue/20"
                 />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="delivery-class-sector"
+                  className="mb-1.5 block text-xs font-semibold text-slate-700"
+                >
+                  Turma ou Cargo/Setor (opcional)
+                </label>
+                <input
+                  id="delivery-class-sector"
+                  name="classOrSector"
+                  type="text"
+                  value={classOrSector}
+                  onChange={(e) => setClassOrSector(e.target.value)}
+                  placeholder="Ex: 9º Ano B ou Coordenação"
+                  className="min-h-[44px] w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-500 focus:border-anglo-blue focus:outline-none focus:ring-2 focus:ring-anglo-blue/20"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label
+                htmlFor="delivery-notes"
+                className="mb-1.5 block text-xs font-semibold text-slate-700"
+              >
+                Observações (opcional)
+              </label>
+              <textarea
+                id="delivery-notes"
+                name="notes"
+                rows={2}
+                value={notes}
+                onChange={(e) => setNotes(e.target.value)}
+                placeholder="Avarias prévias, detalhes da entrega, capa protetora, etc."
+                className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-500 focus:border-anglo-blue focus:outline-none focus:ring-2 focus:ring-anglo-blue/20"
+              />
+            </div>
+
+            <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+              <PhotoCapture value={photoDataUrl} onChange={setPhotoDataUrl} />
+              <SignaturePad value={signatureDataUrl} onChange={setSignatureDataUrl} />
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-4">
+              <p className="text-xs text-slate-600">
+                Campos vazios ganham tags discretas (ex.: <em>Falta RA</em>,{' '}
+                <em>Falta Assinatura</em>) para completar depois.
+              </p>
+              <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
-                  onClick={() => setScannerTarget('charger')}
-                  className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-slate-50 px-3 py-2.5 text-xs font-bold text-slate-800 transition hover:bg-slate-100"
+                  onClick={() => setIsFormOpen(false)}
+                  className="inline-flex min-h-[44px] items-center justify-center rounded-2xl border border-slate-300 bg-white px-5 py-2.5 text-sm font-bold text-slate-800 transition hover:bg-slate-50"
                 >
-                  <QrCode className="h-4 w-4" aria-hidden="true" />
-                  QR
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={submitting || Boolean(chromeConflict) || Boolean(chargerConflict)}
+                  className={`inline-flex min-h-[44px] items-center gap-2 rounded-2xl px-6 py-3 text-sm font-extrabold text-white shadow-md transition active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-50 ${
+                    mode === 'fixed'
+                      ? 'bg-anglo-navy hover:bg-anglo-blue'
+                      : 'bg-anglo-red hover:bg-anglo-redHover'
+                  }`}
+                >
+                  <UserCheck className="h-4 w-4" aria-hidden="true" />
+                  {submitting
+                    ? 'Salvando...'
+                    : mode === 'fixed'
+                      ? 'Registrar Entrega de Kit Fixo'
+                      : 'Registrar Empréstimo Reserva'}
                 </button>
               </div>
-              {chargerConflict && (
-                <div className="mt-1.5 rounded-xl border border-rose-300 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-800">
-                  Alerta: Carregador {chargerConflict.eq.code} já está em uso
-                  {chargerConflict.holder
-                    ? ` (${chargerConflict.holder.borrowerName})`
-                    : ''}
-                  !
-                </div>
-              )}
             </div>
-
-            <div>
-              <label
-                htmlFor="delivery-borrower-name"
-                className="mb-1.5 block text-xs font-bold text-slate-800"
-              >
-                Nome da Pessoa <span className="text-anglo-red">*</span>
-              </label>
-              <input
-                id="delivery-borrower-name"
-                name="borrowerName"
-                type="text"
-                required
-                value={borrowerName}
-                onChange={(e) => setBorrowerName(e.target.value)}
-                placeholder="Nome completo do aluno ou servidor"
-                className="min-h-[44px] w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-500 focus:border-anglo-blue focus:outline-none focus:ring-2 focus:ring-anglo-blue/20"
-              />
-            </div>
-          </div>
-
-          {/* Campos Opcionais */}
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-            <div>
-              <label
-                htmlFor="delivery-profile"
-                className="mb-1.5 block text-xs font-semibold text-slate-700"
-              >
-                Perfil (opcional)
-              </label>
-              <select
-                id="delivery-profile"
-                name="profile"
-                value={profile}
-                onChange={(e) => setProfile(e.target.value as ProfileType)}
-                className="min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:border-anglo-blue focus:outline-none"
-              >
-                <option value="">Informar depois...</option>
-                <option value="student">Aluno</option>
-                <option value="staff">Funcionário / Professor</option>
-              </select>
-            </div>
-
-            <div>
-              <label
-                htmlFor="delivery-ra"
-                className="mb-1.5 block text-xs font-semibold text-slate-700"
-              >
-                RA (opcional)
-              </label>
-              <input
-                id="delivery-ra"
-                name="ra"
-                type="text"
-                value={ra}
-                onChange={(e) => setRa(e.target.value)}
-                placeholder="Ex: 20260142"
-                className="min-h-[44px] w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-500 focus:border-anglo-blue focus:outline-none"
-              />
-            </div>
-
-            <div>
-              <label
-                htmlFor="delivery-class-sector"
-                className="mb-1.5 block text-xs font-semibold text-slate-700"
-              >
-                Turma ou Cargo/Setor (opcional)
-              </label>
-              <input
-                id="delivery-class-sector"
-                name="classOrSector"
-                type="text"
-                value={classOrSector}
-                onChange={(e) => setClassOrSector(e.target.value)}
-                placeholder="Ex: 9º Ano B ou Coordenação"
-                className="min-h-[44px] w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-500 focus:border-anglo-blue focus:outline-none"
-              />
-            </div>
-          </div>
-
-          <div>
-            <label
-              htmlFor="delivery-notes"
-              className="mb-1.5 block text-xs font-semibold text-slate-700"
-            >
-              Observações (opcional)
-            </label>
-            <textarea
-              id="delivery-notes"
-              name="notes"
-              rows={2}
-              value={notes}
-              onChange={(e) => setNotes(e.target.value)}
-              placeholder="Avarias prévias, detalhes da entrega, capa protetora, etc."
-              className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-500 focus:border-anglo-blue focus:outline-none"
-            />
-          </div>
-
-          <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-            <PhotoCapture value={photoDataUrl} onChange={setPhotoDataUrl} />
-            <SignaturePad value={signatureDataUrl} onChange={setSignatureDataUrl} />
-          </div>
-
-          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-4">
-            <p className="text-xs text-slate-500">
-              Campos vazios ganham tags discretas (ex.: <em>Falta RA</em>,{' '}
-              <em>Falta Assinatura</em>) para completar depois.
-            </p>
-            <button
-              type="submit"
-              disabled={submitting || Boolean(chromeConflict) || Boolean(chargerConflict)}
-              className={`inline-flex items-center gap-2 rounded-2xl px-6 py-3 text-sm font-extrabold text-white shadow-md transition active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-50 ${
-                mode === 'fixed'
-                  ? 'bg-anglo-navy hover:bg-anglo-blue'
-                  : 'bg-anglo-red hover:bg-anglo-redHover'
-              }`}
-            >
-              <UserCheck className="h-4 w-4" aria-hidden="true" />
-              {submitting
-                ? 'Salvando...'
-                : mode === 'fixed'
-                  ? 'Registrar Entrega de Kit Fixo'
-                  : 'Registrar Empréstimo Reserva'}
-            </button>
-          </div>
-        </form>
-      </section>
+          </form>
+        </section>
+      )}
 
       {/* Lista dos vínculos ativos */}
       <section className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
@@ -618,7 +724,7 @@ export const DeliveryFormView: React.FC<DeliveryFormViewProps> = ({
                 ? 'Kits Fixos Ativos (Alunos e Funcionários)'
                 : 'Empréstimos Reserva em Andamento'}
             </h3>
-            <p className="text-xs text-slate-500">
+            <p className="text-xs text-slate-600">
               {activeList.length} registro(s) exibido(s)
             </p>
           </div>
@@ -637,7 +743,7 @@ export const DeliveryFormView: React.FC<DeliveryFormViewProps> = ({
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
                 placeholder="Buscar nome, RA, turma ou código..."
-                className="min-h-[44px] w-full rounded-xl border border-slate-300 py-2.5 pl-9 pr-3 text-xs text-slate-900 placeholder:text-slate-500 focus:border-anglo-blue focus:outline-none"
+                className="min-h-[44px] w-full rounded-xl border border-slate-300 py-2.5 pl-9 pr-3 text-xs text-slate-900 placeholder:text-slate-500 focus:border-anglo-blue focus:outline-none focus:ring-2 focus:ring-anglo-blue/20"
               />
             </div>
 
@@ -684,11 +790,11 @@ export const DeliveryFormView: React.FC<DeliveryFormViewProps> = ({
                           onClick={() => eq && onOpenEquipment(eq)}
                           className="inline-flex min-h-[44px] items-center rounded-xl bg-anglo-navy px-3 py-2 font-mono text-xs font-bold text-white hover:bg-anglo-blue"
                         >
-                          Chrome {formatCode3(asg.equipmentId)}
+                          Chromebook {extractEquipmentCode(asg.equipmentId)}
                         </button>
                         {asg.chargerId && (
                           <span className="rounded-lg border border-slate-200 bg-slate-100 px-2 py-0.5 font-mono text-xs font-semibold text-slate-700">
-                            Carregador {formatCode3(asg.chargerId)}
+                            Carregador {extractEquipmentCode(asg.chargerId)}
                           </span>
                         )}
                         {eq && (
@@ -798,7 +904,7 @@ export const DeliveryFormView: React.FC<DeliveryFormViewProps> = ({
           scannerTarget === 'charger'
             ? 'Ler QR Code do Carregador'
             : scannerTarget === 'linkedFixed'
-              ? 'Ler QR Code do Chrome Fixo'
+              ? 'Ler QR Code do Chromebook Fixo'
               : 'Ler QR Code do Chromebook'
         }
         onClose={() => setScannerTarget(null)}

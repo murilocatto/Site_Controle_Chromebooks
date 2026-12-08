@@ -47,7 +47,7 @@ export function mapRemoteRowToEquipment(row: RemoteEquipmentRow): Equipment {
     model:
       modelMatch?.[1]?.trim() ||
       (row.type === 'chromebook' ? 'Chromebook Escolar' : 'Carregador USB-C'),
-    serialNumber: `ANGLO-${row.tag}`,
+    serialNumber: row.code,
     currentAssignmentId: null,
     fixedOwnerAssignmentId: null,
     linkedReserveEquipmentId: null,
@@ -102,7 +102,7 @@ export async function createRemoteEquipment(
 
   if (error) {
     if (error.code === '23505') {
-      return { ok: false, error: `Etiqueta ${parsed.data.code} já cadastrada.` };
+      return { ok: false, error: `Código ${parsed.data.code} já cadastrado.` };
     }
     return { ok: false, error: 'Não foi possível cadastrar o equipamento no servidor.' };
   }
@@ -118,7 +118,9 @@ export async function batchCreateRemoteEquipments(
   if (!parsed.success) {
     return {
       ok: false,
-      error: parsed.error.issues[0]?.message ?? 'Intervalo inválido (permitido apenas 001 a 500).',
+      error:
+        parsed.error.issues[0]?.message ??
+        'Informe um intervalo inteiro positivo válido (máximo de 500 itens por lote).',
     };
   }
 

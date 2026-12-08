@@ -462,6 +462,7 @@ function AuthenticatedWorkspace({
 
         {view === 'fixed' && (
           <DeliveryFormView
+            key="fixed"
             mode="fixed"
             equipments={store.equipments}
             assignments={store.assignments}
@@ -476,6 +477,7 @@ function AuthenticatedWorkspace({
 
         {view === 'reserve' && (
           <DeliveryFormView
+            key="reserve"
             mode="reserve"
             equipments={store.equipments}
             assignments={store.assignments}

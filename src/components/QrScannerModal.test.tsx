@@ -84,7 +84,7 @@ describe('QrScannerModal', () => {
     expect(stopSpy).toHaveBeenCalledTimes(1);
   });
 
-  it('blocks invalid manual tag submission and preserves detected prefix when valid', async () => {
+  it('blocks invalid manual code submission and accepts free alphanumeric or prefixed codes', async () => {
     const user = userEvent.setup();
     startSpy.mockResolvedValue(undefined);
     const onDetected = vi.fn();
@@ -92,19 +92,26 @@ describe('QrScannerModal', () => {
 
     render(<QrScannerModal open={true} onClose={onClose} onDetected={onDetected} />);
 
-    const input = screen.getByPlaceholderText(/CB-012/i);
+    const input = screen.getByPlaceholderText(/Digite o código do equipamento/i);
     await user.type(input, '-5');
     await user.click(screen.getByRole('button', { name: /^usar$/i }));
 
     expect(onDetected).not.toHaveBeenCalled();
     expect(onClose).not.toHaveBeenCalled();
-    expect(screen.getByText(/Etiqueta inválida/i)).toBeInTheDocument();
+    expect(screen.getByText(/Código inválido/i)).toBeInTheDocument();
 
     await user.clear(input);
-    await user.type(input, 'CAR-015');
+    await user.type(input, 'NXH8YAL001');
     await user.click(screen.getByRole('button', { name: /^usar$/i }));
 
-    expect(onDetected).toHaveBeenCalledWith('CAR-015');
+    expect(onDetected).toHaveBeenCalledWith('NXH8YAL001');
     expect(onClose).toHaveBeenCalledTimes(1);
+
+    await user.clear(input);
+    await user.type(input, 'CB-LAB1');
+    await user.click(screen.getByRole('button', { name: /^usar$/i }));
+
+    expect(onDetected).toHaveBeenCalledWith('CB-LAB1');
+    expect(onClose).toHaveBeenCalledTimes(2);
   });
 });
