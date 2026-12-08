@@ -50,7 +50,7 @@ export function useAuth() {
           hasAuthParams: false,
         }
   );
-  const initialRecovery = initialCallback.isRecovery || hasPendingRecoveryFlag();
+  const [initialRecovery] = useState(() => initialCallback.isRecovery || hasPendingRecoveryFlag());
 
   const [user, setUser] = useState<AuthenticatedStaffUser | null>(null);
   const [loading, setLoading] = useState(true);
@@ -267,16 +267,16 @@ export function useAuth() {
   );
 
   const cancelPasswordRecovery = useCallback(async () => {
-    clearPendingRecoveryFlag();
     syncSeqRef.current += 1;
     logoutSeqRef.current += 1;
+    const client = getSupabaseClient();
+    await signOutStaff(client).catch(() => {});
+    clearPendingRecoveryFlag();
     recoveryModeRef.current = false;
     setRecoveryMode(false);
     setUser(null);
     setAuthError(null);
     cleanAuthUrl();
-    const client = getSupabaseClient();
-    await signOutStaff(client).catch(() => {});
   }, []);
 
   const changePassword = useCallback(

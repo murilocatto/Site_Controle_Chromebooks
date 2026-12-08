@@ -130,7 +130,7 @@ const DeleteAssignmentDialog: React.FC<DeleteAssignmentDialogProps> = ({
                   <p className="text-xs font-extrabold text-slate-900">
                     Excluir só este empréstimo / registro
                   </p>
-                  <p className="text-[11px] text-slate-500">
+                  <p className="text-[11px] text-slate-600">
                     Remove a ficha desta pessoa e devolve {chromeLabel}
                     {chargerLabel ? ` e ${chargerLabel}` : ''} para Disponível.
                   </p>

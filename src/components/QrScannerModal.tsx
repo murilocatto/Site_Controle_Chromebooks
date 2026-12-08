@@ -185,32 +185,39 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
           </div>
 
           {errorMsg && (
-            <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+            <div
+              role="alert"
+              className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900"
+            >
               {errorMsg}
             </div>
           )}
 
-          <p className="text-center text-xs text-slate-500">
+          <p className="text-center text-xs text-slate-600">
             Aponte a câmera para o QR Code ou código de barras do equipamento.
           </p>
 
           <form onSubmit={handleManualSubmit} className="border-t border-slate-100 pt-3">
-            <label className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold text-slate-600">
-              <Keyboard className="h-3.5 w-3.5" />
+            <label
+              htmlFor="qr-manual-code-input"
+              className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold text-slate-600"
+            >
+              <Keyboard className="h-3.5 w-3.5" aria-hidden="true" />
               Ou digite o código do equipamento manualmente:
             </label>
             <div className="flex gap-2">
               <input
+                id="qr-manual-code-input"
                 type="text"
                 maxLength={40}
                 value={manualFallback}
                 onChange={(e) => setManualFallback(e.target.value)}
                 placeholder="Digite o código do equipamento"
-                className="flex-1 rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-anglo-blue focus:outline-none focus:ring-2 focus:ring-anglo-blue/20"
+                className="min-h-[44px] min-w-0 flex-1 rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-900 placeholder:text-slate-500 focus:border-anglo-blue focus:outline-none focus:ring-2 focus:ring-anglo-blue/20"
               />
               <button
                 type="submit"
-                className="min-h-[44px] rounded-xl bg-anglo-navy px-4 py-2 text-sm font-semibold text-white transition hover:bg-anglo-blue focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-anglo-navy"
+                className="min-h-[44px] shrink-0 rounded-xl bg-anglo-navy px-4 py-2 text-sm font-semibold text-white transition hover:bg-anglo-blue focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-anglo-navy"
               >
                 Usar
               </button>
