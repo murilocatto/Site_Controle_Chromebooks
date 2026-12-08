@@ -45,6 +45,15 @@ O servidor local sobe apenas em `http://127.0.0.1:5173`.
 | `pnpm build` | Compila produção e gera Service Worker PWA |
 | `pnpm preview` | Pré-visualiza o build de produção em `127.0.0.1` |
 
+## Deploy na Vercel
+
+1. Conecte este repositório privado na Vercel (preset `Vite`, configuração em [vercel.json](vercel.json)).
+2. Defina as variáveis de ambiente em **Project Settings > Environment Variables**:
+   - `VITE_SUPABASE_URL`
+   - `VITE_SUPABASE_ANON_KEY` (somente a Publishable key)
+   - `VITE_ALLOWED_ORIGINS` (URL de produção, ex.: `https://seu-projeto.vercel.app`)
+3. No Supabase em **Authentication > URL Configuration**, defina **Site URL** com a URL da Vercel e adicione `https://seu-projeto.vercel.app/` em **Redirect URLs**.
+
 ## Arquitetura e segurança
 
 - Arquitetura alvo: [docs/adr/0001-target-architecture.md](docs/adr/0001-target-architecture.md)
