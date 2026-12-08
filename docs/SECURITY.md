@@ -35,7 +35,7 @@ Documentação dos controles aplicados na versão `1.0.0` do Anglo ChromeControl
 
 ## Frontend, relatórios e modo offline
 
-- Cabeçalhos de segurança em [public/_headers](../public/_headers): `Content-Security-Policy` estrita (`script-src 'self'`), `Strict-Transport-Security`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff` e `Permissions-Policy`.
+- Cabeçalhos de segurança em [vercel.json](../vercel.json) (Vercel) e [public/_headers](../public/_headers) (Cloudflare Pages): `Content-Security-Policy` estrita (`script-src 'self'`, `media-src 'self' blob:`), `Strict-Transport-Security`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff` e `Permissions-Policy`; em [vercel.json](../vercel.json), `Cache-Control: no-cache, no-store, must-revalidate` para `/`, rotas SPA, `index.html`, `sw.js` e manifesto PWA.
 - Exportação `.xlsx` via `write-excel-file/browser` com `{ worker: false }` (compatível com a CSP) e sanitização contra CSV/Excel Formula Injection em todas as células; importação `.xlsx`/`.csv` sem dependências extras com limite de 5 MB por arquivo, 10 MB de XML descomprimido via streaming (`DecompressionStream`) contra ZIP-bombs e teto de 500 linhas por lote.
 - Exportação PDF via `jspdf@4.2.1` + `jspdf-autotable@5.0.9`; `pnpm audit --audit-level=high` encerra com 0 vulnerabilidades High/Critical.
 - Zero gravação de dados ou mídias em `localStorage`. Cache de metadados e fila offline (`sync_queue`) em IndexedDB, além do cache de URLs assinadas em memória, são zerados no logout manual e automático.
