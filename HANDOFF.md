@@ -6,11 +6,13 @@
 
 ## Decisões explícitas do usuário cumpridas
 1. **Sem login:** removida a tela de login/barreira de autenticação na entrada principal (`src/App.tsx`). A aplicação abre diretamente no painel `Resumo` (modo local IndexedDB sem exigir sessão; módulos de auth/MFA seguem no código e testados para eventual modo remoto).
-2. **Design, UI, UX e microcopy refeitos do zero (zero slop de IA):**
-   - Paleta neutra (`#FFFFFF`, rail `#F7F8FA`, bordas `1px solid #E5E7EB`, acento institucional Anglo Navy `#0F294A`).
-   - Desktop com barra lateral fixa (`240px`) de 5 seções (`Resumo`, `Kits fixos`, `Reservas`, `Inventário`, `Relatórios`) + utilitários no rodapé (`Desfazer último`, `Backup e dados`, `Privacidade (LGPD)`).
-   - Mobile com cabeçalho translúcido e barra de navegação inferior fixa de 5 abas (`>= 44px`).
-   - Zero cards aninhados, zero eyebrows em caixa alta, zero banners/CTAs redundantes, tabela densa no Inventário, faixas contínuas de métricas (`divide-x`), listas com divisores `1px` (`divide-y`) e textos diretos em português.
+2. **Design, UI, UX, Dark Mode e funcionalidades operacionais refeitos do zero (zero slop de IA):**
+   - **Tema Claro / Sistema / Escuro** persistido (`src/shared/theme/useTheme.ts`), inicializado sem script inline (CSP `script-src 'self'`), cobrindo toda a interface, tabelas, formulários e modais.
+   - **Busca rápida / Paleta de comandos (`Ctrl+K` / `⌘K`)** (`src/components/CommandPalette.tsx`) buscando equipamentos (código, série, WMAC), pessoas (nome, RA, turma) e ações rápidas por teclado.
+   - **Balcão rápido por código ou QR no `Resumo`** com status ao vivo e ações diretas em 1 clique (pré-preenchendo o formulário de entrega).
+   - **Painel `Resumo` operacional em 2 colunas:** barra visual proporcional de saúde da frota, saldo de carregadores livres, trocas em andamento, cadastros pendentes com botão `Completar` direto, linha do tempo das últimas movimentações e resumo por turma/setor.
+   - **Inventário ordenável** (`Código`, `Status`, `Responsável`) com ações rápidas inline na linha (`Emprestar`, `Devolver`, `Liberar`).
+   - Desktop com barra lateral fixa (`256px`) e mobile com cabeçalho translúcido (busca + alternador de tema + backup) e barra inferior fixa de 5 abas (`>= 44px`).
 3. **Preview ativo:** servidor `vite preview` rodando em `http://127.0.0.1:4173/` com aba aberta no painel Preview do T3 Code.
 
 ## Principais entregas técnicas

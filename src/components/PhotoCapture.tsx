@@ -137,8 +137,8 @@ export const PhotoCapture: React.FC<PhotoCaptureProps> = ({
   return (
     <div className="space-y-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="flex items-center gap-1.5 text-sm font-semibold text-slate-700">
-          <Camera className="h-4 w-4 text-anglo-blue" aria-hidden="true" />
+        <p className="flex items-center gap-1.5 text-sm font-medium text-slate-700 dark:text-slate-200">
+          <Camera className="h-4 w-4 text-anglo-primary dark:text-blue-400" aria-hidden="true" />
           Foto na Entrega (opcional, pode salvar sem foto)
         </p>
         {value && (
@@ -147,7 +147,7 @@ export const PhotoCapture: React.FC<PhotoCaptureProps> = ({
             disabled={disabled}
             onClick={() => onChange(null)}
             aria-label="Remover foto"
-            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-800 transition hover:bg-rose-100 disabled:opacity-50"
+            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-800 transition hover:bg-rose-100 disabled:opacity-50 dark:border-rose-800/60 dark:bg-rose-950/50 dark:text-rose-300 dark:hover:bg-rose-950"
           >
             <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
             Remover foto
@@ -211,30 +211,30 @@ export const PhotoCapture: React.FC<PhotoCaptureProps> = ({
         <div
           role="status"
           aria-live="polite"
-          className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-dashed border-slate-300 bg-slate-50 p-3"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-dashed border-slate-300 bg-slate-50 p-3 dark:border-slate-700 dark:bg-slate-900/60"
         >
-          <span className="text-xs font-medium text-slate-600">Abrindo câmera…</span>
+          <span className="text-xs font-medium text-slate-600 dark:text-slate-400">Abrindo câmera…</span>
           <button
             type="button"
             onClick={stopStream}
             aria-label="Cancelar abertura da câmera"
-            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-slate-700 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-600"
+            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg bg-slate-700 px-4 py-2 text-xs font-medium text-white hover:bg-slate-600"
           >
             <X className="h-4 w-4" aria-hidden="true" />
             Cancelar
           </button>
         </div>
       ) : value ? (
-        <div className="flex items-center gap-3 rounded-2xl border border-slate-200 bg-slate-50 p-3">
+        <div className="flex items-center gap-3 rounded-xl border border-slate-200 bg-slate-50 p-3 dark:border-slate-700 dark:bg-slate-900/60">
           <img
             src={value}
             alt="Foto capturada na entrega"
             width={96}
             height={96}
-            className="h-24 w-24 rounded-xl border border-slate-200 object-cover"
+            className="h-24 w-24 rounded-lg border border-slate-200 object-cover dark:border-slate-700"
           />
           <div className="flex flex-col gap-2">
-            <span className="text-xs font-semibold text-emerald-700">
+            <span className="text-xs font-medium text-emerald-700 dark:text-emerald-400">
               Foto anexada ao registro
             </span>
             <div className="flex flex-wrap gap-2">
@@ -243,7 +243,7 @@ export const PhotoCapture: React.FC<PhotoCaptureProps> = ({
                 disabled={disabled || busy}
                 onClick={handleOpenLiveCamera}
                 aria-label="Tirar nova foto com a câmera"
-                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
               >
                 <Video className="h-3.5 w-3.5" aria-hidden="true" />
                 Nova foto
@@ -253,7 +253,7 @@ export const PhotoCapture: React.FC<PhotoCaptureProps> = ({
                 disabled={disabled || busy}
                 onClick={() => galleryInputRef.current?.click()}
                 aria-label="Trocar foto pela galeria"
-                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
               >
                 <ImagePlus className="h-3.5 w-3.5" aria-hidden="true" />
                 Trocar pela galeria
@@ -262,13 +262,13 @@ export const PhotoCapture: React.FC<PhotoCaptureProps> = ({
           </div>
         </div>
       ) : (
-        <div className="flex flex-wrap gap-2 rounded-2xl border border-dashed border-slate-300 bg-slate-50 p-3">
+        <div className="flex flex-wrap gap-2 rounded-xl border border-dashed border-slate-300 bg-slate-50 p-3 dark:border-slate-700 dark:bg-slate-900/60">
           <button
             type="button"
             disabled={disabled || busy}
             onClick={handleOpenLiveCamera}
             aria-label="Abrir câmera"
-            className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-anglo-navy px-4 py-2.5 text-xs font-semibold text-white transition hover:bg-anglo-blue disabled:opacity-50"
+            className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-anglo-navy px-4 py-2.5 text-xs font-medium text-white transition hover:bg-anglo-blue disabled:opacity-50 dark:bg-blue-600 dark:hover:bg-blue-500"
           >
             <Camera className="h-4 w-4" aria-hidden="true" />
             Abrir Câmera
@@ -278,7 +278,7 @@ export const PhotoCapture: React.FC<PhotoCaptureProps> = ({
             disabled={disabled || busy}
             onClick={() => galleryInputRef.current?.click()}
             aria-label="Enviar foto da galeria"
-            className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-xs font-semibold text-slate-700 transition-colors duration-150 hover:bg-slate-100 active:scale-[0.98] disabled:opacity-50"
+            className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-xs font-medium text-slate-700 transition-colors duration-150 hover:bg-slate-100 active:scale-[0.98] disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
           >
             <ImagePlus className="h-4 w-4" aria-hidden="true" />
             {busy ? 'Processando…' : 'Enviar da Galeria'}
@@ -289,7 +289,7 @@ export const PhotoCapture: React.FC<PhotoCaptureProps> = ({
       {cameraError && (
         <p
           role="alert"
-          className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800"
+          className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:border-amber-800/60 dark:bg-amber-950/50 dark:text-amber-300"
         >
           {cameraError}
         </p>

@@ -5,6 +5,11 @@ Todas as mudanças relevantes deste projeto seguem o formato Keep a Changelog e 
 ## [2.0.0] - 2026-12-08
 
 ### Adicionado
+- **Dark Mode completo (`Claro` / `Sistema` / `Escuro`)** em toda a aplicação, tabelas, formulários e modais (`useTheme.ts`, inicialização sem flash compatível com CSP `script-src 'self'`, `SignaturePad` com área de assinatura preservada em papel claro para exportação PDF).
+- **Paleta de Comandos global (`Ctrl+K` / `⌘K`)** (`CommandPalette.tsx`): busca instantânea de equipamentos por código/série/WMAC, pessoas por nome/RA/turma e atalhos operacionais com navegação completa por teclado.
+- **Balcão rápido de código/QR no `Resumo`**: consulta instantânea com ações em 1 clique (entregar fixo ou reserva já pré-preenchido, devolver agora, termo de devolução, finalizar manutenção ou abrir ficha).
+- **Saúde da frota e atividade recente no `Resumo`**: barra proporcional visual da frota, percentual em uso, saldo de carregadores livres, linha do tempo das últimas movimentações, ranking de turmas ativas e botão `Completar` direto nos cadastros pendentes.
+- **Inventário ordenável com ações rápidas na linha**: ordenação por Código, Status e Responsável + ações inline (`Emprestar`, `Devolver`, `Liberar`) sem abrir modal.
 - Migration [0009_hardening_indexes_and_rpcs.sql](supabase/migrations/0009_hardening_indexes_and_rpcs.sql) e rollback [0009_hardening_indexes_and_rpcs.down.sql](supabase/rollbacks/0009_hardening_indexes_and_rpcs.down.sql): RPC `create_equipment`, índices parciais de desempenho (`idx_assignments_active_mode_delivered`, `idx_equipments_active_type_status`, `idx_audit_logs_created_at_desc`, `idx_assignments_return_condition`) e hardening adicional de `deliver_equipment`/`update_assignment_details`.
 - Primitivas compartilhadas de UI e acessibilidade: `Modal` (com focus trap síncrono, Escape e `inert`), `ConfirmDialog` (substituindo todos os `window.confirm`), `Toast`, `WorkspaceSkeleton`, `PrivacyNoticeModal` e `PasswordInput`.
 - Serviço de MFA TOTP (`mfaService.ts`), logger estruturado com redação automática de PII (`securityLogger.ts`) e pipeline de CI/CD + hooks (`.github/workflows/ci.yml`, `lefthook.yml`).

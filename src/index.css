@@ -10,16 +10,16 @@
   --anglo-red: #be123c;
   --anglo-red-hover: #9f1239;
 
-  /* Quiet neutral layers */
-  --surface-page: #ffffff;
-  --surface-rail: #f7f8fa;
-  --surface-hover: #f3f4f6;
-  --surface-subtle: #f9fafb;
-  --border-subtle: #e5e7eb;
-  --border-strong: #d1d5db;
-  --ink-primary: #111827;
-  --ink-secondary: #4b5563;
-  --ink-muted: #6b7280;
+  /* Light neutral layers — subtle depth, never bare wireframe */
+  --surface-page: #f8fafc;
+  --surface-card: #ffffff;
+  --surface-rail: #f1f5f9;
+  --surface-hover: #f1f5f9;
+  --border-subtle: #e2e8f0;
+  --border-strong: #cbd5e1;
+  --ink-primary: #0f172a;
+  --ink-secondary: #475569;
+  --ink-muted: #64748b;
 
   /* Motion */
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
@@ -27,14 +27,31 @@
   --duration-base: 200ms;
 }
 
+.dark {
+  --surface-page: #0b1120;
+  --surface-card: #111827;
+  --surface-rail: #0d1424;
+  --surface-hover: #1e293b;
+  --border-subtle: #1e293b;
+  --border-strong: #334155;
+  --ink-primary: #f1f5f9;
+  --ink-secondary: #94a3b8;
+  --ink-muted: #64748b;
+  --anglo-primary: #3b82f6;
+}
+
 @layer base {
   html {
     overflow-x: clip;
     -webkit-tap-highlight-color: transparent;
-    accent-color: var(--anglo-navy);
+    accent-color: var(--anglo-primary);
     scrollbar-width: thin;
-    scrollbar-color: #d1d5db transparent;
+    scrollbar-color: #cbd5e1 transparent;
     font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
+  }
+
+  html.dark {
+    scrollbar-color: #334155 transparent;
   }
 
   body {
@@ -45,6 +62,12 @@
     color: var(--ink-primary);
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
+  }
+
+  html.theme-switching *,
+  html.theme-switching *::before,
+  html.theme-switching *::after {
+    transition: none !important;
   }
 
   h1,
@@ -69,6 +92,49 @@
   ::selection {
     background-color: #dbeafe;
     color: #0f294a;
+  }
+
+  .dark ::selection {
+    background-color: #1d4ed8;
+    color: #ffffff;
+  }
+
+  /* Garante contraste consistente em campos e caixas de modais secundários no tema escuro */
+  .dark [role='dialog'] input:not([type='checkbox']):not([type='radio']):not([type='file']),
+  .dark [role='dialog'] select,
+  .dark [role='dialog'] textarea {
+    background-color: #0f172a;
+    border-color: #334155;
+    color: #f1f5f9;
+  }
+
+  .dark [role='dialog'] .bg-slate-50,
+  .dark [role='dialog'] .bg-slate-50\/70 {
+    background-color: rgba(15, 23, 42, 0.7);
+    border-color: #1e293b;
+  }
+
+  .dark [role='dialog'] .bg-white:not(.signature-paper) {
+    background-color: #111827;
+    border-color: #334155;
+    color: #f1f5f9;
+  }
+
+  .dark [role='dialog'] .text-slate-900,
+  .dark [role='dialog'] .text-slate-800,
+  .dark [role='dialog'] .text-anglo-navy {
+    color: #f1f5f9;
+  }
+
+  .dark [role='dialog'] .text-slate-700,
+  .dark [role='dialog'] .text-slate-600 {
+    color: #cbd5e1;
+  }
+
+  .dark [role='dialog'] .border-slate-200,
+  .dark [role='dialog'] .border-slate-300,
+  .dark [role='dialog'] .border-slate-100 {
+    border-color: #334155;
   }
 
   :where(button, a, input, select, textarea, summary, [tabindex]):focus-visible {
@@ -109,9 +175,15 @@
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: #d1d5db;
+  background: #cbd5e1;
   border-radius: 9999px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #9ca3af;
+  background: #94a3b8;
+}
+.dark ::-webkit-scrollbar-thumb {
+  background: #334155;
+}
+.dark ::-webkit-scrollbar-thumb:hover {
+  background: #475569;
 }

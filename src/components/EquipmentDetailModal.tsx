@@ -376,7 +376,7 @@ export const EquipmentDetailModal: React.FC<EquipmentDetailModalProps> = ({
         onClose={onClose}
         title={
           <span className="inline-flex flex-wrap items-center gap-2">
-            <span className="rounded border border-slate-200 bg-slate-100 px-2 py-0.5 font-mono text-xs font-semibold tabular-nums text-slate-900">
+            <span className="rounded border border-slate-200 bg-slate-100 px-2 py-0.5 font-mono text-xs font-semibold tabular-nums text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100">
               {equipment.code}
             </span>
             <span className="truncate">{getEquipmentLabel(equipment)}</span>
@@ -400,7 +400,7 @@ export const EquipmentDetailModal: React.FC<EquipmentDetailModalProps> = ({
       >
         <div className="space-y-6">
           {/* Status + Botões de Ação */}
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 bg-slate-50/70 px-4 py-3">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 bg-slate-50/70 px-4 py-3 dark:border-slate-800 dark:bg-slate-950/60">
             <div className="flex flex-wrap items-center gap-2.5">
               <span
                 className={`rounded border px-2 py-0.5 text-xs font-medium ${getStatusBadgeClasses(
@@ -409,7 +409,7 @@ export const EquipmentDetailModal: React.FC<EquipmentDetailModalProps> = ({
               >
                 {getStatusLabel(equipment.status)}
               </span>
-              <span className="text-xs tabular-nums text-slate-500">
+              <span className="text-xs tabular-nums text-slate-500 dark:text-slate-400">
                 Atualizado em {formatDateTimeBR(equipment.updatedAt)}
               </span>
             </div>
@@ -702,10 +702,10 @@ export const EquipmentDetailModal: React.FC<EquipmentDetailModalProps> = ({
           {/* Dados do Responsável */}
           <div className="space-y-4">
             {activeAssignment ? (
-              <div className="rounded-2xl border border-slate-200 bg-white p-4">
+              <div className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-950/50">
                 <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-2">
-                    <h3 className="text-sm font-extrabold text-anglo-navy">
+                    <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
                       Responsável Atual / Vínculo
                     </h3>
                     <IncompleteTags tags={tags} />
@@ -794,10 +794,10 @@ export const EquipmentDetailModal: React.FC<EquipmentDetailModalProps> = ({
                 )}
               </div>
             ) : (
-              <div className="rounded-2xl border border-dashed border-slate-300 bg-slate-50 p-6 text-center text-xs text-slate-600">
+              <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50 p-6 text-center text-xs text-slate-600 dark:border-slate-700 dark:bg-slate-950/40 dark:text-slate-400">
                 Este equipamento está sem vínculo ativo no momento.
                 {equipment.notes ? (
-                  <p className="mt-2 text-slate-700">
+                  <p className="mt-2 text-slate-700 dark:text-slate-300">
                     <strong>Obs.:</strong> {equipment.notes}
                   </p>
                 ) : null}
@@ -1009,26 +1009,28 @@ export const EquipmentDetailModal: React.FC<EquipmentDetailModalProps> = ({
 
           {/* Histórico */}
           <div>
-            <h3 className="mb-2.5 flex items-center gap-2 text-sm font-extrabold text-slate-900">
-              <History className="h-4 w-4 text-anglo-primary" aria-hidden="true" />
+            <h3 className="mb-2.5 flex items-center gap-2 text-sm font-semibold text-slate-900 dark:text-slate-100">
+              <History className="h-4 w-4 text-anglo-primary dark:text-blue-400" aria-hidden="true" />
               Histórico de Movimentações
             </h3>
             {itemHistory.length === 0 ? (
-              <p className="rounded-xl border border-slate-200 py-4 text-center text-xs text-slate-600">
+              <p className="rounded-xl border border-slate-200 py-4 text-center text-xs text-slate-600 dark:border-slate-800 dark:text-slate-400">
                 Nenhuma movimentação registrada ainda.
               </p>
             ) : (
-              <div className="divide-y divide-slate-100 rounded-2xl border border-slate-200">
+              <div className="divide-y divide-slate-100 rounded-xl border border-slate-200 dark:divide-slate-800 dark:border-slate-800">
                 {itemHistory.map((h) => (
                   <div
                     key={h.id}
                     className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-xs"
                   >
                     <div>
-                      <p className="font-semibold text-slate-800">{h.details}</p>
-                      <p className="text-[11px] text-slate-600">Operador: {h.operator}</p>
+                      <p className="font-medium text-slate-800 dark:text-slate-200">{h.details}</p>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                        Operador: {h.operator}
+                      </p>
                     </div>
-                    <span className="font-mono text-[11px] tabular-nums text-slate-600">
+                    <span className="font-mono text-[11px] tabular-nums text-slate-500 dark:text-slate-400">
                       {formatDateTimeBR(h.timestamp)}
                     </span>
                   </div>

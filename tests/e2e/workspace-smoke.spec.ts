@@ -177,8 +177,50 @@ test.describe('Anglo ChromeControl — Full Direct-Access E2E Smoke & Visual QA'
     // Return to Resumo
     await nav.getByRole('button', { name: /Resumo/i }).click();
     await expect(page.getByRole('heading', { name: 'Resumo' })).toBeVisible();
-    await assertNoOverflow(page, 'dashboard-final');
-    await saveShot(page, project, '11-dashboard-after-flows.png');
+
+    // 7. Test Balcão Rápido lookup on Resumo
+    const quickInput = page.getByLabel(/Consulta rápida por código/i);
+    await quickInput.fill('010');
+    await expect(page.getByText('Chromebook 010', { exact: true })).toBeVisible();
+    await quickInput.fill('');
+
+    // 8. Test Dark Mode toggle + Command Palette (Ctrl+K) + capture Dark Mode screenshots
+    if (isMobile) {
+      await page.getByRole('button', { name: /Ativar tema escuro/i }).click();
+    } else {
+      await page.getByRole('button', { name: /^Escuro$/i }).click();
+    }
+    await expect
+      .poll(() => page.evaluate(() => document.documentElement.classList.contains('dark')))
+      .toBe(true);
+    await assertNoOverflow(page, 'dashboard-dark');
+    await saveShot(page, project, '11-dashboard-dark.png');
+
+    // Open Command Palette and search for Chromebook 001
+    if (isMobile) {
+      await page.getByRole('button', { name: /Abrir busca rápida/i }).click();
+    } else {
+      await page.getByRole('button', { name: /Abrir busca rápida e comandos/i }).click();
+    }
+    const paletteDialog = page.getByRole('dialog', { name: /Busca rápida e comandos/i });
+    await expect(paletteDialog).toBeVisible();
+    await paletteDialog.getByLabel(/Buscar equipamento, pessoa ou ação/i).fill('001');
+    await expect(paletteDialog.getByText(/Chromebook 001/i).first()).toBeVisible();
+    await saveShot(page, project, '12-command-palette-dark.png');
+    await page.keyboard.press('Escape');
+    await expect(paletteDialog).toHaveCount(0);
+
+    // Dark Mode Inventário screenshot
+    await nav.getByRole('button', { name: /Inventário/i }).click();
+    await expect(page.getByRole('heading', { name: 'Inventário' })).toBeVisible();
+    await assertNoOverflow(page, 'inventario-dark');
+    await saveShot(page, project, '13-inventario-dark.png');
+
+    // Dark Mode Relatórios screenshot
+    await nav.getByRole('button', { name: /Relatórios/i }).click();
+    await expect(page.getByRole('heading', { name: 'Relatórios' })).toBeVisible();
+    await assertNoOverflow(page, 'relatorios-dark');
+    await saveShot(page, project, '14-relatorios-dark.png');
 
     expect(consoleErrors).toEqual([]);
     expect(pageErrors).toEqual([]);
