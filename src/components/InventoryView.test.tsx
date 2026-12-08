@@ -142,4 +142,99 @@ describe('InventoryView', () => {
 
     expect(onCreateSingle).toHaveBeenCalledWith('chromebook', '5CD2410KLM', '', '', '');
   });
+
+  it('shows WMAC input only for chromebooks and passes it when filled', async () => {
+    const user = userEvent.setup();
+    const onCreateSingle = vi.fn(() => ({ ok: true }));
+
+    render(
+      <InventoryView
+        equipments={sampleEquipments}
+        assignments={[]}
+        canDelete={false}
+        onOpenEquipment={vi.fn()}
+        onBatchCreate={vi.fn(() => ({ created: 0, skipped: 0 }))}
+        onCreateSingle={onCreateSingle}
+        onDeleteEquipments={vi.fn()}
+      />
+    );
+
+    await user.click(screen.getByRole('button', { name: /novo equipamento/i }));
+    const wmacInput = screen.getByLabelText(/endereço mac \(wmac\)/i);
+    expect(wmacInput).toBeInTheDocument();
+
+    await user.selectOptions(screen.getByLabelText(/^tipo$/i), 'charger');
+    expect(screen.queryByLabelText(/endereço mac \(wmac\)/i)).not.toBeInTheDocument();
+
+    await user.selectOptions(screen.getByLabelText(/^tipo$/i), 'chromebook');
+    await user.type(screen.getByPlaceholderText('Código ou leia o QR'), '5CD2410KLM');
+    await user.type(screen.getByLabelText(/endereço mac \(wmac\)/i), 'AA:BB:CC:DD:EE:FF');
+    await user.click(screen.getByRole('button', { name: /salvar equipamento/i }));
+
+    expect(onCreateSingle).toHaveBeenCalledWith(
+      'chromebook',
+      '5CD2410KLM',
+      '',
+      '',
+      '',
+      'AA:BB:CC:DD:EE:FF'
+    );
+  });
+
+  it('imports equipments from uploaded .csv spreadsheet with preview and normalized WMAC', async () => {
+    const user = userEvent.setup();
+    const onImportEquipments = vi.fn().mockResolvedValue({
+      ok: true,
+      created: 1,
+      skipped: 0,
+    });
+
+    render(
+      <InventoryView
+        equipments={sampleEquipments}
+        assignments={[]}
+        canDelete={false}
+        onOpenEquipment={vi.fn()}
+        onBatchCreate={vi.fn(() => ({ created: 0, skipped: 0 }))}
+        onCreateSingle={vi.fn(() => ({ ok: true }))}
+        onImportEquipments={onImportEquipments}
+        onDeleteEquipments={vi.fn()}
+      />
+    );
+
+    await user.click(screen.getByRole('button', { name: /importar planilha/i }));
+    expect(
+      screen.getByRole('dialog', { name: /importar equipamentos/i })
+    ).toBeInTheDocument();
+
+    const csvContent = [
+      'Tipo;Codigo;Modelo;WMAC;Observacoes',
+      'Chromebook;nxh8yal010;Acer C733;aa:bb:cc:11:22:33;Sala 2',
+    ].join('\n');
+    const file = new File([csvContent], 'equipamentos.csv', { type: 'text/csv' });
+
+    const fileInput = screen.getByLabelText(/arquivo da planilha/i);
+    await user.upload(fileInput, file);
+
+    expect(
+      await screen.findByText(/1 equipamento\(s\) válido\(s\) pronto\(s\) para importar/i)
+    ).toBeInTheDocument();
+    expect(screen.getByText(/NXH8YAL010/)).toBeInTheDocument();
+    expect(screen.getByText(/AA:BB:CC:11:22:33/)).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /confirmar importação \(1\)/i }));
+
+    expect(onImportEquipments).toHaveBeenCalledWith([
+      {
+        type: 'chromebook',
+        code: 'NXH8YAL010',
+        model: 'Acer C733',
+        wmac: 'AA:BB:CC:11:22:33',
+        notes: 'Sala 2',
+      },
+    ]);
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      '1 equipamento(s) criado(s), 0 já existente(s) ignorado(s).'
+    );
+  });
 });

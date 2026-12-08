@@ -21,6 +21,7 @@ import {
   returnRemoteEquipment,
   sendRemoteToMaintenance,
   softDeleteRemoteAssignment,
+  softDeleteReturnedRemoteAssignments,
   updateRemoteAssignmentDetails,
   type HydratedAssignment,
 } from '../features/deliveries/deliveryRepository';
@@ -37,9 +38,11 @@ import { removeEquipmentsReleasingLinks } from '../features/inventory/inventoryD
 import {
   batchCreateRemoteEquipments,
   createRemoteEquipment,
+  importRemoteEquipmentsBatch,
   listRemoteEquipments,
   mapRemoteRowToEquipment,
   softDeleteRemoteEquipments,
+  updateRemoteEquipmentDetails,
 } from '../features/inventory/inventoryRepository';
 import { getSupabaseClient } from '../shared/lib/supabase';
 import type { AuthenticatedStaffUser } from '../shared/schemas/auth';
@@ -58,7 +61,9 @@ import {
   equipmentTypeSchema,
   isValidEquipmentCode,
   normalizeEquipmentCode,
+  updateEquipmentDetailsInputSchema,
 } from '../shared/schemas/inventory';
+import { MAX_IMPORT_ROWS, type EquipmentImportRow } from '../utils/spreadsheetImport';
 
 function parseManualEquipmentCode(raw: string): string {
   const norm = normalizeEquipmentCode(raw);
@@ -81,6 +86,15 @@ const backupEquipmentSchema = z.object({
   status: equipmentStatusSchema,
   model: z.string().max(100),
   serialNumber: z.string().max(80),
+  wmac: z
+    .string()
+    .max(40)
+    .refine(
+      (v) => v === '' || (!v.includes('..') && /^[A-Z0-9][A-Z0-9:._ -]{0,39}$/.test(v)),
+      'WMAC inválido.'
+    )
+    .optional()
+    .default(''),
   currentAssignmentId: z.string().max(100).nullable(),
   fixedOwnerAssignmentId: z.string().max(100).nullable(),
   linkedReserveEquipmentId: z.string().max(100).nullable(),
@@ -114,6 +128,7 @@ const backupAssignmentSchema = z.object({
     .enum(['', 'good', 'damaged', 'missing_charger', 'damaged_and_missing_charger'])
     .optional(),
   returnChargerReturned: z.boolean().nullable().optional(),
+  returnBoxReturned: z.boolean().nullable().optional(),
   returnNotes: z.string().max(500).optional(),
   returnContractAccepted: z.boolean().optional(),
   returnContractVersion: z.string().max(20).optional(),
@@ -700,7 +715,8 @@ export function useAppStore(user: AuthenticatedStaffUser) {
       rawCode: string,
       model: string,
       serialNumber: string,
-      notes: string
+      notes: string,
+      wmac = ''
     ): Promise<{ ok: boolean; equipment?: Equipment; error?: string }> => {
       const normalizedCode = normalizeEquipmentCode(rawCode);
       const parsed = createEquipmentInputSchema.safeParse({
@@ -708,6 +724,7 @@ export function useAppStore(user: AuthenticatedStaffUser) {
         code: normalizedCode,
         model,
         serialNumber,
+        wmac,
         notes,
       });
       if (!parsed.success) {
@@ -744,13 +761,14 @@ export function useAppStore(user: AuthenticatedStaffUser) {
         type,
         status: 'available',
         model:
-          model.trim() ||
+          parsed.data.model ||
           (type === 'chromebook' ? 'Chromebook Escolar' : 'Carregador USB-C'),
         serialNumber: serialNumber.trim() || code,
+        wmac: parsed.data.wmac,
         currentAssignmentId: null,
         fixedOwnerAssignmentId: null,
         linkedReserveEquipmentId: null,
-        notes: notes.trim(),
+        notes: parsed.data.notes,
         createdAt: now,
         updatedAt: now,
       };
@@ -768,6 +786,200 @@ export function useAppStore(user: AuthenticatedStaffUser) {
       });
 
       return { ok: true, equipment: created };
+    },
+    [state.equipments, commitWithUndo, operatorEmail, refreshRemoteState]
+  );
+
+  const updateEquipmentDetails = useCallback(
+    async (
+      equipmentId: string,
+      payload: { model: string; wmac: string; notes: string }
+    ): Promise<{ ok: boolean; error?: string; conflict?: boolean }> => {
+      const eq = state.equipments.find((e) => e.id === equipmentId);
+      const parsed = updateEquipmentDetailsInputSchema
+        .omit({ equipmentId: true, expectedVersion: true })
+        .safeParse({
+          model: payload.model,
+          wmac: eq?.type === 'charger' ? '' : payload.wmac,
+          notes: payload.notes,
+        });
+
+      if (!parsed.success) {
+        return {
+          ok: false,
+          error:
+            parsed.error.issues[0]?.message ??
+            'Dados inválidos para atualização do equipamento.',
+        };
+      }
+
+      const effectiveWmac = eq?.type === 'charger' ? '' : parsed.data.wmac;
+      const client = getSupabaseClient();
+      if (client) {
+        const eqUuid = await resolveRemoteEquipmentId(client, equipmentId);
+        if (!eqUuid) {
+          return { ok: false, error: 'Equipamento não encontrado no servidor.' };
+        }
+        const expectedVersion = remoteVersionByTagRef.current.get(equipmentId) ?? null;
+        const remoteRes = await updateRemoteEquipmentDetails(client, {
+          equipmentId: eqUuid,
+          model: parsed.data.model,
+          wmac: effectiveWmac,
+          notes: parsed.data.notes,
+          expectedVersion,
+        });
+        if (!remoteRes.ok) {
+          if (remoteRes.conflict) {
+            await refreshRemoteState(client);
+            return { ok: false, error: remoteRes.error, conflict: true };
+          }
+          return { ok: false, error: remoteRes.error };
+        }
+        await refreshRemoteState(client);
+        return { ok: true };
+      }
+
+      if (!eq) {
+        return { ok: false, error: 'Equipamento não encontrado.' };
+      }
+
+      const now = new Date().toISOString();
+      const nextModel =
+        parsed.data.model ||
+        (eq.type === 'chromebook' ? 'Chromebook Escolar' : 'Carregador USB-C');
+
+      commitWithUndo(`Edição de ${getEquipmentLabel(eq)}`, (draft) => {
+        const target = draft.equipments.find((e) => e.id === equipmentId);
+        if (!target) return;
+        target.model = nextModel;
+        target.wmac = effectiveWmac;
+        target.notes = parsed.data.notes;
+        target.updatedAt = now;
+
+        draft.history.unshift({
+          id: createId('hist'),
+          timestamp: now,
+          action: 'edited',
+          equipmentId: target.id,
+          details: `Ficha de ${getEquipmentLabel(target)} atualizada.`,
+          operator: operatorEmail,
+        });
+      });
+
+      return { ok: true };
+    },
+    [
+      state.equipments,
+      commitWithUndo,
+      operatorEmail,
+      refreshRemoteState,
+      resolveRemoteEquipmentId,
+    ]
+  );
+
+  const importEquipmentsBatch = useCallback(
+    async (
+      items: EquipmentImportRow[]
+    ): Promise<{ ok: boolean; created: number; skipped: number; error?: string }> => {
+      if (!Array.isArray(items) || items.length === 0 || items.length > MAX_IMPORT_ROWS) {
+        return {
+          ok: false,
+          created: 0,
+          skipped: 0,
+          error: `Envie entre 1 e ${MAX_IMPORT_ROWS} equipamentos por importação.`,
+        };
+      }
+
+      const validatedItems: EquipmentImportRow[] = [];
+      for (const item of items) {
+        const parsed = createEquipmentInputSchema.safeParse({
+          type: item.type,
+          code: item.code,
+          model: item.model,
+          serialNumber: '',
+          wmac: item.type === 'chromebook' ? item.wmac : '',
+          notes: item.notes,
+        });
+        if (!parsed.success) {
+          return {
+            ok: false,
+            created: 0,
+            skipped: 0,
+            error:
+              parsed.error.issues[0]?.message ??
+              'Planilha contém item inválido para importação.',
+          };
+        }
+        validatedItems.push({
+          type: parsed.data.type,
+          code: parsed.data.code,
+          model: parsed.data.model,
+          wmac: parsed.data.type === 'chromebook' ? parsed.data.wmac : '',
+          notes: parsed.data.notes,
+        });
+      }
+
+      const client = getSupabaseClient();
+      if (client) {
+        const remoteRes = await importRemoteEquipmentsBatch(client, validatedItems);
+        if (!remoteRes.ok) {
+          return { ok: false, created: 0, skipped: 0, error: remoteRes.error };
+        }
+        await refreshRemoteState(client);
+        return { ok: true, created: remoteRes.created, skipped: remoteRes.skipped };
+      }
+
+      const existingIds = new Set(state.equipments.map((e) => e.id));
+      const now = new Date().toISOString();
+      const newItems: Equipment[] = [];
+      let skipped = 0;
+
+      for (const item of validatedItems) {
+        const id = makeEquipmentId(item.type, item.code);
+        if (existingIds.has(id)) {
+          skipped += 1;
+          continue;
+        }
+        existingIds.add(id);
+        newItems.push({
+          id,
+          code: item.code,
+          type: item.type,
+          status: 'available',
+          model:
+            item.model ||
+            (item.type === 'chromebook' ? 'Chromebook Escolar' : 'Carregador USB-C'),
+          serialNumber: item.code,
+          wmac: item.type === 'chromebook' ? item.wmac : '',
+          currentAssignmentId: null,
+          fixedOwnerAssignmentId: null,
+          linkedReserveEquipmentId: null,
+          notes: item.notes,
+          createdAt: now,
+          updatedAt: now,
+        });
+      }
+
+      if (newItems.length === 0) {
+        return { ok: true, created: 0, skipped };
+      }
+
+      commitWithUndo(
+        `Importação em lote de ${newItems.length} equipamento(s)`,
+        (draft) => {
+          draft.equipments.push(...newItems);
+          draft.history.unshift({
+            id: createId('hist'),
+            timestamp: now,
+            action: 'batch_created',
+            equipmentId: newItems[0].id,
+            details: `Importação via planilha: ${newItems.length} equipamento(s) cadastrado(s) (${skipped} duplicado(s) ignorado(s)).`,
+            operator: operatorEmail,
+          });
+        }
+      );
+
+      return { ok: true, created: newItems.length, skipped };
     },
     [state.equipments, commitWithUndo, operatorEmail, refreshRemoteState]
   );
@@ -1149,6 +1361,7 @@ export function useAppStore(user: AuthenticatedStaffUser) {
             returnedAt: returnedAtIso,
             returnCondition: returnContract?.condition ?? '',
             returnChargerReturned: returnContract?.chargerReturned ?? null,
+            returnBoxReturned: returnContract?.boxReturned ?? null,
             returnNotes: returnContract?.notes.trim() ?? '',
             returnContractAccepted: returnContract?.contractAccepted ?? false,
             returnContractVersion: returnContract?.contractVersion ?? '',
@@ -1252,6 +1465,7 @@ export function useAppStore(user: AuthenticatedStaffUser) {
           ? {
               returnCondition: returnContract.condition,
               returnChargerReturned: returnContract.chargerReturned,
+              returnBoxReturned: returnContract.boxReturned ?? null,
               returnNotes: returnContract.notes.trim(),
               returnContractAccepted: returnContract.contractAccepted,
               returnContractVersion: returnContract.contractVersion,
@@ -1307,6 +1521,7 @@ export function useAppStore(user: AuthenticatedStaffUser) {
             if (returnContract) {
               asg.returnCondition = returnContract.condition;
               asg.returnChargerReturned = returnContract.chargerReturned;
+              asg.returnBoxReturned = returnContract.boxReturned ?? null;
               asg.returnNotes = returnContract.notes.trim();
               asg.returnContractAccepted = returnContract.contractAccepted;
               asg.returnContractVersion = returnContract.contractVersion;
@@ -2140,6 +2355,91 @@ export function useAppStore(user: AuthenticatedStaffUser) {
     [state.equipments, commitWithUndo, operatorEmail, user.role, refreshRemoteState]
   );
 
+  const deleteReturnedAssignments = useCallback(
+    async (
+      assignmentIds: string[]
+    ): Promise<{ ok: boolean; deleted: number; error?: string }> => {
+      if (user.role !== 'admin') {
+        return {
+          ok: false,
+          deleted: 0,
+          error: 'Apenas administradores podem excluir contratos devolvidos.',
+        };
+      }
+
+      if (!Array.isArray(assignmentIds) || assignmentIds.length === 0) {
+        return {
+          ok: false,
+          deleted: 0,
+          error: 'Nenhum contrato devolvido selecionado para exclusão.',
+        };
+      }
+
+      if (assignmentIds.length > 500) {
+        return {
+          ok: false,
+          deleted: 0,
+          error: 'Limite máximo de 500 contratos por limpeza.',
+        };
+      }
+
+      const client = getSupabaseClient();
+      if (client) {
+        const remoteRes = await softDeleteReturnedRemoteAssignments(client, assignmentIds);
+        if (!remoteRes.ok) {
+          if (remoteRes.conflict || (remoteRes.deleted ?? 0) > 0) {
+            await refreshRemoteState(client);
+          }
+          return {
+            ok: false,
+            deleted: remoteRes.deleted ?? 0,
+            error: remoteRes.error,
+          };
+        }
+        await refreshRemoteState(client);
+        return { ok: true, deleted: remoteRes.data.deleted };
+      }
+
+      const targetIdSet = new Set(assignmentIds);
+      const targets = state.assignments.filter((a) => targetIdSet.has(a.id));
+      if (targets.length === 0) {
+        return {
+          ok: false,
+          deleted: 0,
+          error: 'Nenhum contrato devolvido encontrado para exclusão.',
+        };
+      }
+
+      if (targets.some((a) => a.active || !a.returnedAt)) {
+        return {
+          ok: false,
+          deleted: 0,
+          error:
+            'Apenas contratos já devolvidos podem ser excluídos. Contratos ativos permanecem protegidos.',
+        };
+      }
+
+      const now = new Date().toISOString();
+      commitWithUndo(
+        `Limpeza de ${targets.length} contrato(s) devolvido(s)`,
+        (draft) => {
+          draft.assignments = draft.assignments.filter((a) => !targetIdSet.has(a.id));
+          draft.history.unshift({
+            id: createId('hist'),
+            timestamp: now,
+            action: 'edited',
+            equipmentId: targets[0].equipmentId,
+            details: `Limpeza administrativa: ${targets.length} contrato(s) devolvido(s) excluído(s) sem alterar o status dos equipamentos.`,
+            operator: operatorEmail,
+          });
+        }
+      );
+
+      return { ok: true, deleted: targets.length };
+    },
+    [user.role, state.assignments, commitWithUndo, operatorEmail, refreshRemoteState]
+  );
+
   const importBackupJson = useCallback(
     (jsonText: string): { ok: boolean; error?: string } => {
       if (getSupabaseClient()) {
@@ -2227,12 +2527,15 @@ export function useAppStore(user: AuthenticatedStaffUser) {
     undoLastAction,
     batchCreateEquipments,
     createSingleEquipment,
+    updateEquipmentDetails,
+    importEquipmentsBatch,
     deliverEquipment,
     returnReserveAndRestoreFixed,
     sendToMaintenance,
     finishMaintenance,
     updateAssignmentDetails,
     deleteAssignment,
+    deleteReturnedAssignments,
     deleteEquipments,
     purgeExpiredCustodyMedia,
     anonymizeReturnedAssignment,

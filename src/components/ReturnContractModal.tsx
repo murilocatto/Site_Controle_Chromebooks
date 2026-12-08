@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { CheckCircle2, FileText, RotateCcw, ShieldCheck, X } from 'lucide-react';
 import {
+  ANGLO_INSTITUTION,
   FIXED_CONTRACT_VERSION,
   FIXED_RETURN_CONTRACT,
   RETURN_CONDITION_OPTIONS,
@@ -81,6 +82,7 @@ const ReturnContractDialog: React.FC<ReturnContractDialogProps> = ({
   const [chargerReturned, setChargerReturned] = useState<boolean>(
     Boolean(assignment.chargerId)
   );
+  const [boxReturned, setBoxReturned] = useState<boolean>(false);
   const [notes, setNotes] = useState('');
   const [signatureDataUrl, setSignatureDataUrl] = useState<string | null>(null);
   const [contractAccepted, setContractAccepted] = useState(false);
@@ -156,6 +158,7 @@ const ReturnContractDialog: React.FC<ReturnContractDialogProps> = ({
       const payload: ReturnContractPayload = {
         condition,
         chargerReturned: assignment.chargerId ? chargerReturned : null,
+        boxReturned,
         notes: notes.trim(),
         contractAccepted: true,
         contractVersion: FIXED_CONTRACT_VERSION,
@@ -175,6 +178,7 @@ const ReturnContractDialog: React.FC<ReturnContractDialogProps> = ({
         returnedAt: new Date().toISOString(),
         returnCondition: payload.condition,
         returnChargerReturned: payload.chargerReturned,
+        returnBoxReturned: payload.boxReturned,
         returnNotes: payload.notes,
         returnContractAccepted: payload.contractAccepted,
         returnContractVersion: payload.contractVersion,
@@ -214,7 +218,7 @@ const ReturnContractDialog: React.FC<ReturnContractDialogProps> = ({
         <div className="flex shrink-0 items-center justify-between bg-anglo-navy px-5 py-4 text-white">
           <div className="min-w-0">
             <h3 id="return-contract-modal-title" className="text-base font-extrabold">
-              Termo de Devolução de Chromebook Fixo
+              {FIXED_RETURN_CONTRACT.title}
             </h3>
             <p className="text-xs text-blue-100">
               Chromebook {equipmentCode} • Versão {FIXED_CONTRACT_VERSION}
@@ -267,6 +271,10 @@ const ReturnContractDialog: React.FC<ReturnContractDialogProps> = ({
                           : 'Devolvido'
                       })`
                     : ''}
+                </p>
+                <p>
+                  <strong>Embalagem original:</strong>{' '}
+                  {completed.assignment.returnBoxReturned ? 'Devolvida' : 'Não devolvida'}
                 </p>
                 <p>
                   <strong>Data / Hora da Devolução:</strong>{' '}
@@ -351,6 +359,12 @@ const ReturnContractDialog: React.FC<ReturnContractDialogProps> = ({
                     <li key={index}>{clause}</li>
                   ))}
                 </ol>
+                <div className="mt-3 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-950">
+                  Revisão técnica pós-devolução: o Setor de TI disporá de{' '}
+                  <strong>{ANGLO_INSTITUTION.returnReviewBusinessDays} dias úteis</strong>{' '}
+                  após a devolução para realizar inspeção técnica completa e notificar
+                  eventuais avarias ocultas.
+                </div>
               </div>
 
               {/* Condição verificada */}
@@ -392,13 +406,27 @@ const ReturnContractDialog: React.FC<ReturnContractDialogProps> = ({
                     type="checkbox"
                     checked={chargerReturned}
                     onChange={(e) => setChargerReturned(e.target.checked)}
-                    className="h-5 w-5 shrink-0 rounded border-slate-300 text-anglo-navy focus:ring-2 focus:ring-anglo-blue/20"
+                    className="h-5 w-5 shrink-0 rounded border-slate-300 text-anglo-navy focus:ring-2 focus:ring-anglo-blue/20 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-anglo-navy"
                   />
                   <span>
                     Carregador {chargerCode} devolvido junto com o Chromebook
                   </span>
                 </label>
               )}
+
+              <label
+                htmlFor="return-box-returned"
+                className="flex min-h-[44px] cursor-pointer items-center gap-3 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs font-semibold text-slate-800"
+              >
+                <input
+                  id="return-box-returned"
+                  type="checkbox"
+                  checked={boxReturned}
+                  onChange={(e) => setBoxReturned(e.target.checked)}
+                  className="h-5 w-5 shrink-0 rounded border-slate-300 text-anglo-navy focus:ring-2 focus:ring-anglo-blue/20 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-anglo-navy"
+                />
+                <span>Embalagem original (caixa de papelão) devolvida</span>
+              </label>
 
               <div>
                 <label
@@ -436,7 +464,7 @@ const ReturnContractDialog: React.FC<ReturnContractDialogProps> = ({
                     setContractAccepted(e.target.checked);
                     if (e.target.checked) setError(null);
                   }}
-                  className="h-5 w-5 shrink-0 rounded border-slate-400 text-anglo-navy focus:ring-2 focus:ring-anglo-blue/20"
+                  className="h-5 w-5 shrink-0 rounded border-slate-400 text-anglo-navy focus:ring-2 focus:ring-anglo-blue/20 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-anglo-navy"
                 />
                 <span>
                   Confirmo o Termo de Devolução e a conferência do equipamento acima.

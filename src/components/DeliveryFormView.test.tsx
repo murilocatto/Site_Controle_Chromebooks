@@ -149,9 +149,16 @@ describe('DeliveryFormView', () => {
 
     await user.type(screen.getByLabelText(/código do chromebook/i), 'NXH8YAL001');
     await user.type(screen.getByLabelText(/nome da pessoa/i), 'Ana Beatriz');
-    expect(
-      screen.getByText(/TERMO DE RESPONSABILIDADE E RECEBIMENTO DE CHROMEBOOK FIXO/i)
-    ).toBeInTheDocument();
+    expect(screen.getByText(/^TERMO DE COMODATO$/)).toBeInTheDocument();
+
+    const fullClausesToggle = screen.getByRole('button', {
+      name: /ver texto completo das cláusulas \(1 a 7\)/i,
+    });
+    expect(fullClausesToggle).toHaveAttribute('aria-expanded', 'false');
+    await user.click(fullClausesToggle);
+    expect(fullClausesToggle).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByText('1. OBJETO')).toBeInTheDocument();
+    expect(screen.getByText('7. FORO E FORMALIZAÇÃO')).toBeInTheDocument();
 
     // Blocks submit until contract acceptance checkbox is checked
     await user.click(screen.getByRole('button', { name: /registrar entrega de kit fixo/i }));
@@ -162,7 +169,7 @@ describe('DeliveryFormView', () => {
 
     await user.click(
       screen.getByLabelText(
-        /li e concordo com o termo de responsabilidade e recebimento do chromebook fixo/i
+        /li e concordo com o termo de comodato do chromebook fixo \(cláusulas 1 a 7\)/i
       )
     );
     await user.click(screen.getByRole('button', { name: /registrar entrega de kit fixo/i }));
@@ -174,7 +181,7 @@ describe('DeliveryFormView', () => {
       expect.objectContaining({
         mode: 'fixed',
         deliveryContractAccepted: true,
-        deliveryContractVersion: 'v1.0',
+        deliveryContractVersion: 'v2.0',
       })
     );
 
@@ -308,7 +315,7 @@ describe('DeliveryFormView', () => {
     await user.type(borrowerInput, 'Ana Beatriz');
     await user.click(
       screen.getByLabelText(
-        /li e concordo com o termo de responsabilidade e recebimento do chromebook fixo/i
+        /li e concordo com o termo de comodato do chromebook fixo \(cláusulas 1 a 7\)/i
       )
     );
 

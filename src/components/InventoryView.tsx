@@ -2,14 +2,14 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   BatteryCharging,
-  CheckSquare,
+  Download,
   Laptop,
   Layers,
   Plus,
   QrCode,
   Search,
-  Square,
   Trash2,
+  Upload,
   X,
 } from 'lucide-react';
 import { Assignment, Equipment, EquipmentType } from '../types';
@@ -26,6 +26,12 @@ import {
   getStatusLabel,
   parseScannedCode,
 } from '../utils/formatters';
+import {
+  exportEquipmentImportTemplateExcel,
+  parseEquipmentImportFile,
+  type EquipmentImportParseResult,
+  type EquipmentImportRow,
+} from '../utils/spreadsheetImport';
 import { IncompleteTags } from './IncompleteTags';
 import { QrScannerModal } from './QrScannerModal';
 
@@ -47,8 +53,12 @@ interface InventoryViewProps {
     code: string,
     model: string,
     serialNumber: string,
-    notes: string
+    notes: string,
+    wmac?: string
   ) => { ok: boolean; error?: string } | Promise<{ ok: boolean; error?: string }>;
+  onImportEquipments?: (
+    items: EquipmentImportRow[]
+  ) => Promise<{ ok: boolean; created: number; skipped: number; error?: string }>;
   onDeleteEquipments: (equipmentIds: string[]) => void | Promise<void>;
   canDelete?: boolean;
 }
@@ -60,6 +70,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
   onOpenEquipment,
   onBatchCreate,
   onCreateSingle,
+  onImportEquipments,
   onDeleteEquipments,
   canDelete = false,
 }) => {
@@ -86,11 +97,47 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
   const [singleCode, setSingleCode] = useState('');
   const [singleModel, setSingleModel] = useState('');
   const [singleSerial, setSingleSerial] = useState('');
+  const [singleWmac, setSingleWmac] = useState('');
   const [singleNotes, setSingleNotes] = useState('');
   const [singleErr, setSingleErr] = useState<string | null>(null);
 
+  // Modal Importação de Planilha (.xlsx / .csv)
+  const [importOpen, setImportOpen] = useState(false);
+  const [importDefaultType, setImportDefaultType] = useState<EquipmentType>('chromebook');
+  const [importFile, setImportFile] = useState<File | null>(null);
+  const [importParseResult, setImportParseResult] =
+    useState<EquipmentImportParseResult | null>(null);
+  const [importParsing, setImportParsing] = useState(false);
+  const [importing, setImporting] = useState(false);
+  const [downloadingTemplate, setDownloadingTemplate] = useState(false);
+  const [importStatus, setImportStatus] = useState<{
+    type: 'success' | 'error';
+    text: string;
+  } | null>(null);
+
   const [scannerOpen, setScannerOpen] = useState(false);
   const previousFocusRef = useRef<HTMLElement | null>(null);
+  const batchCloseBtnRef = useRef<HTMLButtonElement | null>(null);
+  const singleCloseBtnRef = useRef<HTMLButtonElement | null>(null);
+  const importCloseBtnRef = useRef<HTMLButtonElement | null>(null);
+
+  useEffect(() => {
+    if (batchOpen) {
+      batchCloseBtnRef.current?.focus();
+    }
+  }, [batchOpen]);
+
+  useEffect(() => {
+    if (singleOpen) {
+      singleCloseBtnRef.current?.focus();
+    }
+  }, [singleOpen]);
+
+  useEffect(() => {
+    if (importOpen) {
+      importCloseBtnRef.current?.focus();
+    }
+  }, [importOpen]);
 
   const closeBatchModal = () => {
     setBatchOpen(false);
@@ -100,25 +147,41 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
 
   const closeSingleModal = () => {
     setSingleOpen(false);
+    setSingleWmac('');
+    previousFocusRef.current?.focus();
+    previousFocusRef.current = null;
+  };
+
+  const closeImportModal = () => {
+    setImportOpen(false);
+    setImportFile(null);
+    setImportParseResult(null);
+    setImportStatus(null);
     previousFocusRef.current?.focus();
     previousFocusRef.current = null;
   };
 
   useEffect(() => {
-    if (!batchOpen && !singleOpen) return;
+    if (!batchOpen && !singleOpen && !importOpen) return;
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key !== 'Escape' || scannerOpen) return;
       if (singleOpen) {
         setSingleOpen(false);
+        setSingleWmac('');
       } else if (batchOpen) {
         setBatchOpen(false);
+      } else if (importOpen) {
+        setImportOpen(false);
+        setImportFile(null);
+        setImportParseResult(null);
+        setImportStatus(null);
       }
       previousFocusRef.current?.focus();
       previousFocusRef.current = null;
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [batchOpen, singleOpen, scannerOpen]);
+  }, [batchOpen, singleOpen, importOpen, scannerOpen]);
 
   const { assignmentById, filteredList, counts } = useMemo(
     () =>
@@ -168,115 +231,112 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
     return (
       <div
         key={eq.id}
-        onClick={() => (selectionMode ? toggleSelect() : onOpenEquipment(eq))}
-        role="button"
-        tabIndex={0}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter' || e.key === ' ') {
-            e.preventDefault();
-            if (selectionMode) toggleSelect();
-            else onOpenEquipment(eq);
-          }
-        }}
-        className={`flex cursor-pointer flex-col justify-between rounded-2xl border bg-white p-4 text-left shadow-sm transition hover:-translate-y-0.5 hover:shadow-md ${
+        className={`flex flex-col justify-between rounded-2xl border bg-white p-4 text-left shadow-sm transition hover:-translate-y-0.5 hover:shadow-md ${
           isSelected
             ? 'border-anglo-red ring-2 ring-anglo-red/20'
             : 'border-slate-200 hover:border-anglo-blue'
         }`}
       >
-        <div className="w-full space-y-2">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              {canDelete && selectionMode && (
-                <span className="text-anglo-red">
-                  {isSelected ? (
-                    <CheckSquare className="h-5 w-5" />
+        <div className="flex items-start justify-between gap-2">
+          {canDelete && selectionMode && (
+            <label className="inline-flex min-h-[44px] min-w-[44px] shrink-0 cursor-pointer items-center justify-center">
+              <input
+                type="checkbox"
+                checked={isSelected}
+                onChange={toggleSelect}
+                aria-label={`Selecionar ${getEquipmentLabel(eq)}`}
+                className="h-5 w-5 shrink-0 cursor-pointer rounded border-slate-300 text-anglo-red focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-anglo-navy"
+              />
+            </label>
+          )}
+
+          <button
+            type="button"
+            onClick={() => (selectionMode ? toggleSelect() : onOpenEquipment(eq))}
+            className="flex min-w-0 flex-1 flex-col gap-2 rounded-xl text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-anglo-navy"
+          >
+            <div className="flex w-full items-center justify-between gap-2">
+              <div className="flex min-w-0 items-center gap-2">
+                <span
+                  className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl ${
+                    eq.type === 'chromebook'
+                      ? 'bg-blue-50 text-anglo-navy'
+                      : 'bg-amber-50 text-amber-700'
+                  }`}
+                >
+                  {eq.type === 'chromebook' ? (
+                    <Laptop className="h-4 w-4" aria-hidden="true" />
                   ) : (
-                    <Square className="h-5 w-5 text-slate-400" />
+                    <BatteryCharging className="h-4 w-4" aria-hidden="true" />
                   )}
                 </span>
-              )}
-              <span
-                className={`flex h-8 w-8 items-center justify-center rounded-xl ${
-                  eq.type === 'chromebook'
-                    ? 'bg-blue-50 text-anglo-navy'
-                    : 'bg-amber-50 text-amber-700'
-                }`}
-              >
-                {eq.type === 'chromebook' ? (
-                  <Laptop className="h-4 w-4" />
-                ) : (
-                  <BatteryCharging className="h-4 w-4" />
-                )}
-              </span>
-              <div>
-                <span className="font-mono text-sm font-extrabold text-anglo-navy">
-                  {eq.code}
-                </span>
-                <p className="text-[11px] text-slate-500">{eq.model}</p>
+                <div className="min-w-0">
+                  <span className="font-mono text-sm font-extrabold text-anglo-navy">
+                    {eq.code}
+                  </span>
+                  <p className="truncate text-[11px] text-slate-600">{eq.model}</p>
+                </div>
               </div>
-            </div>
 
-            <div className="flex items-center gap-1.5">
               <span
-                className={`rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${getStatusBadgeClasses(
+                className={`shrink-0 rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${getStatusBadgeClasses(
                   eq.status
                 )}`}
               >
                 {getStatusLabel(eq.status)}
               </span>
-              {canDelete && !selectionMode && (
-                <button
-                  type="button"
-                  title={`Excluir ${getEquipmentLabel(eq)}`}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    const warn =
-                      eq.status !== 'available'
-                        ? '\n\nAtenção: este item possui um vínculo/status ativo que também será removido.'
-                        : '';
-                    if (
-                      window.confirm(
-                        `Excluir ${getEquipmentLabel(eq)} do inventário?${warn}`
-                      )
-                    ) {
-                      onDeleteEquipments([eq.id]);
-                    }
-                  }}
-                  className="inline-flex min-h-[44px] items-center gap-1 rounded-lg border border-rose-200 bg-rose-50/70 px-2.5 py-1.5 text-[11px] font-bold text-rose-700 transition hover:bg-rose-100"
-                >
-                  <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                  Excluir
-                </button>
-              )}
             </div>
-          </div>
 
-          {asg ? (
-            <div className="rounded-xl bg-slate-50 p-2.5 text-xs">
-              <p className="font-bold text-slate-900">{asg.borrowerName}</p>
-              <p className="text-[11px] text-slate-600">
-                {asg.classOrSector || 'Sem turma/setor'}
-                {asg.ra ? ` • RA ${asg.ra}` : ''}
-              </p>
-              {eq.linkedReserveEquipmentId && (
-                <p className="mt-1 text-[11px] font-bold text-amber-800">
-                  Reserva em uso: {extractEquipmentCode(eq.linkedReserveEquipmentId)}
+            {asg ? (
+              <div className="w-full rounded-xl bg-slate-50 p-2.5 text-xs">
+                <p className="font-bold text-slate-900">{asg.borrowerName}</p>
+                <p className="text-[11px] text-slate-600">
+                  {asg.classOrSector || 'Sem turma/setor'}
+                  {asg.ra ? ` • RA ${asg.ra}` : ''}
                 </p>
-              )}
-              {asg.linkedFixedEquipmentId && (
-                <p className="mt-1 text-[11px] font-bold text-rose-700">
-                  Fixo em manutenção: {extractEquipmentCode(asg.linkedFixedEquipmentId)}
-                </p>
-              )}
-              {tags.length > 0 && (
-                <div className="mt-1.5">
-                  <IncompleteTags tags={tags} />
-                </div>
-              )}
-            </div>
-          ) : (
-            <p className="text-xs font-medium text-slate-600">Sem vínculo ativo</p>
+                {eq.linkedReserveEquipmentId && (
+                  <p className="mt-1 text-[11px] font-bold text-amber-800">
+                    Reserva em uso: {extractEquipmentCode(eq.linkedReserveEquipmentId)}
+                  </p>
+                )}
+                {asg.linkedFixedEquipmentId && (
+                  <p className="mt-1 text-[11px] font-bold text-rose-700">
+                    Fixo em manutenção: {extractEquipmentCode(asg.linkedFixedEquipmentId)}
+                  </p>
+                )}
+                {tags.length > 0 && (
+                  <div className="mt-1.5">
+                    <IncompleteTags tags={tags} />
+                  </div>
+                )}
+              </div>
+            ) : (
+              <p className="text-xs font-medium text-slate-600">Sem vínculo ativo</p>
+            )}
+          </button>
+
+          {canDelete && !selectionMode && (
+            <button
+              type="button"
+              title={`Excluir ${getEquipmentLabel(eq)}`}
+              onClick={() => {
+                const warn =
+                  eq.status !== 'available'
+                    ? '\n\nAtenção: este item possui um vínculo/status ativo que também será removido.'
+                    : '';
+                if (
+                  window.confirm(
+                    `Excluir ${getEquipmentLabel(eq)} do inventário?${warn}`
+                  )
+                ) {
+                  onDeleteEquipments([eq.id]);
+                }
+              }}
+              className="inline-flex min-h-[44px] shrink-0 items-center gap-1 rounded-lg border border-rose-200 bg-rose-50/70 px-2.5 py-1.5 text-[11px] font-bold text-rose-700 transition hover:bg-rose-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-anglo-navy"
+            >
+              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+              Excluir
+            </button>
           )}
         </div>
       </div>
@@ -308,13 +368,23 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
   const handleSingleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setSingleErr(null);
-    const res = await onCreateSingle(
-      singleType,
-      singleCode,
-      singleModel,
-      singleSerial,
-      singleNotes
-    );
+    const cleanWmac = singleType === 'chromebook' ? singleWmac.trim() : '';
+    const res = cleanWmac
+      ? await onCreateSingle(
+          singleType,
+          singleCode,
+          singleModel,
+          singleSerial,
+          singleNotes,
+          cleanWmac
+        )
+      : await onCreateSingle(
+          singleType,
+          singleCode,
+          singleModel,
+          singleSerial,
+          singleNotes
+        );
     if (!res.ok) {
       setSingleErr(res.error ?? 'Não foi possível cadastrar.');
       return;
@@ -322,8 +392,87 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
     setSingleCode('');
     setSingleModel('');
     setSingleSerial('');
+    setSingleWmac('');
     setSingleNotes('');
     closeSingleModal();
+  };
+
+  const handleDownloadImportTemplate = async () => {
+    if (downloadingTemplate) return;
+    setDownloadingTemplate(true);
+    try {
+      await exportEquipmentImportTemplateExcel();
+    } catch {
+      setImportStatus({
+        type: 'error',
+        text: 'Não foi possível gerar a planilha modelo (.xlsx).',
+      });
+    } finally {
+      setDownloadingTemplate(false);
+    }
+  };
+
+  const handleImportFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0] ?? null;
+    setImportStatus(null);
+    setImportFile(file);
+    if (!file) {
+      setImportParseResult(null);
+      return;
+    }
+    setImportParsing(true);
+    try {
+      const parsed = await parseEquipmentImportFile(file, importDefaultType);
+      setImportParseResult(parsed);
+    } finally {
+      setImportParsing(false);
+    }
+  };
+
+  const handleImportDefaultTypeChange = async (
+    e: React.ChangeEvent<HTMLSelectElement>
+  ) => {
+    const nextType = e.target.value as EquipmentType;
+    setImportDefaultType(nextType);
+    if (!importFile) return;
+    setImportParsing(true);
+    try {
+      const parsed = await parseEquipmentImportFile(importFile, nextType);
+      setImportParseResult(parsed);
+    } finally {
+      setImportParsing(false);
+    }
+  };
+
+  const handleConfirmImport = async () => {
+    if (
+      !onImportEquipments ||
+      !importParseResult ||
+      importParseResult.items.length === 0 ||
+      importing
+    ) {
+      return;
+    }
+    setImporting(true);
+    setImportStatus(null);
+    try {
+      const res = await onImportEquipments(importParseResult.items);
+      if (!res.ok) {
+        setImportStatus({
+          type: 'error',
+          text: res.error ?? 'Não foi possível importar os equipamentos.',
+        });
+        return;
+      }
+      setImportStatus({
+        type: 'success',
+        text: `${res.created} equipamento(s) criado(s), ${res.skipped} já existente(s) ignorado(s).`,
+      });
+      setImportParseResult(null);
+      setImportFile(null);
+    } finally {
+      setImporting(false);
+    }
   };
 
   return (
@@ -334,7 +483,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
           <h2 className="text-lg font-extrabold text-slate-900">
             Inventário Geral
           </h2>
-          <p className="text-xs text-slate-500">
+          <p className="text-xs text-slate-600">
             Clique em qualquer Chromebook ou carregador para abrir a Ficha Detalhada.
           </p>
         </div>
@@ -362,10 +511,26 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
             type="button"
             onClick={() => {
               previousFocusRef.current = document.activeElement as HTMLElement | null;
+              setImportFile(null);
+              setImportParseResult(null);
+              setImportStatus(null);
+              setImportDefaultType('chromebook');
+              setImportOpen(true);
+            }}
+            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-xs font-bold text-slate-800 transition hover:bg-slate-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-anglo-navy"
+          >
+            <Upload className="h-4 w-4" aria-hidden="true" />
+            Importar Planilha
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              previousFocusRef.current = document.activeElement as HTMLElement | null;
               setBatchMsg(null);
               setBatchOpen(true);
             }}
-            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-anglo-navy bg-white px-4 py-2.5 text-xs font-bold text-anglo-navy transition hover:bg-blue-50"
+            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-anglo-navy bg-white px-4 py-2.5 text-xs font-bold text-anglo-navy transition hover:bg-blue-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-anglo-navy"
           >
             <Layers className="h-4 w-4" aria-hidden="true" />
             Cadastrar em Lote
@@ -376,9 +541,10 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
             onClick={() => {
               previousFocusRef.current = document.activeElement as HTMLElement | null;
               setSingleErr(null);
+              setSingleWmac('');
               setSingleOpen(true);
             }}
-            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-anglo-navy px-4 py-2.5 text-xs font-bold text-white transition hover:bg-anglo-blue"
+            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-anglo-navy px-4 py-2.5 text-xs font-bold text-white transition hover:bg-anglo-blue focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-anglo-navy"
           >
             <Plus className="h-4 w-4" aria-hidden="true" />
             Novo Equipamento
@@ -465,7 +631,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
             aria-label="Filtrar por status do equipamento"
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
-            className="min-h-[44px] rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-900 focus:border-anglo-blue focus:outline-none"
+            className="min-h-[44px] rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-900 focus:border-anglo-blue focus:outline-none focus:ring-2 focus:ring-anglo-blue/20"
           >
             <option value="all">Todos os Status</option>
             <option value="available">Disponível</option>
@@ -488,7 +654,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Buscar por código, aluno, RA ou turma..."
-              className="min-h-[44px] w-full rounded-xl border border-slate-300 py-2 pl-9 pr-3 text-xs text-slate-900 placeholder:text-slate-500 focus:border-anglo-blue focus:outline-none"
+              className="min-h-[44px] w-full rounded-xl border border-slate-300 py-2 pl-9 pr-3 text-xs text-slate-900 placeholder:text-slate-500 focus:border-anglo-blue focus:outline-none focus:ring-2 focus:ring-anglo-blue/20"
             />
           </div>
         </div>
@@ -496,7 +662,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
 
       {/* Seções Separadas: Chromebooks e Carregadores */}
       {(typeFilter === 'all' || typeFilter === 'chromebook') && (
-        <section className="space-y-3 rounded-3xl border border-slate-200 bg-white/70 p-4 shadow-sm sm:p-5">
+        <section className="space-y-3 rounded-3xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-3">
             <div className="flex items-center gap-2.5">
               <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-anglo-navy text-white">
@@ -506,7 +672,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                 <h3 className="text-base font-extrabold text-anglo-navy">
                   Chromebooks ({filteredChromebooks.length})
                 </h3>
-                <p className="text-xs text-slate-500">
+                <p className="text-xs text-slate-600">
                   Equipamentos principais cadastrados
                 </p>
               </div>
@@ -535,7 +701,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
       )}
 
       {(typeFilter === 'all' || typeFilter === 'charger') && (
-        <section className="space-y-3 rounded-3xl border border-slate-200 bg-white/70 p-4 shadow-sm sm:p-5">
+        <section className="space-y-3 rounded-3xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-3">
             <div className="flex items-center gap-2.5">
               <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-amber-600 text-white">
@@ -545,7 +711,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                 <h3 className="text-base font-extrabold text-slate-900">
                   Carregadores ({filteredChargers.length})
                 </h3>
-                <p className="text-xs text-slate-500">
+                <p className="text-xs text-slate-600">
                   Fontes e carregadores cadastrados
                 </p>
               </div>
@@ -580,13 +746,14 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
             role="dialog"
             aria-modal="true"
             aria-labelledby="batch-create-modal-title"
-            className="w-full max-w-md overflow-hidden rounded-3xl bg-white shadow-2xl"
+            className="flex max-h-[90vh] w-full max-w-md flex-col overflow-hidden rounded-3xl bg-white shadow-2xl"
           >
-            <div className="flex items-center justify-between bg-anglo-navy px-5 py-4 text-white">
+            <div className="flex shrink-0 items-center justify-between bg-anglo-navy px-5 py-4 text-white">
               <h3 id="batch-create-modal-title" className="text-base font-extrabold">
                 Cadastro em Lote
               </h3>
               <button
+                ref={batchCloseBtnRef}
                 type="button"
                 onClick={closeBatchModal}
                 aria-label="Fechar modal de cadastro em lote"
@@ -596,7 +763,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
               </button>
             </div>
 
-            <form onSubmit={handleBatchSubmit} noValidate className="space-y-4 p-5">
+            <form onSubmit={handleBatchSubmit} noValidate className="flex-1 space-y-4 overflow-y-auto p-5">
               <div>
                 <label
                   htmlFor="batch-type"
@@ -653,7 +820,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                   />
                 </div>
               </div>
-              <p className="text-[11px] text-slate-500">
+              <p className="text-[11px] text-slate-600">
                 Gera uma sequência numérica contínua (útil para adesivos numerados).
               </p>
 
@@ -718,13 +885,14 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
             role="dialog"
             aria-modal="true"
             aria-labelledby="single-create-modal-title"
-            className="w-full max-w-md overflow-hidden rounded-3xl bg-white shadow-2xl"
+            className="flex max-h-[90vh] w-full max-w-md flex-col overflow-hidden rounded-3xl bg-white shadow-2xl"
           >
-            <div className="flex items-center justify-between bg-anglo-navy px-5 py-4 text-white">
+            <div className="flex shrink-0 items-center justify-between bg-anglo-navy px-5 py-4 text-white">
               <h3 id="single-create-modal-title" className="text-base font-extrabold">
                 Cadastrar Equipamento
               </h3>
               <button
+                ref={singleCloseBtnRef}
                 type="button"
                 onClick={closeSingleModal}
                 aria-label="Fechar modal de cadastro de equipamento"
@@ -734,7 +902,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
               </button>
             </div>
 
-            <form onSubmit={handleSingleSubmit} className="space-y-4 p-5">
+            <form onSubmit={handleSingleSubmit} className="flex-1 space-y-4 overflow-y-auto p-5">
               {singleErr && (
                 <div
                   role="alert"
@@ -825,12 +993,32 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                 />
               </div>
 
+              {singleType === 'chromebook' && (
+                <div>
+                  <label
+                    htmlFor="single-eq-wmac"
+                    className="mb-1 block text-xs font-bold text-slate-700"
+                  >
+                    Endereço MAC (WMAC) (opcional)
+                  </label>
+                  <input
+                    id="single-eq-wmac"
+                    type="text"
+                    maxLength={40}
+                    value={singleWmac}
+                    onChange={(e) => setSingleWmac(e.target.value)}
+                    placeholder="Ex.: AA:BB:CC:DD:EE:FF (opcional)"
+                    className="min-h-[44px] w-full rounded-xl border border-slate-300 px-3 py-2 font-mono text-sm placeholder:text-slate-500 focus:border-anglo-blue focus:outline-none focus:ring-2 focus:ring-anglo-blue/20"
+                  />
+                </div>
+              )}
+
               <div>
                 <label
                   htmlFor="single-notes"
                   className="mb-1 block text-xs font-bold text-slate-700"
                 >
-                  Observações
+                  Observações (opcional)
                 </label>
                 <input
                   id="single-notes"
@@ -857,6 +1045,191 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Importar Equipamentos (.xlsx / .csv) */}
+      {importOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/70 p-4">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="import-eq-modal-title"
+            className="flex max-h-[90vh] w-full max-w-lg flex-col overflow-hidden rounded-3xl bg-white shadow-2xl"
+          >
+            <div className="flex shrink-0 items-center justify-between bg-anglo-navy px-5 py-4 text-white">
+              <h3 id="import-eq-modal-title" className="text-base font-extrabold">
+                Importar Equipamentos (.xlsx / .csv)
+              </h3>
+              <button
+                ref={importCloseBtnRef}
+                type="button"
+                onClick={closeImportModal}
+                aria-label="Fechar modal de importação de equipamentos"
+                className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg p-1 text-slate-300 hover:bg-white/10 hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+              >
+                <X className="h-5 w-5" aria-hidden="true" />
+              </button>
+            </div>
+
+            <div className="flex-1 space-y-4 overflow-y-auto p-5">
+              <p className="text-xs leading-relaxed text-slate-600">
+                Importe Chromebooks e carregadores de uma planilha .xlsx ou .csv (colunas:
+                Tipo, Código, Modelo, WMAC, Observações).
+              </p>
+
+              <div>
+                <button
+                  type="button"
+                  disabled={downloadingTemplate || importing}
+                  onClick={() => void handleDownloadImportTemplate()}
+                  className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-bold text-anglo-navy transition hover:bg-slate-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-anglo-navy disabled:opacity-50"
+                >
+                  <Download className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  {downloadingTemplate
+                    ? 'Gerando planilha modelo...'
+                    : 'Baixar Planilha Modelo (.xlsx)'}
+                </button>
+              </div>
+
+              <div>
+                <label
+                  htmlFor="import-default-type"
+                  className="mb-1 block text-xs font-bold text-slate-700"
+                >
+                  Tipo padrão (quando a coluna Tipo estiver ausente)
+                </label>
+                <select
+                  id="import-default-type"
+                  value={importDefaultType}
+                  onChange={(e) => void handleImportDefaultTypeChange(e)}
+                  className="min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-anglo-blue focus:outline-none focus:ring-2 focus:ring-anglo-blue/20"
+                >
+                  <option value="chromebook">Chromebook</option>
+                  <option value="charger">Carregador</option>
+                </select>
+              </div>
+
+              <div>
+                <label
+                  htmlFor="import-file-input"
+                  className="mb-1 block text-xs font-bold text-slate-700"
+                >
+                  Arquivo da planilha (.xlsx ou .csv)
+                </label>
+                <input
+                  id="import-file-input"
+                  type="file"
+                  accept=".xlsx,.csv"
+                  onChange={(e) => void handleImportFileChange(e)}
+                  className="min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 file:mr-3 file:rounded-lg file:border-0 file:bg-anglo-navy file:px-3 file:py-1.5 file:text-xs file:font-bold file:text-white hover:file:bg-anglo-blue focus:border-anglo-blue focus:outline-none focus:ring-2 focus:ring-anglo-blue/20"
+                />
+              </div>
+
+              {importParsing && (
+                <p className="text-xs font-semibold text-slate-600">
+                  Lendo planilha...
+                </p>
+              )}
+
+              {importParseResult && !importParsing && (
+                <div className="space-y-3 rounded-2xl border border-slate-200 bg-slate-50 p-3.5 text-xs">
+                  <p className="font-extrabold text-slate-900">
+                    {importParseResult.items.length} equipamento(s) válido(s) pronto(s)
+                    para importar
+                    {importParseResult.duplicateCount > 0
+                      ? ` (${importParseResult.duplicateCount} duplicado(s) na planilha ignorado(s))`
+                      : ''}
+                  </p>
+
+                  {importParseResult.items.length > 0 && (
+                    <ul className="space-y-1.5 rounded-xl border border-slate-200 bg-white p-2.5 text-[11px] text-slate-700">
+                      {importParseResult.items.slice(0, 8).map((item) => (
+                        <li key={`${item.type}:${item.code}`} className="font-medium">
+                          {item.type === 'chromebook' ? 'Chromebook' : 'Carregador'} •{' '}
+                          <span className="font-mono font-bold text-anglo-navy">
+                            {item.code}
+                          </span>
+                          {item.model ? ` • ${item.model}` : ''}
+                          {item.wmac ? ` • ${item.wmac}` : ''}
+                        </li>
+                      ))}
+                      {importParseResult.items.length > 8 && (
+                        <li className="font-semibold text-slate-600">
+                          + {importParseResult.items.length - 8} equipamento(s)...
+                        </li>
+                      )}
+                    </ul>
+                  )}
+
+                  {importParseResult.errors.length > 0 && (
+                    <div
+                      role="alert"
+                      className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-rose-900"
+                    >
+                      <p className="mb-1 font-extrabold">
+                        {importParseResult.errors.length} linha(s) com erro na planilha:
+                      </p>
+                      <ul className="list-disc space-y-0.5 pl-4 text-[11px]">
+                        {importParseResult.errors.slice(0, 8).map((err, idx) => (
+                          <li key={`${err.row}-${idx}`}>
+                            {err.row > 0
+                              ? `Linha ${err.row}: ${err.reason}`
+                              : err.reason}
+                          </li>
+                        ))}
+                        {importParseResult.errors.length > 8 && (
+                          <li>
+                            + {importParseResult.errors.length - 8} erro(s) adicional(is).
+                          </li>
+                        )}
+                      </ul>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {importStatus && (
+                <div
+                  role={importStatus.type === 'error' ? 'alert' : 'status'}
+                  className={`rounded-xl border px-3 py-2.5 text-xs font-semibold ${
+                    importStatus.type === 'error'
+                      ? 'border-rose-300 bg-rose-50 text-rose-900'
+                      : 'border-emerald-300 bg-emerald-50 text-emerald-900'
+                  }`}
+                >
+                  {importStatus.text}
+                </div>
+              )}
+
+              <div className="flex flex-wrap justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  disabled={importing}
+                  onClick={closeImportModal}
+                  className="inline-flex min-h-[44px] items-center justify-center rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-anglo-navy disabled:opacity-50"
+                >
+                  Fechar
+                </button>
+                <button
+                  type="button"
+                  disabled={
+                    importing ||
+                    importParsing ||
+                    !onImportEquipments ||
+                    !importParseResult ||
+                    importParseResult.items.length === 0
+                  }
+                  onClick={() => void handleConfirmImport()}
+                  className="inline-flex min-h-[44px] items-center justify-center rounded-xl bg-anglo-navy px-4 py-2 text-xs font-bold text-white hover:bg-anglo-blue focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-anglo-navy disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {importing
+                    ? 'Importando...'
+                    : `Confirmar Importação (${importParseResult?.items.length ?? 0})`}
+                </button>
+              </div>
+            </div>
           </div>
         </div>
       )}

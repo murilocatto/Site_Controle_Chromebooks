@@ -101,6 +101,7 @@ export const DeliveryFormView: React.FC<DeliveryFormViewProps> = ({
   const [photoDataUrl, setPhotoDataUrl] = useState<string | null>(null);
   const [signatureDataUrl, setSignatureDataUrl] = useState<string | null>(null);
   const [deliveryContractAccepted, setDeliveryContractAccepted] = useState(false);
+  const [showFullContract, setShowFullContract] = useState(false);
   const [contractError, setContractError] = useState<string | null>(null);
 
   const [scannerTarget, setScannerTarget] = useState<ScannerTarget>(null);
@@ -210,6 +211,7 @@ export const DeliveryFormView: React.FC<DeliveryFormViewProps> = ({
     setPhotoDataUrl(null);
     setSignatureDataUrl(null);
     setDeliveryContractAccepted(false);
+    setShowFullContract(false);
     setContractError(null);
   };
 
@@ -758,6 +760,52 @@ export const DeliveryFormView: React.FC<DeliveryFormViewProps> = ({
                   ))}
                 </ol>
 
+                <div>
+                  <button
+                    type="button"
+                    aria-expanded={showFullContract}
+                    aria-controls="delivery-full-contract-clauses"
+                    onClick={() => setShowFullContract((prev) => !prev)}
+                    className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-bold text-anglo-navy transition hover:bg-slate-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-anglo-navy"
+                  >
+                    <FileText className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    {showFullContract
+                      ? 'Ocultar cláusulas completas (1 a 7)'
+                      : 'Ver texto completo das cláusulas (1 a 7)'}
+                  </button>
+
+                  {showFullContract && (
+                    <div
+                      id="delivery-full-contract-clauses"
+                      tabIndex={0}
+                      role="region"
+                      aria-label="Texto completo das cláusulas do Termo de Comodato"
+                      className="mt-3 max-h-72 space-y-3 overflow-y-auto rounded-xl border border-slate-200 bg-white p-3.5 text-xs leading-relaxed text-slate-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-anglo-navy"
+                    >
+                      <p className="font-bold text-slate-900">
+                        {FIXED_DELIVERY_CONTRACT.subtitle}
+                      </p>
+                      <div className="space-y-1.5">
+                        {FIXED_DELIVERY_CONTRACT.preamble.map((paragraph, idx) => (
+                          <p key={idx}>{paragraph}</p>
+                        ))}
+                      </div>
+                      <div className="space-y-2.5">
+                        {FIXED_DELIVERY_CONTRACT.sections.map((section) => (
+                          <div key={section.heading} className="space-y-1">
+                            <h5 className="font-extrabold text-anglo-navy">
+                              {section.heading}
+                            </h5>
+                            {section.items.map((item, idx) => (
+                              <p key={idx}>{item}</p>
+                            ))}
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+
                 <label
                   htmlFor="delivery-contract-accepted"
                   className="flex min-h-[44px] cursor-pointer items-center gap-3 rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-xs font-bold text-slate-900"
@@ -771,10 +819,10 @@ export const DeliveryFormView: React.FC<DeliveryFormViewProps> = ({
                       setDeliveryContractAccepted(e.target.checked);
                       if (e.target.checked) setContractError(null);
                     }}
-                    className="h-5 w-5 shrink-0 scroll-mt-28 rounded border-slate-400 text-anglo-navy focus:ring-2 focus:ring-anglo-blue/20"
+                    className="h-5 w-5 shrink-0 scroll-mt-28 rounded border-slate-400 text-anglo-navy focus:ring-2 focus:ring-anglo-blue/20 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-anglo-navy"
                   />
                   <span>
-                    Li e concordo com o Termo de Responsabilidade e Recebimento do Chromebook Fixo.
+                    Li e concordo com o Termo de Comodato do Chromebook Fixo (Cláusulas 1 a 7).
                   </span>
                 </label>
 

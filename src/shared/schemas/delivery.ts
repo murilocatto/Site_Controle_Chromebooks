@@ -173,6 +173,7 @@ export const returnEquipmentInputSchema = z
     expectedVersion: z.number().int().min(1).nullable().optional(),
     returnCondition: returnConditionSchema.optional().default(''),
     returnChargerReturned: z.boolean().nullable().optional().default(null),
+    returnBoxReturned: z.boolean().nullable().optional().default(null),
     returnNotes: z
       .string()
       .trim()

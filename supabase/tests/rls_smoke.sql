@@ -7,6 +7,7 @@
 -- 5. operator can execute delivery, return, maintenance & update RPCs with 40001 optimistic locking and path validation
 -- 6. operator is blocked (42501) from soft_delete_assignment, purge_expired_custody_media and anonymize_returned_assignment
 -- 7. admin soft_delete_equipments, soft_delete_assignment, anonymize_returned_assignment and purge_expired_custody_media succeed
+-- 8. 0008 RPCs: anon denied, operator can import/edit equipment (40001 optimistic lock) but denied soft_delete_returned_assignments, admin cleanup protects active contracts & preserves equipment status
 
 begin;
 
@@ -23,7 +24,7 @@ begin
   begin perform public.deliver_equipment('reserve', '001', null, 'Anon Teste'); raise exception 'FAIL: anon called deliver_equipment'; exception when insufficient_privilege then end;
   begin perform public.deliver_equipment('fixed', '001', null, 'Anon Teste', '', '', '', 'fixed_kit', null, '', null, null, null, null, null, null, true, 'v1.0'); raise exception 'FAIL: anon called deliver_equipment 18-param'; exception when insufficient_privilege then end;
   begin perform public.return_equipment(gen_random_uuid(), true, null); raise exception 'FAIL: anon called return_equipment'; exception when insufficient_privilege then end;
-  begin perform public.return_equipment(gen_random_uuid(), true, null, 'good', true, '', true, 'v1.0', null, null); raise exception 'FAIL: anon called return_equipment 10-param'; exception when insufficient_privilege then end;
+  begin perform public.return_equipment(gen_random_uuid(), true, null, 'good', true, '', true, 'v2.0', null, null, true); raise exception 'FAIL: anon called return_equipment 11-param'; exception when insufficient_privilege then end;
   begin perform public.send_to_maintenance(gen_random_uuid(), 'Teste', null); raise exception 'FAIL: anon called send_to_maintenance'; exception when insufficient_privilege then end;
   begin perform public.finish_maintenance(gen_random_uuid(), true, null); raise exception 'FAIL: anon called finish_maintenance'; exception when insufficient_privilege then end;
   begin perform * from public.update_assignment_details(gen_random_uuid(), 'Anon Teste'); raise exception 'FAIL: anon called update_assignment_details'; exception when insufficient_privilege then end;
@@ -32,14 +33,42 @@ begin
   begin perform public.anonymize_returned_assignment(gen_random_uuid()); raise exception 'FAIL: anon called anonymize_returned_assignment'; exception when insufficient_privilege then end;
   begin perform public.normalize_equipment_code('ab12'); raise exception 'FAIL: anon called normalize_equipment_code'; exception when insufficient_privilege then end;
   begin perform public.is_valid_equipment_code('AB12'); raise exception 'FAIL: anon called is_valid_equipment_code'; exception when insufficient_privilege then end;
+  begin perform * from public.soft_delete_returned_assignments(array[gen_random_uuid()]); raise exception 'FAIL: anon called soft_delete_returned_assignments'; exception when insufficient_privilege then end;
+  begin perform public.update_equipment_details(gen_random_uuid(), '', '', null); raise exception 'FAIL: anon called update_equipment_details'; exception when insufficient_privilege then end;
+  begin perform * from public.import_equipments_batch('[{"type":"chromebook","code":"ANON1"}]'::jsonb); raise exception 'FAIL: anon called import_equipments_batch'; exception when insufficient_privilege then end;
 end $$;
 reset role;
 
 -- 2. Free alphanumeric code check constraint (accepts NXH8YAL001, 1024; rejects empty, -5, =CMD, >40 chars)
 do $$
 begin
-  insert into public.equipments (type, code) values ('chromebook', 'NXH8YAL001');
+  insert into public.equipments (type, code, wmac) values ('chromebook', 'NXH8YAL001', 'AA:BB:CC:DD:EE:FF');
   insert into public.equipments (type, code) values ('chromebook', '1024');
+
+  begin
+    insert into public.equipments (type, code, wmac) values ('chromebook', 'WMAC41', repeat('A', 41));
+    raise exception 'FAIL: >40 chars wmac accepted';
+  exception when check_violation then end;
+
+  begin
+    insert into public.equipments (type, code, wmac) values ('chromebook', 'WMACBAD1', '-BAD');
+    raise exception 'FAIL: leading hyphen wmac accepted';
+  exception when check_violation then end;
+
+  begin
+    insert into public.equipments (type, code, wmac) values ('chromebook', 'WMACBAD2', '=CMD');
+    raise exception 'FAIL: formula leading wmac accepted';
+  exception when check_violation then end;
+
+  begin
+    insert into public.equipments (type, code, wmac) values ('chromebook', 'WMACBAD3', 'AA..BB');
+    raise exception 'FAIL: traversal sequence .. wmac accepted';
+  exception when check_violation then end;
+
+  begin
+    insert into public.equipments (type, code, wmac) values ('chromebook', 'WMACBAD4', 'aa:bb');
+    raise exception 'FAIL: unnormalized lowercase wmac accepted';
+  exception when check_violation then end;
 
   begin
     insert into public.equipments (type, code) values ('chromebook', '');
@@ -87,11 +116,18 @@ declare
   v_res_asg_id    uuid;
   v_extra_asg_id  uuid;
   v_contract_asg_id uuid;
+  v_cleanup_eq_id uuid;
+  v_cleanup_asg_id uuid;
+  v_imp_eq_id     uuid;
   v_status        text;
   v_version       integer;
+  v_next_version  integer;
   v_borrower      text;
+  v_wmac          text;
+  v_notes         text;
   v_paths         text[];
   v_cnt           integer;
+  v_skipped       integer;
   v_email         text;
 begin
   insert into auth.users (id, email) values
@@ -319,6 +355,47 @@ begin
     raise exception 'FAIL: operator executed anonymize_returned_assignment';
   exception when insufficient_privilege then end;
 
+  begin
+    perform * from public.soft_delete_returned_assignments(array[v_res_asg_id]);
+    raise exception 'FAIL: operator executed soft_delete_returned_assignments';
+  exception when insufficient_privilege then end;
+
+  -- Operator can import_equipments_batch (1 new, 1 duplicate skipped) and update_equipment_details with 40001 check
+  select created_count, skipped_count into v_cnt, v_skipped
+  from public.import_equipments_batch(
+    jsonb_build_array(
+      jsonb_build_object('type', 'chromebook', 'code', 'imp01', 'wmac', 'aa:bb:cc:11:22:33', 'notes', 'Modelo: Acer C733'),
+      jsonb_build_object('type', 'chromebook', 'code', '497', 'wmac', '', 'notes', 'Duplicado')
+    )
+  );
+  if v_cnt <> 1 or v_skipped <> 1 then
+    raise exception 'FAIL: operator import_equipments_batch expected 1 created / 1 skipped, got % / %', v_cnt, v_skipped;
+  end if;
+
+  select id, version into v_imp_eq_id, v_version
+  from public.equipments
+  where type = 'chromebook' and code = 'IMP01' and deleted_at is null;
+
+  begin
+    perform public.update_equipment_details(v_imp_eq_id, '11:22:33:44:55:66', 'Modelo: Acer C733\nRevisado', v_version - 1);
+    raise exception 'FAIL: stale version did not raise 40001 on update_equipment_details';
+  exception when serialization_failure then end;
+
+  v_next_version := public.update_equipment_details(
+    v_imp_eq_id,
+    '  11:22:33:44:55:66 ',
+    'Modelo: Acer C733' || E'\n' || 'Revisado',
+    v_version
+  );
+  if v_next_version <> v_version + 1 then
+    raise exception 'FAIL: update_equipment_details expected version %, got %', v_version + 1, v_next_version;
+  end if;
+
+  select wmac, notes into v_wmac, v_notes from public.equipments where id = v_imp_eq_id;
+  if v_wmac <> '11:22:33:44:55:66' or v_notes not like '%Revisado%' then
+    raise exception 'FAIL: update_equipment_details did not persist normalized wmac/notes';
+  end if;
+
   -- Admin batch_create_equipments, soft_delete_equipments, soft_delete_assignment, anonymize & purge succeed
   perform set_config('request.jwt.claims', json_build_object('sub', v_admin_id::text, 'role', 'authenticated')::text, true);
   select created_count into v_cnt from public.batch_create_equipments('chromebook', 498, 498, 'Teste');
@@ -443,10 +520,18 @@ begin
     false,
     'Carregador ficou em casa',
     true,
-    'v1.0',
+    'v2.0',
     'assignments/44444444-4444-4444-8444-444444444444/return_signature.png',
-    now()
+    now(),
+    p_return_box_returned => true
   );
+  select count(*) into v_cnt
+  from public.assignments
+  where id = v_contract_asg_id
+    and return_box_returned = true;
+  if v_cnt <> 1 then
+    raise exception 'FAIL: return_equipment did not persist return_box_returned = true';
+  end if;
   select status into v_status from public.equipments where type = 'charger' and code = '491' and deleted_at is null;
   if v_status <> 'maintenance' then
     raise exception 'FAIL: charger 491 expected maintenance when return_charger_returned = false';
@@ -530,6 +615,54 @@ begin
   v_paths := public.purge_expired_custody_media();
   if array_length(v_paths, 1) <> 2 then
     raise exception 'FAIL: purge_expired_custody_media expected 2 paths, got %', coalesce(array_length(v_paths, 1), 0);
+  end if;
+
+  -- Admin soft_delete_returned_assignments: blocks active assignments (40001), cleans returned ones + returns media WITHOUT changing equipment status
+  v_cleanup_asg_id := public.deliver_equipment(
+    'reserve',
+    '489',
+    null,
+    'Aluno Limpeza',
+    '7777',
+    '7A',
+    'student',
+    'class_single',
+    null,
+    '',
+    'assignments/55555555-5555-4555-8555-555555555555/photo.png',
+    'assignments/55555555-5555-4555-8555-555555555555/signature.png',
+    now()
+  );
+
+  begin
+    perform * from public.soft_delete_returned_assignments(array[v_cleanup_asg_id]);
+    raise exception 'FAIL: soft_delete_returned_assignments accepted active assignment';
+  exception when serialization_failure then end;
+
+  select id into v_cleanup_eq_id from public.equipments where type = 'chromebook' and code = '489' and deleted_at is null;
+  perform public.return_equipment(v_cleanup_eq_id, true, null);
+  perform public.send_to_maintenance(v_cleanup_eq_id, 'Tela em análise', null);
+
+  select deleted_count, media_paths into v_cnt, v_paths
+  from public.soft_delete_returned_assignments(array[v_cleanup_asg_id]);
+  if v_cnt <> 1 or array_length(v_paths, 1) <> 2 then
+    raise exception 'FAIL: soft_delete_returned_assignments expected 1 deleted and 2 media paths, got % / %', v_cnt, coalesce(array_length(v_paths, 1), 0);
+  end if;
+
+  select status into v_status from public.equipments where id = v_cleanup_eq_id;
+  if v_status <> 'maintenance' then
+    raise exception 'FAIL: soft_delete_returned_assignments altered equipment status (expected maintenance, got %)', v_status;
+  end if;
+
+  select count(*) into v_cnt
+  from public.assignments
+  where id = v_cleanup_asg_id
+    and deleted_at is not null
+    and photo_path is null
+    and signature_path is null
+    and return_signature_path is null;
+  if v_cnt <> 1 then
+    raise exception 'FAIL: soft_delete_returned_assignments did not soft-delete assignment and clear media paths';
   end if;
 
   -- Auth email update syncs public.profiles.email and writes audit_logs; operator still cannot update profiles directly
