@@ -1,5 +1,9 @@
 import { defineConfig, devices } from '@playwright/test';
 
+const channel = process.env.CI ? undefined : 'chrome';
+const port = 5186;
+const baseURL = `http://127.0.0.1:${port}`;
+
 export default defineConfig({
   testDir: './tests/e2e',
   fullyParallel: true,
@@ -8,7 +12,8 @@ export default defineConfig({
   retries: process.env.CI ? 1 : 0,
   reporter: 'list',
   use: {
-    baseURL: 'http://127.0.0.1:5173',
+    baseURL,
+    serviceWorkers: 'block',
     trace: 'on-first-retry',
   },
   projects: [
@@ -16,7 +21,7 @@ export default defineConfig({
       name: 'desktop',
       use: {
         ...devices['Desktop Chrome'],
-        channel: 'chrome',
+        channel,
         viewport: { width: 1280, height: 720 },
       },
     },
@@ -24,15 +29,14 @@ export default defineConfig({
       name: 'mobile',
       use: {
         ...devices['Pixel 5'],
-        channel: 'chrome',
+        channel,
         viewport: { width: 390, height: 844 },
       },
     },
   ],
   webServer: {
-    command: 'pnpm dev',
-    url: 'http://127.0.0.1:5173',
-    reuseExistingServer: !process.env.CI,
+    command: `pnpm dev --port ${port}`,
+    url: baseURL,
     timeout: 60_000,
   },
 });

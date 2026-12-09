@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main, refactor/v1]
+    branches: [main, "refactor/**"]
   pull_request:
     branches: [main]
 
@@ -24,7 +24,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: lts/*
+          node-version-file: .nvmrc
           cache: pnpm
 
       - name: Install dependencies (frozen lockfile)
@@ -42,6 +42,12 @@ jobs:
       - name: Build
         run: pnpm build
 
+      - name: Install browser for smoke tests
+        run: pnpm exec playwright install --with-deps chromium
+
+      - name: Browser smoke tests
+        run: pnpm test:e2e
+
   audit:
     runs-on: ubuntu-latest
     steps:
@@ -54,7 +60,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: lts/*
+          node-version-file: .nvmrc
           cache: pnpm
 
       - name: Dependency audit (high+)

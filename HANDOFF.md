@@ -1,27 +1,25 @@
-# HANDOFF — Anglo ChromeControl (v2.1 — Bancada Anglo + Mapa Vivo do Carrinho)
+# HANDOFF — Anglo ChromeControl 3.0
 
-**Repositório fork:** `D:\Anglo AI - Local\Projetos\Site_Controle_Chromebooks` (`origin` = `vhonorato02/Site_Controle_Chromebooks`, `upstream` = `murilocatto/Site_Controle_Chromebooks`)
-**Pull Request oficial:** `https://github.com/murilocatto/Site_Controle_Chromebooks/pull/8` (branch `vhonorato02:refactor/v2-direct-ux-darkmode` → `main`)
-**Data:** 08/12/2026
+- **Fork:** `vhonorato02/Site_Controle_Chromebooks` · **upstream:** `murilocatto/Site_Controle_Chromebooks`
+- **PR:** https://github.com/murilocatto/Site_Controle_Chromebooks/pull/8 (`refactor/v2-direct-ux-darkmode` → `main`)
+- **Atualizado:** 09/12/2026
 
-## Decisões explícitas do usuário cumpridas
-1. **Sem login:** entrada operacional direta no painel `Resumo` (sem barreira de login; modo local IndexedDB; módulos de auth/MFA preservados e testados para modo remoto opcional).
-2. **Direção visual aprovada (opção A1 — "Bancada Anglo + Mapa Vivo do Carrinho", via Impeccable + Taste UI):**
-   - **Paleta:** Pedra Arquitetônica (`#F5F3EE`) no claro, Carvão Quente (`#0E1116`) no escuro, barra lateral comprometida em Azul-Marinho Anglo (`#0B1F3A` claro / `#090C11` escuro), zero `slate-900 + blue-600`, zero ghost cards (elevação declarada uma única vez).
-   - **Tipografia self-hosted:** `IBM Plex Sans` + `JetBrains Mono` (`.woff2` variáveis em `public/fonts/`, 100% CSP `font-src 'self'` e precache Workbox PWA).
-   - **Mapa Vivo do Carrinho (`src/components/DashboardHome.tsx`):** grade interativa de baias numeradas (`001`–`020`+) coloridas por status ao vivo + Balcão Rápido/QR integrado + barra de ações inline (Action Dock) em 1 clique ao clicar em qualquer baia ou digitar código/aluno/série/WMAC.
-   - **Dark Mode sem flash (`Claro` / `Sistema` / `Escuro`), Command Palette `Ctrl+K`, Inventário ordenável com ações inline e Relatórios completos** — todas as telas, tabelas e modais alinhados ao sistema A1 ([PRODUCT.md](PRODUCT.md), [DESIGN.md](DESIGN.md)).
-3. **Preview ativo:** `vite preview` rodando em `http://127.0.0.1:4173/`.
-4. **Fork `vhonorato02/Site_Controle_Chromebooks`:** mantida viva enquanto o PR #8 estiver aberto (apagar a fork no GitHub fecha o PR automaticamente; `vhonorato02` tem `push: false` no repo oficial e `gh` não tem escopo `delete_repo`).
+## Decisões do dono do projeto
+1. Sem tela de login.
+2. Interface em preto e branco, Geist, temas claro/sistema/escuro.
+3. A tarefa principal é emprestar ou devolver um Chromebook: os dois botões abrem o Balcão.
+4. Banco de dados de verdade: nada de IndexedDB, seed, fila offline ou backup local (ADR 0003).
 
-## Verificações executadas (após último ajuste)
-- `impeccable detect --json --changed`: `[]` (0 apontamentos)
-- `pnpm typecheck` (`tsc -b --noEmit`): 0 erros
-- `pnpm lint` (`eslint .`): 0 erros / 0 warnings
-- `pnpm test` (`vitest run`): 31/31 arquivos, 193/193 testes passaram
-- `pnpm build` (`tsc -b && vite build`): build limpo + PWA SW precacheando 21 entradas (incl. 4 `.woff2` em `dist/fonts/`)
-- `pnpm test:e2e` (`playwright test`): desktop `1280x720` + mobile `390x844` (Light + Dark + clique na baia `010` + Action Dock), 0 erros de console, 0 erros de página, 0 overflow horizontal
-- Inspeção visual real dos prints Light e Dark no desktop e mobile (`test-results/qa-screenshots/`).
+## Estado
+- Servidor do balcão (`server/`) com API `/api/workspace` validada por zod e conta de operador no Supabase.
+- Migrations 0001–0011 com rollback; 0010 exige MFA de admin e 0011 serializa repetições de entrega.
+- Verificado em 09/12: `pnpm typecheck`, `pnpm lint`, `pnpm test` (129 testes), `pnpm build`, `pnpm audit` e `pnpm test:e2e` (4/4, desktop e mobile, com empréstimo e devolução vistos de outro navegador).
 
-## Próximo passo
-- Aguardar revisão/merge de `murilocatto/Site_Controle_Chromebooks#8`; somente depois do merge apagar a fork `vhonorato02/Site_Controle_Chromebooks` no GitHub (ou conceder escopo `delete_repo` no `gh`).
+## Não verificado
+- Conexão com um projeto Supabase real (os testes usam fixture da API).
+- Migrations 0009–0011 aplicadas no Supabase remoto.
+
+## Próximos passos (dependem do dono)
+1. Aplicar as migrations 0009–0011 no Supabase e criar a conta `operator` do balcão.
+2. Preencher o `.env` na estação e rodar `pnpm build && pnpm start`.
+3. Merge do PR #8; depois, apagar a fork.

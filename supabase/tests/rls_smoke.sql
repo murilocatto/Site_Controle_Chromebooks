@@ -8,6 +8,8 @@
 -- 6. operator is blocked (42501) from soft_delete_assignment, purge_expired_custody_media and anonymize_returned_assignment
 -- 7. admin soft_delete_equipments, soft_delete_assignment, anonymize_returned_assignment and purge_expired_custody_media succeed
 -- 8. 0008 RPCs: anon denied, operator can import/edit equipment (40001 optimistic lock) but denied soft_delete_returned_assignments, admin cleanup protects active contracts & preserves equipment status
+-- 9. Operators keep their AAL1 workflows. Admin sessions need a signed AAL2 claim for custody and administrator actions.
+-- 10. Operators cannot bypass the serialized delivery entry point.
 
 begin;
 
@@ -190,8 +192,27 @@ begin
     raise exception 'FAIL: user without profile executed deliver_equipment';
   exception when insufficient_privilege then end;
 
+  -- A password-only admin session cannot read custody data or use staff and admin RPCs.
+  perform set_config('request.jwt.claims', json_build_object('sub', v_admin_id::text, 'role', 'authenticated', 'aal', 'aal1')::text, true);
+  if public.is_active_admin() or public.is_active_staff() then
+    raise exception 'FAIL: AAL1 admin session received staff permissions';
+  end if;
+
+  select count(*) into v_cnt from public.equipments where id = v_eq_id;
+  if v_cnt <> 0 then raise exception 'FAIL: AAL1 admin read equipment'; end if;
+
+  begin
+    perform public.create_equipment('chromebook', 'AAL1-DENIED', '', '');
+    raise exception 'FAIL: AAL1 admin executed create_equipment';
+  exception when insufficient_privilege then end;
+
+  begin
+    perform public.soft_delete_equipments(array[v_eq_id]);
+    raise exception 'FAIL: AAL1 admin executed soft_delete_equipments';
+  exception when insufficient_privilege then end;
+
   -- Operator cannot promote self, cannot soft-delete (UPDATE or RPC), cannot read profiles audit_logs
-  perform set_config('request.jwt.claims', json_build_object('sub', v_oper_id::text, 'role', 'authenticated')::text, true);
+  perform set_config('request.jwt.claims', json_build_object('sub', v_oper_id::text, 'role', 'authenticated', 'aal', 'aal1')::text, true);
   update public.profiles set role = 'admin' where id = v_oper_id;
   if found then raise exception 'FAIL: operator self-promoted'; end if;
 
@@ -273,6 +294,11 @@ begin
   if public.deliver_equipment('fixed', '497', '496', 'Maria Silva', '2026001', '9A', 'student', 'fixed_kit', null, 'Kit entregue', null, null, null, '22222222-2222-4222-8222-222222222222', null, null, true, 'v1.0') <> v_fixed_asg_id then
     raise exception 'FAIL: idempotent deliver_equipment did not return same id';
   end if;
+
+  begin
+    perform public.apply_equipment_delivery('reserve', '499', null, 'Balcão de teste');
+    raise exception 'FAIL: operator bypassed serialized delivery entry point';
+  exception when insufficient_privilege then end;
 
   select id, status, version into v_fixed_eq_id, v_status, v_version
   from public.equipments where type = 'chromebook' and code = '497' and deleted_at is null;
@@ -397,7 +423,7 @@ begin
   end if;
 
   -- Admin batch_create_equipments, soft_delete_equipments, soft_delete_assignment, anonymize & purge succeed
-  perform set_config('request.jwt.claims', json_build_object('sub', v_admin_id::text, 'role', 'authenticated')::text, true);
+  perform set_config('request.jwt.claims', json_build_object('sub', v_admin_id::text, 'role', 'authenticated', 'aal', 'aal2')::text, true);
   select created_count into v_cnt from public.batch_create_equipments('chromebook', 498, 498, 'Teste');
   if v_cnt <> 1 then raise exception 'FAIL: admin batch_create_equipments expected 1'; end if;
 
@@ -610,7 +636,7 @@ begin
   set retention_expires_at = now() - interval '1 day'
   where id = v_fixed_asg_id;
 
-  perform set_config('request.jwt.claims', json_build_object('sub', v_admin_id::text, 'role', 'authenticated')::text, true);
+  perform set_config('request.jwt.claims', json_build_object('sub', v_admin_id::text, 'role', 'authenticated', 'aal', 'aal2')::text, true);
   execute 'set local role authenticated';
   v_paths := public.purge_expired_custody_media();
   if array_length(v_paths, 1) <> 2 then

@@ -1,7 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <rect width="512" height="512" fill="#0F294A"/>
-  <rect x="128" y="140" width="256" height="164" rx="22" fill="#163A6B" stroke="#FFFFFF" stroke-width="14"/>
-  <path d="M98 332h316" stroke="#3280C1" stroke-width="20" stroke-linecap="round"/>
-  <circle cx="256" cy="222" r="32" fill="#7BAA4D"/>
-  <text x="256" y="394" text-anchor="middle" fill="#FFFFFF" font-family="system-ui, -apple-system, sans-serif" font-size="34" font-weight="700" letter-spacing="3">ANGLO TI</text>
+  <rect width="512" height="512" fill="#0A0A0A"/>
+  <rect x="136" y="160" width="240" height="156" rx="14" fill="none" stroke="#FFFFFF" stroke-width="20"/>
+  <path d="M100 356h312" stroke="#FFFFFF" stroke-width="20" stroke-linecap="round"/>
 </svg>

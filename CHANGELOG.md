@@ -2,7 +2,28 @@
 
 Todas as mudanças relevantes deste projeto seguem o formato Keep a Changelog e versionamento semântico.
 
+## [3.0.0] - 2026-12-09
+
+### Alterado
+- Os dados passam a viver só no Supabase. Um servidor local do balcão (`server/`, 127.0.0.1) expõe `POST /api/workspace`, valida cada ação com zod e entra no banco com uma conta de operador (ADR 0003).
+- O Balcão abre com Emprestar e Devolver, a busca de vínculos ativos e as últimas movimentações.
+- A interface usa preto, branco e cinzas com a fonte Geist, nos temas claro, sistema e escuro.
+- Fotos e assinaturas são baixadas pelo servidor; o navegador não recebe URL assinada.
+- Os cabeçalhos de segurança saem do servidor do balcão.
+
+### Adicionado
+- Migration 0010: MFA obrigatório para administradores. Migration 0011: repetições paralelas da mesma entrega viram um único vínculo. As duas têm rollback.
+- Testes do handler HTTP (origem, CSRF, método, tipo, schema, banco indisponível e rate limit) e e2e de empréstimo e devolução vistos de outro navegador.
+
+### Removido
+- Tela de login, recuperação de senha e "Minha conta" no navegador.
+- IndexedDB, inventário de exemplo, fila de sincronização, modal de conflito e backup local.
+- Exclusão em massa de equipamentos e vínculos pela interface.
+- Arquivos de cabeçalho de hospedagem estática (`public/_headers` e o JSON da hospedagem) e as fontes IBM Plex e JetBrains Mono.
+
 ## [2.1.0] - 2026-12-08
+
+> Substituída pela 3.0.0: a paleta, as fontes e o Mapa do Carrinho abaixo não existem mais.
 
 ### Alterado — Sistema Visual "Bancada Anglo + Mapa Vivo do Carrinho" (Impeccable + Taste UI)
 - **Direção visual arquitetural (A1):** fundo quente **Pedra Arquitetônica** (`#F5F3EE`) no modo claro, **Carvão Quente** (`#0E1116`) no modo escuro e barra lateral fixa em **Azul-Marinho Anglo** (`#0B1F3A` / `#090C11`), eliminando completamente o cinza genérico e o `slate-900 + blue-600` padrão do Tailwind.

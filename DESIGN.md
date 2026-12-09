@@ -1,46 +1,20 @@
-# Design System — Anglo ChromeControl
+# Interface do controle de Chromebooks
 
-<!-- impeccable:design-schema 1 -->
-<!-- seed:7a22b411743b9d8e · mode: operate · world: bancada-anglo-mapa-carrinho -->
+## Balcão
 
-## Direção visual (Bancada Anglo + Mapa Vivo do Carrinho)
+A primeira decisão é emprestar ou receber um Chromebook. Os dois botões ficam visíveis na entrada, inclusive no celular. O saldo disponível acompanha Emprestar. A quantidade em uso e as reservas diárias em atraso acompanham Devolver.
 
-Inspirada na bancada técnica de TI escolar e no carrinho físico numerado de recarga de Chromebooks do Colégio Anglo Emílio Ribas (Anglo Pinda). Foge do padrão genérico cinza+azul do Tailwind combinando **pedra arquitetônica quente** no modo claro, **barra lateral institucional em marinho Anglo profundo**, **carvão fosco quente** no modo escuro, tipografia dedicada self-hosted e o **Mapa Vivo do Carrinho** como peça central interativa do `Resumo`.
+Abaixo das ações aparecem as quatro movimentações mais recentes, com equipamento, responsável quando conhecido e horário. Inventário concentra consulta da frota, estado físico e manutenção. Kits fixos e Reservas guardam os cadastros e seus termos.
 
-## Paleta de cores
+## Aparência
 
-### Modo Claro (Pedra Quente + Marinho Anglo)
-- Fundo da página (`--surface-page`): `#F5F3EE`
-- Superfície de trabalho (`--surface-card`): `#FFFFFF`
-- Superfície rebaixada / inputs (`--surface-recessed`): `#EDEAE3`
-- Barra lateral institucional (`--surface-rail`): `#0B1F3A` (texto `#F7F5F0`, item ativo `#16345C`)
-- Borda hairline (`--border-subtle`): `#E4DFD6`
-- Texto primário (`--ink-primary`): `#161513`
-- Texto secundário (`--ink-secondary`): `#57534E`
-- Ação primária: `#0B1F3A` (hover `#163A6B`) · foco `#005490`
+- Em tema claro, o fundo é branco, a ação principal usa preto e a ação secundária usa cinza claro. No escuro, texto e ação principal passam a claros. Os valores dos dois temas ficam em `src/index.css`.
+- Texto e ícone identificam o estado. O vermelho sinaliza erros, manutenção e ações destrutivas.
+- Geist compõe rótulos, títulos e nomes. Geist Mono identifica códigos de patrimônio. As fontes e a licença ficam em `public/fonts/`.
+- As listas compartilham alinhamento e divisórias discretas. As sombras ficam nas janelas sobrepostas. A superfície da assinatura permanece branca para impressão.
 
-### Modo Escuro (Carvão de Estúdio + Marinho Noturno)
-- Fundo da página (`--surface-page`): `#0E1116`
-- Superfície de trabalho (`--surface-card`): `#151921`
-- Superfície rebaixada / inputs (`--surface-recessed`): `#0C0F14`
-- Barra lateral (`--surface-rail`): `#090C11` (borda `#1E242E`, item ativo `#1A2230`)
-- Borda hairline (`--border-subtle`): `#242B37`
-- Texto primário (`--ink-primary`): `#F3F1EC`
-- Texto secundário (`--ink-secondary`): `#9CA3AF`
-- Ação primária: `#2B7CD3` (hover `#3B8CE3`)
+## Interação
 
-### Semântica de estado (Claro / Escuro)
-- **Disponível:** `#0F766E` / `#2DD4BF` (teal-esmeralda)
-- **Fixo em uso:** `#005490` / `#38BDF8` (azul Anglo)
-- **Reserva em uso:** `#B45309` / `#F59E0B` (âmbar ocre)
-- **Em manutenção:** `#BE123C` / `#FB7185` (vermelho sinalização)
+O empréstimo abre o formulário de reserva. A devolução permite localizar o empréstimo por pessoa, código, RA ou turma, conferir o equipamento e registrar o retorno. Kits fixos seguem para o termo de devolução. Em trocas, o operador escolhe se o fixo já pode retornar ao titular.
 
-## Tipografia (self-hosted em `public/fonts/`)
-- **Interface e títulos:** `IBM Plex Sans` (variável 400–800, tracking `-0.025em` em headings).
-- **Códigos, WMAC, RA, horários e contadores:** `JetBrains Mono` (variável 400–700) + `tabular-nums`.
-
-## Regras de superfície e movimento
-- **Elevação declarada uma única vez:** superfícies usam borda `1px` nítida (nunca borda + sombra difusa). Sombras suaves com offset ficam apenas em camadas flutuantes (Modais, Paleta `Ctrl+K`, Toast).
-- **Assinatura de produto:** `Mapa Vivo do Carrinho` — grade tátil com os slots numerados (`001`–`020`+) clicáveis direto no `Resumo`, com dock de ação rápida em 1 clique.
-- **Troca de tema instantânea:** classe transitória `theme-switching` evita flash de botões durante a troca Claro/Escuro.
-- **Área de assinatura digital:** sempre papel claro (`.signature-paper`) para exportação fiel em PDF.
+Durante uma gravação, a interface indica que a solicitação está em andamento. Se os dados estiverem indisponíveis na primeira abertura, a tela oferece nova tentativa. Depois da primeira leitura, o aviso de conexão mantém a tela e os campos preenchidos disponíveis.
