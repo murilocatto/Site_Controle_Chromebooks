@@ -1,4 +1,6 @@
 /** @type {import('tailwindcss').Config} */
+const token = (name) => `rgb(var(--${name}) / <alpha-value>)`;
+
 export default {
   darkMode: 'class',
   content: ['./index.html', './src/**/*.{js,ts,jsx,tsx}'],
@@ -7,26 +9,29 @@ export default {
   },
   theme: {
     extend: {
+      // Sistema "Folha de Controle": preto e branco por base, um único sinal vermelho
+      // para exceção (atraso, manutenção, ação destrutiva). Os valores vivem em
+      // src/index.css (:root e .dark); nenhuma cor fora destes tokens.
       colors: {
-        anglo: {
-          navy: '#0B1F3A',
-          primary: '#005490',
-          blue: '#163A6B',
-          cobalt: '#2B7CD3',
-          emilioBlue: '#3280C1',
-          emilioGreen: '#7BAA4D',
-          red: '#BE123C',
-          redHover: '#9F1239',
-          stone: '#F5F3EE',
-          recessed: '#EDEAE3',
-          carbon: '#0E1116',
-          panel: '#151921',
-          railDark: '#090C11',
-        },
+        canvas: token('canvas'),
+        surface: token('surface'),
+        sunken: token('sunken'),
+        rail: token('rail'),
+        line: token('line'),
+        'line-strong': token('line-strong'),
+        ink: token('ink'),
+        'ink-2': token('ink-2'),
+        'ink-3': token('ink-3'),
+        inverse: token('inverse'),
+        'on-inverse': token('on-inverse'),
+        signal: token('signal'),
       },
       fontFamily: {
-        sans: ['"IBM Plex Sans"', 'system-ui', '-apple-system', '"Segoe UI"', 'sans-serif'],
-        mono: ['"JetBrains Mono"', 'ui-monospace', 'SFMono-Regular', 'Menlo', 'monospace'],
+        sans: ['Geist', 'system-ui', '-apple-system', '"Segoe UI"', 'sans-serif'],
+        mono: ['"Geist Mono"', 'ui-monospace', 'SFMono-Regular', 'Menlo', 'monospace'],
+      },
+      boxShadow: {
+        overlay: '0 16px 40px -12px rgb(0 0 0 / 0.22), 0 2px 6px -1px rgb(0 0 0 / 0.08)',
       },
       transitionTimingFunction: {
         out: 'cubic-bezier(0.23, 1, 0.32, 1)',

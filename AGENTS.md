@@ -1,30 +1,32 @@
 # AGENTS.md - Anglo ChromeControl
 
 ## Stack
-- Frontend: React 18 + Vite 6 + TypeScript + Tailwind CSS 3 + vite-plugin-pwa
-- Backend alvo (ADR 0001): Supabase (Postgres + Auth + RLS + Storage privado)
-- Validacao: Zod (cliente e servidor)
-- Testes alvo: Vitest (unitario/integracao) e Playwright Test (E2E)
+- Front-end: React 18, Vite 6, TypeScript, Tailwind CSS 3, vite-plugin-pwa
+- Servidor do balcão: Node 22.18+ (`server/`), só em 127.0.0.1
+- Banco: Supabase (Postgres + RLS + RPCs + Storage privado), fonte única de dados (ADR 0003)
+- Validação: zod no cliente, no servidor e constraints no Postgres
+- Testes: Vitest, Playwright, PGlite (`supabase/tests/check-local.mjs`)
 
 ## Comandos
-- Dev (localhost): `pnpm dev`
-- Typecheck: `pnpm typecheck`
-- Build: `pnpm build`
-- Lint / Testes (a partir da Fatia 1): `pnpm lint`, `pnpm test`, `pnpm test:e2e`
+- `pnpm dev` · `pnpm build` · `pnpm start` · `pnpm preview`
+- `pnpm lint` · `pnpm typecheck` · `pnpm test` · `pnpm test:e2e` · `pnpm audit`
 
 ## Mapa de pastas
-- `src/components/` telas e modais da UI
-- `src/store/` estado da aplicacao (em refatoracao por dominio)
-- `src/db/` persistencia local IndexedDB/cache offline
-- `src/utils/` formatadores, imagens e relatorios
-- `docs/AUDIT.md` auditoria do codigo legado (`v0.1.0-legacy`)
-- `docs/SECURITY.md` modelo de ameaca e requisitos LGPD (menores)
-- `docs/adr/` decisoes de arquitetura
+- `server/` API `/api/workspace`, sessão do operador e cabeçalhos HTTP
+- `src/components/` telas e modais
+- `src/features/` repositórios do Supabase por domínio (entregas, inventário, mídia)
+- `src/store/useAppStore.ts` estado da tela, carregado pela API
+- `src/shared/` API do cliente, schemas, tema, logger e componentes comuns
+- `src/utils/` formatação, imagens, planilhas e PDF
+- `supabase/migrations/` + `supabase/rollbacks/` esquema versionado com rollback
+- `docs/SECURITY.md` controles e LGPD · `docs/adr/` decisões · `docs/AUDIT.md` auditoria do legado
 
-## Decisoes ativas
-- Ler `HANDOFF.md` antes de iniciar qualquer fatia.
-- Seguir a skill `security-baseline` em toda mudanca.
-- Nenhuma credencial fixa no codigo, README ou commit; segredos apenas em `.env`.
-- Codigos de equipamentos sao alfanumericos livres normalizados (1 a 40 caracteres seguros, ADR 0002), sem prefixo forcado na UI.
-- Fotos e assinaturas de alunos (LGPD, menores) nunca em bucket publico nem sem retencao definida.
-- Antes de merge: `reviewer` + `security-auditor` (+ `design-critic` quando mudar UI).
+## Regras
+- Sem login no navegador e sem dados no navegador: tudo passa por `/api/workspace` e vai para o Supabase.
+- Nova ação de API: schema zod estrito em `server/workspace.ts`, teste e RPC ou RLS no banco.
+- Mudança de banco: nova migration numerada com rollback; nunca editar uma migration já aplicada.
+- Nenhum segredo no código, no README ou em commit. Credenciais só no `.env`.
+- Códigos de equipamento são alfanuméricos livres e normalizados (ADR 0002).
+- Fotos e assinaturas de alunos (menores, LGPD) só no bucket privado, com retenção de 180 dias.
+- Interface em preto e branco com Geist (DESIGN.md). Emprestar e Devolver são as primeiras ações.
+- Commits em Conventional Commits; o lefthook roda gitleaks, lint e typecheck.

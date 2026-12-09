@@ -4,10 +4,8 @@ import {
   FileSpreadsheet,
   FileText,
   Search,
-  Trash2,
 } from 'lucide-react';
 import { getReturnConditionLabel } from '../features/deliveries/contractTemplates';
-import { ConfirmDialog, type ConfirmDialogState } from '../shared/components/ConfirmDialog';
 import { Assignment, Equipment, EquipmentStatus, HistoryEntry } from '../types';
 import {
   extractEquipmentCode,
@@ -33,11 +31,6 @@ interface ReportsViewProps {
   equipments: Equipment[];
   assignments: Assignment[];
   history: HistoryEntry[];
-  canDelete?: boolean;
-  onDeleteAssignmentPrompt: (asg: Assignment) => void;
-  onDeleteReturnedAssignments?: (
-    assignmentIds: string[]
-  ) => Promise<{ ok: boolean; deleted: number; error?: string }>;
 }
 
 type ContractStatusFilter = 'all' | 'active' | 'returned' | 'issues' | 'unsigned';
@@ -84,9 +77,6 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
   equipments,
   assignments,
   history,
-  canDelete = false,
-  onDeleteAssignmentPrompt,
-  onDeleteReturnedAssignments,
 }) => {
   const [contractStatusFilter, setContractStatusFilter] =
     useState<ContractStatusFilter>('all');
@@ -97,12 +87,6 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
   const [contractsTo, setContractsTo] = useState('');
   const [bundleType, setBundleType] = useState<ContractsBundleType>('both');
   const [showAllContracts, setShowAllContracts] = useState(false);
-  const [rawSelectedReturnedIds, setRawSelectedReturnedIds] = useState<string[]>([]);
-  const [cleanupStatus, setCleanupStatus] = useState<{
-    type: 'success' | 'error';
-    text: string;
-  } | null>(null);
-
   const [individualTab, setIndividualTab] = useState<'active' | 'returned'>('active');
   const [individualSearch, setIndividualSearch] = useState('');
   const [selectedAssignmentId, setSelectedAssignmentId] = useState('');
@@ -112,7 +96,6 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
 
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [exportError, setExportError] = useState<string | null>(null);
-  const [confirmDialog, setConfirmDialog] = useState<ConfirmDialogState | null>(null);
 
   const equipmentById = useMemo(
     () => new Map(equipments.map((item) => [item.id, item])),
@@ -265,16 +248,6 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
     [filteredContracts]
   );
 
-  const returnedInFilteredIds = useMemo(
-    () => new Set(returnedInFilteredContracts.map((a) => a.id)),
-    [returnedInFilteredContracts]
-  );
-
-  const selectedReturnedIds = useMemo(
-    () => rawSelectedReturnedIds.filter((id) => returnedInFilteredIds.has(id)),
-    [rawSelectedReturnedIds, returnedInFilteredIds]
-  );
-
   const activeContractsCount = useMemo(
     () => filteredContracts.filter((a) => a.active).length,
     [filteredContracts]
@@ -383,81 +356,6 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
     setShowAllContracts(false);
   };
 
-  const toggleReturnedSelection = (assignmentId: string) => {
-    setRawSelectedReturnedIds((prev) =>
-      prev.includes(assignmentId)
-        ? prev.filter((id) => id !== assignmentId)
-        : [...prev, assignmentId]
-    );
-  };
-
-  const handleDeleteSingleReturned = (asg: Assignment) => {
-    if (!onDeleteReturnedAssignments || busyKey !== null) return;
-    setConfirmDialog({
-      title: 'Excluir contrato devolvido',
-      description: `Excluir permanentemente o contrato devolvido de ${asg.borrowerName}?`,
-      consequence:
-        'Baixe o pacote ZIP ou PDF antes se precisar arquivar. O status atual do Chromebook no inventário não será alterado.',
-      confirmLabel: 'Confirmar exclusão',
-      tone: 'danger',
-      onConfirm: async () => {
-        setCleanupStatus(null);
-        await runAsync(`delete-returned-${asg.id}`, async () => {
-          const res = await onDeleteReturnedAssignments([asg.id]);
-          if (res.ok) {
-            setRawSelectedReturnedIds((prev) => prev.filter((id) => id !== asg.id));
-            setCleanupStatus({
-              type: 'success',
-              text: `${res.deleted} contrato(s) devolvido(s) excluído(s).`,
-            });
-          } else {
-            setCleanupStatus({
-              type: 'error',
-              text: res.error ?? 'Não foi possível excluir o contrato devolvido.',
-            });
-          }
-        });
-      },
-    });
-  };
-
-  const handleDeleteSelectedReturned = () => {
-    if (
-      !onDeleteReturnedAssignments ||
-      selectedReturnedIds.length === 0 ||
-      busyKey !== null
-    ) {
-      return;
-    }
-    const idsToDelete = [...selectedReturnedIds];
-    setConfirmDialog({
-      title: 'Excluir contratos devolvidos',
-      description: `Excluir permanentemente ${idsToDelete.length} contrato(s) devolvido(s) selecionado(s)?`,
-      consequence:
-        'Contratos ativos e o status atual dos equipamentos serão preservados.',
-      confirmLabel: `Excluir ${idsToDelete.length} contrato(s)`,
-      tone: 'danger',
-      onConfirm: async () => {
-        setCleanupStatus(null);
-        await runAsync('delete-returned-batch', async () => {
-          const res = await onDeleteReturnedAssignments(idsToDelete);
-          if (res.ok) {
-            setRawSelectedReturnedIds([]);
-            setCleanupStatus({
-              type: 'success',
-              text: `${res.deleted} contrato(s) devolvido(s) excluído(s).`,
-            });
-          } else {
-            setCleanupStatus({
-              type: 'error',
-              text: res.error ?? 'Não foi possível excluir os contratos selecionados.',
-            });
-          }
-        });
-      },
-    });
-  };
-
   const handleSwitchIndividualTab = (tab: 'active' | 'returned') => {
     if (tab === individualTab) return;
     setIndividualTab(tab);
@@ -469,49 +367,49 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
       {/* Cabeçalho direto + faixa contínua */}
       <div className="space-y-4">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-[#161513] dark:text-[#F3F1EC]">
+          <h1 className="text-3xl font-semibold tracking-tight text-ink">
             Relatórios
           </h1>
-          <p className="mt-0.5 text-sm tabular-nums text-[#57534E] dark:text-[#9CA3AF]">
+          <p className="mt-0.5 text-sm tabular-nums text-ink-2">
             {kpis.totalEquipments} itens cadastrados, {kpis.fixedActive} fixos ativos,{' '}
             {kpis.reserveActive} reservas e {kpis.returnsCompleted} devolução(ões)
           </p>
         </div>
 
-        <div className="grid grid-cols-3 divide-x divide-[#ECE7DE] overflow-hidden rounded-xl border border-[#E4DFD6] bg-white dark:divide-[#242B37] dark:border-[#242B37] dark:bg-[#151921] sm:grid-cols-6">
+        <div className="grid grid-cols-3 divide-x divide-line overflow-hidden rounded-lg border border-line bg-surface sm:grid-cols-6">
           <div className="px-3.5 py-3">
-            <p className="text-xs text-[#57534E] dark:text-[#9CA3AF]">Equipamentos</p>
-            <p className="mt-0.5 font-mono text-lg font-semibold tabular-nums text-[#161513] dark:text-[#F3F1EC]">
+            <p className="text-xs text-ink-2">Equipamentos</p>
+            <p className="mt-0.5 font-mono text-lg font-semibold tabular-nums text-ink">
               {kpis.totalEquipments}
             </p>
           </div>
           <div className="px-3.5 py-3">
-            <p className="text-xs text-[#57534E] dark:text-[#9CA3AF]">Fixos ativos</p>
-            <p className="mt-0.5 font-mono text-lg font-semibold tabular-nums text-[#005490] dark:text-[#7DD3FC]">
+            <p className="text-xs text-ink-2">Fixos ativos</p>
+            <p className="mt-0.5 font-mono text-lg font-semibold tabular-nums text-ink">
               {kpis.fixedActive}
             </p>
           </div>
           <div className="px-3.5 py-3">
-            <p className="text-xs text-[#57534E] dark:text-[#9CA3AF]">Reservas</p>
-            <p className="mt-0.5 font-mono text-lg font-semibold tabular-nums text-amber-700 dark:text-amber-300">
+            <p className="text-xs text-ink-2">Reservas</p>
+            <p className="mt-0.5 font-mono text-lg font-semibold tabular-nums text-ink">
               {kpis.reserveActive}
             </p>
           </div>
-          <div className="border-t border-[#ECE7DE] px-3.5 py-3 dark:border-[#242B37] sm:border-t-0">
-            <p className="text-xs text-[#57534E] dark:text-[#9CA3AF]">Devoluções</p>
-            <p className="mt-0.5 font-mono text-lg font-semibold tabular-nums text-teal-700 dark:text-teal-300">
+          <div className="border-t border-line px-3.5 py-3 sm:border-t-0">
+            <p className="text-xs text-ink-2">Devoluções</p>
+            <p className="mt-0.5 font-mono text-lg font-semibold tabular-nums text-ink">
               {kpis.returnsCompleted}
             </p>
           </div>
-          <div className="border-t border-[#ECE7DE] px-3.5 py-3 dark:border-[#242B37] sm:border-t-0">
-            <p className="text-xs text-[#57534E] dark:text-[#9CA3AF]">Sem assinatura</p>
-            <p className="mt-0.5 font-mono text-lg font-semibold tabular-nums text-[#57534E] dark:text-[#D1CFC9]">
+          <div className="border-t border-line px-3.5 py-3 sm:border-t-0">
+            <p className="text-xs text-ink-2">Sem assinatura</p>
+            <p className="mt-0.5 font-mono text-lg font-semibold tabular-nums text-ink-2">
               {kpis.unsignedActive}
             </p>
           </div>
-          <div className="border-t border-[#ECE7DE] px-3.5 py-3 dark:border-[#242B37] sm:border-t-0">
-            <p className="text-xs text-[#57534E] dark:text-[#9CA3AF]">Com avaria</p>
-            <p className="mt-0.5 font-mono text-lg font-semibold tabular-nums text-rose-700 dark:text-rose-300">
+          <div className="border-t border-line px-3.5 py-3 sm:border-t-0">
+            <p className="text-xs text-ink-2">Com avaria</p>
+            <p className="mt-0.5 font-mono text-lg font-semibold tabular-nums text-signal">
               {kpis.issuesCount}
             </p>
           </div>
@@ -521,13 +419,13 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
       {exportError && (
         <div
           role="alert"
-          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-medium text-rose-900 dark:border-rose-800/70 dark:bg-rose-950/50 dark:text-rose-200"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-signal/40 bg-signal/5 px-4 py-3 text-xs font-medium text-signal"
         >
           <span>{exportError}</span>
           <button
             type="button"
             onClick={() => setExportError(null)}
-            className="rounded-lg px-2.5 py-1.5 text-xs font-semibold text-rose-900 hover:bg-rose-100 dark:text-rose-200 dark:hover:bg-rose-900"
+            className="rounded-lg px-2.5 py-1.5 text-xs font-semibold text-signal hover:bg-ink/5"
           >
             Fechar
           </button>
@@ -537,10 +435,10 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
       {/* Seção 1: Contratos e devoluções */}
       <section className="space-y-4">
         <div>
-          <h2 className="text-base font-semibold text-[#161513] dark:text-[#F3F1EC]">
+          <h2 className="text-base font-semibold text-ink">
             Contratos e devoluções
           </h2>
-          <p className="mt-0.5 text-xs text-[#57534E] dark:text-[#9CA3AF]">
+          <p className="mt-0.5 text-xs text-ink-2">
             Termos de comodato e devolução dos kits fixos. Contratos ativos ficam protegidos contra exclusão.
           </p>
         </div>
@@ -559,10 +457,10 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                     setContractStatusFilter(pill.id);
                     setShowAllContracts(false);
                   }}
-                  className={`inline-flex min-h-[38px] items-center rounded-lg border px-3 text-xs font-medium transition-colors duration-150 ${
+                  className={`inline-flex min-h-11 items-center rounded-lg border px-3 text-xs font-medium transition-colors duration-150 ${
                     active
-                      ? 'border-[#0B1F3A] bg-[#0B1F3A] text-white dark:border-[#2B7CD3] dark:bg-[#2B7CD3]'
-                      : 'border-[#D3CEC5] bg-white text-[#161513] hover:bg-[#FAF8F4] dark:border-[#2E3746] dark:bg-[#151921] dark:text-[#D1CFC9] dark:hover:bg-[#1C222D]'
+                      ? 'border-ink bg-inverse text-on-inverse'
+                      : 'border-line-strong bg-surface text-ink hover:bg-ink/5'
                   }`}
                 >
                   {pill.label}
@@ -573,7 +471,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
               <button
                 type="button"
                 onClick={handleClearContractFilters}
-                className="inline-flex min-h-[38px] items-center rounded-lg px-2.5 text-xs font-medium text-[#57534E] hover:bg-[#EDEAE3] hover:text-[#161513] dark:text-[#9CA3AF] dark:hover:bg-[#1C222D] dark:hover:text-[#F3F1EC]"
+                className="inline-flex min-h-11 items-center rounded-lg px-2.5 text-xs font-medium text-ink-2 hover:bg-ink/5 hover:text-ink"
               >
                 Limpar filtros
               </button>
@@ -584,13 +482,13 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
             <div className="lg:col-span-4">
               <label
                 htmlFor="reports-contracts-search"
-                className="mb-1 block text-xs font-medium text-[#57534E] dark:text-[#9CA3AF]"
+                className="mb-1 block text-xs font-medium text-ink-2"
               >
                 Buscar nos contratos
               </label>
               <div className="relative">
                 <Search
-                  className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#78716C] dark:text-[#6B7280]"
+                  className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-3"
                   aria-hidden="true"
                 />
                 <input
@@ -602,7 +500,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                     setShowAllContracts(false);
                   }}
                   placeholder="Nome, RA, turma ou código"
-                  className="min-h-[40px] w-full rounded-lg border border-[#D3CEC5] bg-white pl-9 pr-3 text-xs text-[#161513] placeholder:text-[#78716C] focus:border-[#005490] focus:outline-none focus:ring-2 focus:ring-[#005490]/20 dark:border-[#2E3746] dark:bg-[#151921] dark:text-[#F3F1EC] dark:placeholder:text-[#6B7280] dark:focus:border-[#38BDF8] dark:focus:ring-[#38BDF8]/20"
+                  className="min-h-11 w-full rounded-lg border border-line-strong bg-surface pl-9 pr-3 text-xs text-ink placeholder:text-ink-3 focus:border-ink focus:outline-none focus:ring-2 focus:ring-ink/35"
                 />
               </div>
             </div>
@@ -610,7 +508,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
             <div className="lg:col-span-2">
               <label
                 htmlFor="reports-contracts-class"
-                className="mb-1 block text-xs font-medium text-[#57534E] dark:text-[#9CA3AF]"
+                className="mb-1 block text-xs font-medium text-ink-2"
               >
                 Turma / Setor
               </label>
@@ -621,7 +519,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                   setContractsClass(e.target.value);
                   setShowAllContracts(false);
                 }}
-                className="min-h-[40px] w-full rounded-lg border border-[#D3CEC5] bg-white px-2.5 text-xs text-[#161513] focus:border-[#005490] focus:outline-none focus:ring-2 focus:ring-[#005490]/20 dark:border-[#2E3746] dark:bg-[#151921] dark:text-[#F3F1EC]"
+                className="min-h-11 w-full rounded-lg border border-line-strong bg-surface px-2.5 text-xs text-ink focus:border-ink focus:outline-none focus:ring-2 focus:ring-ink/35"
               >
                 <option value="ALL">Todas</option>
                 {contractClassesList.map((cls) => (
@@ -635,7 +533,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
             <div className="lg:col-span-2">
               <label
                 htmlFor="reports-contracts-year"
-                className="mb-1 block text-xs font-medium text-[#57534E] dark:text-[#9CA3AF]"
+                className="mb-1 block text-xs font-medium text-ink-2"
               >
                 Ano
               </label>
@@ -646,7 +544,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                   setContractsYear(e.target.value);
                   setShowAllContracts(false);
                 }}
-                className="min-h-[40px] w-full rounded-lg border border-[#D3CEC5] bg-white px-2.5 text-xs text-[#161513] focus:border-[#005490] focus:outline-none focus:ring-2 focus:ring-[#005490]/20 dark:border-[#2E3746] dark:bg-[#151921] dark:text-[#F3F1EC]"
+                className="min-h-11 w-full rounded-lg border border-line-strong bg-surface px-2.5 text-xs text-ink focus:border-ink focus:outline-none focus:ring-2 focus:ring-ink/35"
               >
                 <option value="ALL">Todos</option>
                 {contractYearsList.map((yr) => (
@@ -660,7 +558,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
             <div className="lg:col-span-2">
               <label
                 htmlFor="reports-contracts-from"
-                className="mb-1 block text-xs font-medium text-[#57534E] dark:text-[#9CA3AF]"
+                className="mb-1 block text-xs font-medium text-ink-2"
               >
                 De
               </label>
@@ -672,14 +570,14 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                   setContractsFrom(e.target.value);
                   setShowAllContracts(false);
                 }}
-                className="min-h-[40px] w-full rounded-lg border border-[#D3CEC5] bg-white px-2.5 text-xs text-[#161513] focus:border-[#005490] focus:outline-none focus:ring-2 focus:ring-[#005490]/20 dark:border-[#2E3746] dark:bg-[#151921] dark:text-[#F3F1EC]"
+                className="min-h-11 w-full rounded-lg border border-line-strong bg-surface px-2.5 text-xs text-ink focus:border-ink focus:outline-none focus:ring-2 focus:ring-ink/35"
               />
             </div>
 
             <div className="lg:col-span-2">
               <label
                 htmlFor="reports-contracts-to"
-                className="mb-1 block text-xs font-medium text-[#57534E] dark:text-[#9CA3AF]"
+                className="mb-1 block text-xs font-medium text-ink-2"
               >
                 Até
               </label>
@@ -691,16 +589,16 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                   setContractsTo(e.target.value);
                   setShowAllContracts(false);
                 }}
-                className="min-h-[40px] w-full rounded-lg border border-[#D3CEC5] bg-white px-2.5 text-xs text-[#161513] focus:border-[#005490] focus:outline-none focus:ring-2 focus:ring-[#005490]/20 dark:border-[#2E3746] dark:bg-[#151921] dark:text-[#F3F1EC]"
+                className="min-h-11 w-full rounded-lg border border-line-strong bg-surface px-2.5 text-xs text-ink focus:border-ink focus:outline-none focus:ring-2 focus:ring-ink/35"
               />
             </div>
           </div>
         </div>
 
         {/* Barra de exportação em lote */}
-        <div className="flex flex-col gap-3 rounded-xl border border-[#E4DFD6] bg-white p-4 dark:border-[#242B37] dark:bg-[#151921] lg:flex-row lg:items-end lg:justify-between">
+        <div className="flex flex-col gap-3 rounded-lg border border-line bg-surface p-4 lg:flex-row lg:items-end lg:justify-between">
           <div className="space-y-1.5">
-            <p className="text-xs font-medium tabular-nums text-[#57534E] dark:text-[#D1CFC9]">
+            <p className="text-xs font-medium tabular-nums text-ink-2">
               {filteredContracts.length} registro(s) no filtro ({activeContractsCount} ativo(s) •{' '}
               {returnedContractsCount} devolução(ões))
             </p>
@@ -713,7 +611,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                 aria-label="Documentos do pacote em lote"
                 value={bundleType}
                 onChange={(e) => setBundleType(e.target.value as ContractsBundleType)}
-                className="min-h-[40px] w-full rounded-lg border border-[#D3CEC5] bg-white px-3 text-xs font-medium text-[#161513] focus:border-[#005490] focus:outline-none focus:ring-2 focus:ring-[#005490]/20 dark:border-[#2E3746] dark:bg-[#0C0F14] dark:text-[#F3F1EC]"
+                className="min-h-11 w-full rounded-lg border border-line-strong bg-surface px-3 text-xs font-medium text-ink focus:border-ink focus:outline-none focus:ring-2 focus:ring-ink/35"
               >
                 <option value="both">Comodatos + Devoluções</option>
                 <option value="delivery">Somente Termos de Comodato</option>
@@ -734,7 +632,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                   })
                 )
               }
-              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-[#0B1F3A] px-3.5 text-xs font-medium text-white hover:bg-[#163A6B] disabled:opacity-40 dark:bg-[#2B7CD3] dark:hover:bg-[#3B8CE3]"
+              className="inline-flex min-h-11 items-center gap-1.5 rounded-lg bg-inverse px-3.5 text-xs font-medium text-on-inverse hover:bg-inverse/80 disabled:opacity-40"
             >
               <FileText className="h-3.5 w-3.5" aria-hidden="true" />
               {busyKey === 'bundle-pdf'
@@ -753,7 +651,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                   })
                 )
               }
-              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-[#D3CEC5] bg-white px-3.5 text-xs font-medium text-[#161513] hover:bg-[#FAF8F4] disabled:opacity-40 dark:border-[#2E3746] dark:bg-[#1C222D] dark:text-[#F3F1EC] dark:hover:bg-[#252D3B]"
+              className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-line-strong bg-surface px-3.5 text-xs font-medium text-ink hover:bg-ink/5 disabled:opacity-40"
             >
               <Archive className="h-3.5 w-3.5" aria-hidden="true" />
               {busyKey === 'bundle-zip' ? 'Gerando ZIP…' : 'Baixar ZIP (PDFs Separados)'}
@@ -767,10 +665,10 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                   exportContractsSummaryExcel(filteredContracts, ctx)
                 )
               }
-              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-[#D3CEC5] bg-white px-3.5 text-xs font-medium text-[#161513] hover:bg-[#FAF8F4] disabled:opacity-40 dark:border-[#2E3746] dark:bg-[#1C222D] dark:text-[#F3F1EC] dark:hover:bg-[#252D3B]"
+              className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-line-strong bg-surface px-3.5 text-xs font-medium text-ink hover:bg-ink/5 disabled:opacity-40"
             >
               <FileSpreadsheet
-                className="h-3.5 w-3.5 text-teal-700 dark:text-teal-400"
+                className="h-3.5 w-3.5 text-ink"
                 aria-hidden="true"
               />
               {busyKey === 'bundle-xlsx'
@@ -780,65 +678,13 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
           </div>
         </div>
 
-        {canDelete &&
-          onDeleteReturnedAssignments &&
-          returnedInFilteredContracts.length > 0 && (
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-rose-200 bg-rose-50/60 px-4 py-2.5 text-xs dark:border-rose-900/70 dark:bg-rose-950/35">
-              <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  disabled={busyKey !== null}
-                  onClick={() =>
-                    setRawSelectedReturnedIds(returnedInFilteredContracts.map((a) => a.id))
-                  }
-                  className="rounded-md border border-rose-200 bg-white px-2.5 py-1.5 font-medium tabular-nums text-rose-800 hover:bg-rose-100 disabled:opacity-50 dark:border-rose-800 dark:bg-slate-900 dark:text-rose-300 dark:hover:bg-rose-950"
-                >
-                  Selecionar devolvidos do filtro ({returnedInFilteredContracts.length})
-                </button>
-                {selectedReturnedIds.length > 0 && (
-                  <button
-                    type="button"
-                    disabled={busyKey !== null}
-                    onClick={() => setRawSelectedReturnedIds([])}
-                    className="px-2 py-1.5 font-medium text-rose-700 hover:underline disabled:opacity-50 dark:text-rose-300"
-                  >
-                    Limpar seleção
-                  </button>
-                )}
-              </div>
-
-              <button
-                type="button"
-                disabled={selectedReturnedIds.length === 0 || busyKey !== null}
-                onClick={() => handleDeleteSelectedReturned()}
-                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-rose-700 px-3 font-medium tabular-nums text-white hover:bg-rose-800 disabled:opacity-40"
-              >
-                <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                Excluir Devolvidos Selecionados ({selectedReturnedIds.length})
-              </button>
-            </div>
-          )}
-
-        {canDelete && onDeleteReturnedAssignments && cleanupStatus && (
-          <div
-            role={cleanupStatus.type === 'error' ? 'alert' : 'status'}
-            className={`rounded-xl border px-4 py-2.5 text-xs font-medium ${
-              cleanupStatus.type === 'error'
-                ? 'border-rose-200 bg-rose-50 text-rose-900 dark:border-rose-800 dark:bg-rose-950/50 dark:text-rose-200'
-                : 'border-emerald-200 bg-emerald-50 text-emerald-950 dark:border-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-200'
-            }`}
-          >
-            {cleanupStatus.text}
-          </div>
-        )}
-
         {/* Lista de contratos em 1 superfície limpa */}
         {filteredContracts.length === 0 ? (
-          <div className="rounded-xl border border-[#E4DFD6] bg-white py-8 text-center text-sm text-[#57534E] dark:border-[#242B37] dark:bg-[#151921] dark:text-[#9CA3AF]">
+          <div className="rounded-lg border border-line bg-surface py-8 text-center text-sm text-ink-2">
             Nenhum contrato encontrado para este filtro.
           </div>
         ) : (
-          <div className="divide-y divide-[#ECE7DE] overflow-hidden rounded-xl border border-[#E4DFD6] bg-white dark:divide-[#242B37] dark:border-[#242B37] dark:bg-[#151921]">
+          <div className="divide-y divide-line overflow-hidden rounded-lg border border-line bg-surface">
             {visibleContracts.map((asg) => {
               const eq = equipmentById.get(asg.equipmentId);
               const chromeCode = resolveCode(asg.equipmentId, equipmentById);
@@ -849,37 +695,23 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
               const hasDeliverySig = Boolean(asg.signatureDataUrl || asg.signaturePath);
               const hasIssue =
                 isReturned && Boolean(asg.returnCondition && asg.returnCondition !== 'good');
-              const isReturnedSelected =
-                isReturned && selectedReturnedIds.includes(asg.id);
-
               return (
                 <article
                   key={asg.id}
-                  className="flex flex-col gap-3 px-4 py-3.5 transition-colors duration-150 hover:bg-[#FAF8F4] dark:hover:bg-[#1C222D]/60 lg:flex-row lg:items-center lg:justify-between"
+                  className="flex flex-col gap-3 px-4 py-3.5 transition-colors duration-150 hover:bg-ink/5 lg:flex-row lg:items-center lg:justify-between"
                 >
                   <div className="flex min-w-0 items-start gap-3">
-                    {canDelete && onDeleteReturnedAssignments && isReturned && (
-                      <label className="inline-flex min-h-[40px] min-w-[32px] shrink-0 cursor-pointer items-center justify-center">
-                        <input
-                          type="checkbox"
-                          checked={isReturnedSelected}
-                          onChange={() => toggleReturnedSelection(asg.id)}
-                          aria-label={`Selecionar contrato devolvido de ${asg.borrowerName}`}
-                          className="h-4 w-4 cursor-pointer rounded border-[#D3CEC5] text-rose-700"
-                        />
-                      </label>
-                    )}
 
                     <div className="min-w-0 space-y-1">
                       <div className="flex flex-wrap items-center gap-2">
-                        <h3 className="text-sm font-semibold text-[#161513] dark:text-[#F3F1EC]">
+                        <h3 className="text-sm font-semibold text-ink">
                           {asg.borrowerName}
                         </h3>
                         <span
                           className={`rounded-md border px-2 py-0.5 text-[11px] font-medium ${
                             asg.active
-                              ? 'border-[#005490]/25 bg-[#E8F1F8] text-[#0B1F3A] dark:border-[#38BDF8]/30 dark:bg-[#38BDF8]/15 dark:text-[#7DD3FC]'
-                              : 'border-teal-200 bg-teal-50/90 text-teal-900 dark:border-teal-500/30 dark:bg-teal-500/15 dark:text-teal-300'
+                              ? 'border-ink bg-sunken text-ink'
+                              : 'border-line bg-sunken text-ink'
                           }`}
                         >
                           {asg.active ? 'Fixo ativo' : 'Devolvido'}
@@ -888,22 +720,22 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                           <span
                             className={`rounded-md border px-2 py-0.5 text-[11px] font-medium ${
                               hasIssue
-                                ? 'border-rose-200 bg-rose-50/90 text-rose-900 dark:border-rose-500/30 dark:bg-rose-500/15 dark:text-rose-300'
-                                : 'border-[#E4DFD6] bg-[#FAF8F4] text-[#57534E] dark:border-[#2E3746] dark:bg-[#1C222D] dark:text-[#D1CFC9]'
+                                ? 'border-signal/40 bg-signal/5 text-signal'
+                                : 'border-line bg-sunken text-ink-2'
                             }`}
                           >
                             {getReturnConditionLabel(asg.returnCondition)}
                           </span>
                         )}
                         {isReturned && asg.returnBoxReturned === true && (
-                          <span className="rounded-md bg-teal-50/90 px-2 py-0.5 text-[11px] font-medium text-teal-800 dark:bg-teal-500/15 dark:text-teal-300">
+                          <span className="rounded-md bg-sunken px-2 py-0.5 text-[11px] font-medium text-ink">
                             Caixa original
                           </span>
                         )}
                       </div>
 
-                      <p className="text-xs tabular-nums text-[#57534E] dark:text-[#9CA3AF]">
-                        <span className="font-mono font-semibold text-[#161513] dark:text-[#F3F1EC]">
+                      <p className="text-xs tabular-nums text-ink-2">
+                        <span className="font-mono font-semibold text-ink">
                           {chromeCode || 'Sem código'}
                         </span>
                         {eq?.model ? ` (${eq.model})` : ''}
@@ -912,7 +744,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                         {asg.ra ? `, RA ${asg.ra}` : ''}
                       </p>
 
-                      <p className="text-[11px] tabular-nums text-[#78716C] dark:text-[#9CA3AF]">
+                      <p className="text-[11px] tabular-nums text-ink-3">
                         Entrega: {safeDateTimeLabel(asg.deliveredAt)}
                         {isReturned && asg.returnedAt
                           ? ` — Devolução: ${safeDateTimeLabel(asg.returnedAt)}`
@@ -921,8 +753,8 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                         <span
                           className={
                             hasDeliverySig
-                              ? 'text-teal-700 dark:text-teal-300'
-                              : 'text-amber-700 dark:text-amber-300'
+                              ? 'text-ink'
+                              : 'text-ink'
                           }
                         >
                           {hasDeliverySig ? 'Assinado' : 'Sem assinatura'}
@@ -940,7 +772,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                           exportFixedDeliveryContractPdf(asg, ctx)
                         )
                       }
-                      className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-[#D3CEC5] bg-white px-3 text-xs font-medium text-[#161513] hover:bg-[#FAF8F4] disabled:opacity-50 dark:border-[#2E3746] dark:bg-[#1C222D] dark:text-[#E5E3DD] dark:hover:bg-[#252D3B]"
+                      className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-line-strong bg-surface px-3 text-xs font-medium text-ink hover:bg-ink/5 disabled:opacity-50"
                     >
                       Comodato PDF
                     </button>
@@ -954,7 +786,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                             exportFixedReturnContractPdf(asg, ctx)
                           )
                         }
-                        className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-teal-200 bg-white px-3 text-xs font-medium text-teal-800 hover:bg-teal-50 disabled:opacity-50 dark:border-teal-500/30 dark:bg-[#1C222D] dark:text-teal-300 dark:hover:bg-teal-500/15"
+                        className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-line bg-surface px-3 text-xs font-medium text-ink hover:bg-ink/5 disabled:opacity-50"
                       >
                         Devolução PDF
                       </button>
@@ -966,22 +798,11 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                       onClick={() =>
                         void runAsync(`ficha-${asg.id}`, () => exportIndividualPdf(ctx, asg))
                       }
-                      className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-[#E4DFD6] bg-[#FAF8F4] px-3 text-xs font-medium text-[#161513] hover:bg-[#EDEAE3] disabled:opacity-50 dark:border-[#2E3746] dark:bg-[#11151C] dark:text-[#E5E3DD] dark:hover:bg-[#1C222D]"
+                      className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-line bg-sunken px-3 text-xs font-medium text-ink hover:bg-ink/5 disabled:opacity-50"
                     >
                       Ficha PDF
                     </button>
 
-                    {canDelete && onDeleteReturnedAssignments && isReturned && (
-                      <button
-                        type="button"
-                        disabled={busyKey !== null}
-                        onClick={() => handleDeleteSingleReturned(asg)}
-                        className="inline-flex min-h-[38px] items-center gap-1 rounded-lg border border-rose-200 bg-white px-2.5 text-xs font-medium text-rose-700 hover:bg-rose-50 disabled:opacity-50 dark:border-rose-500/40 dark:bg-[#151921] dark:text-rose-300 dark:hover:bg-rose-500/15"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                        Excluir Devolvido
-                      </button>
-                    )}
                   </div>
                 </article>
               );
@@ -992,7 +813,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                 <button
                   type="button"
                   onClick={() => setShowAllContracts((prev) => !prev)}
-                  className="inline-flex min-h-[38px] items-center rounded-lg border border-[#D3CEC5] bg-white px-3.5 text-xs font-medium text-[#161513] hover:bg-[#FAF8F4] dark:border-[#2E3746] dark:bg-[#1C222D] dark:text-[#E5E3DD] dark:hover:bg-[#252D3B]"
+                  className="inline-flex min-h-11 items-center rounded-lg border border-line-strong bg-surface px-3.5 text-xs font-medium text-ink hover:bg-ink/5"
                 >
                   {showAllContracts
                     ? 'Mostrar apenas 25'
@@ -1005,19 +826,19 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
       </section>
 
       {/* Seção 2: Ficha individual */}
-      <section className="space-y-4 border-t border-[#E4DFD6] pt-8 dark:border-[#242B37]">
+      <section className="space-y-4 border-t border-line pt-8">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h2 className="text-base font-semibold text-[#161513] dark:text-[#F3F1EC]">
+            <h2 className="text-base font-semibold text-ink">
               Ficha Individual com Pesquisa por Nome
             </h2>
-            <p className="mt-0.5 text-xs text-[#57534E] dark:text-[#9CA3AF]">
+            <p className="mt-0.5 text-xs text-ink-2">
               Escolha um cadastro ativo ou devolvido para gerar a ficha ou o termo.
             </p>
           </div>
 
           <div
-            className="inline-flex rounded-lg border border-[#E4DFD6] bg-[#EDEAE3] p-0.5 dark:border-[#242B37] dark:bg-[#11151C]"
+            className="inline-flex rounded-lg border border-line bg-sunken p-0.5"
             role="group"
             aria-label="Separar cadastros ativos e devolvidos"
           >
@@ -1025,10 +846,10 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
               type="button"
               aria-pressed={individualTab === 'active'}
               onClick={() => handleSwitchIndividualTab('active')}
-              className={`min-h-[38px] rounded-md px-3 text-xs font-medium tabular-nums transition-colors duration-150 ${
+              className={`min-h-11 rounded-md px-3 text-xs font-medium tabular-nums transition-colors duration-150 ${
                 individualTab === 'active'
-                  ? 'bg-white text-[#161513] dark:bg-[#1C222D] dark:text-[#F3F1EC]'
-                  : 'text-[#57534E] hover:text-[#161513] dark:text-[#9CA3AF] dark:hover:text-[#F3F1EC]'
+                  ? 'bg-surface text-ink'
+                  : 'text-ink-2 hover:text-ink'
               }`}
             >
               Ativos ({activePeople.length})
@@ -1037,10 +858,10 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
               type="button"
               aria-pressed={individualTab === 'returned'}
               onClick={() => handleSwitchIndividualTab('returned')}
-              className={`min-h-[38px] rounded-md px-3 text-xs font-medium tabular-nums transition-colors duration-150 ${
+              className={`min-h-11 rounded-md px-3 text-xs font-medium tabular-nums transition-colors duration-150 ${
                 individualTab === 'returned'
-                  ? 'bg-white text-[#161513] dark:bg-[#1C222D] dark:text-[#F3F1EC]'
-                  : 'text-[#57534E] hover:text-[#161513] dark:text-[#9CA3AF] dark:hover:text-[#F3F1EC]'
+                  ? 'bg-surface text-ink'
+                  : 'text-ink-2 hover:text-ink'
               }`}
             >
               Devolvidos ({returnedPeople.length})
@@ -1057,7 +878,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                 </label>
                 <div className="relative">
                   <Search
-                    className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#78716C] dark:text-[#6B7280]"
+                    className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-3"
                     aria-hidden="true"
                   />
                   <input
@@ -1067,21 +888,21 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                     value={individualSearch}
                     onChange={(e) => setIndividualSearch(e.target.value)}
                     placeholder="Pesquisar por nome, RA, turma ou código"
-                    className="min-h-[40px] w-full rounded-lg border border-[#D3CEC5] bg-white pl-9 pr-3 text-xs text-[#161513] placeholder:text-[#78716C] focus:border-[#005490] focus:outline-none focus:ring-2 focus:ring-[#005490]/20 dark:border-[#2E3746] dark:bg-[#151921] dark:text-[#F3F1EC] dark:placeholder:text-[#6B7280]"
+                    className="min-h-11 w-full rounded-lg border border-line-strong bg-surface pl-9 pr-3 text-xs text-ink placeholder:text-ink-3 focus:border-ink focus:outline-none focus:ring-2 focus:ring-ink/35"
                   />
                 </div>
               </div>
-              <span className="shrink-0 text-xs tabular-nums text-[#57534E] dark:text-[#9CA3AF]">
+              <span className="shrink-0 text-xs tabular-nums text-ink-2">
                 Mostrando {filteredPeople.length} de {tabPeople.length}
               </span>
             </div>
 
             {filteredPeople.length === 0 ? (
-              <div className="rounded-xl border border-[#E4DFD6] bg-white py-6 text-center text-xs text-[#57534E] dark:border-[#242B37] dark:bg-[#151921] dark:text-[#9CA3AF]">
+              <div className="rounded-lg border border-line bg-surface py-6 text-center text-xs text-ink-2">
                 Nenhum cadastro encontrado.
               </div>
             ) : (
-              <div className="max-h-64 divide-y divide-[#ECE7DE] overflow-y-auto rounded-xl border border-[#E4DFD6] bg-white dark:divide-[#242B37] dark:border-[#242B37] dark:bg-[#151921]">
+              <div className="max-h-64 divide-y divide-line overflow-y-auto rounded-lg border border-line bg-surface">
                 {filteredPeople.map((a) => {
                   const isSelected = selectedAssignmentId === a.id;
                   const code = resolveCode(a.equipmentId, equipmentById);
@@ -1091,17 +912,17 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                       type="button"
                       aria-pressed={isSelected}
                       onClick={() => setSelectedAssignmentId(a.id)}
-                      className={`flex min-h-[44px] w-full items-center justify-between gap-2 px-3.5 py-2.5 text-left transition-colors duration-150 ${
+                      className={`flex min-h-11 w-full items-center justify-between gap-2 px-3.5 py-2.5 text-left transition-colors duration-150 ${
                         isSelected
-                          ? 'bg-[#0B1F3A] text-white dark:bg-[#2B7CD3]'
-                          : 'text-[#161513] hover:bg-[#FAF8F4] dark:text-[#F3F1EC] dark:hover:bg-[#1C222D]'
+                          ? 'bg-inverse text-on-inverse'
+                          : 'text-ink hover:bg-ink/5'
                       }`}
                     >
                       <div className="min-w-0">
                         <p className="truncate text-xs font-semibold">{a.borrowerName}</p>
                         <p
                           className={`truncate text-[11px] ${
-                            isSelected ? 'text-white/80' : 'text-[#57534E] dark:text-[#9CA3AF]'
+                            isSelected ? 'text-on-inverse/80' : 'text-ink-2'
                           }`}
                         >
                           Chromebook {code} — {a.classOrSector || 'Sem turma'}
@@ -1110,7 +931,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                       </div>
                       <span
                         className={`shrink-0 font-mono text-[11px] tabular-nums ${
-                          isSelected ? 'text-white/80' : 'text-[#78716C] dark:text-[#9CA3AF]'
+                          isSelected ? 'text-on-inverse/80' : 'text-ink-3'
                         }`}
                       >
                         {safeDateTimeLabel(
@@ -1124,27 +945,27 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
             )}
           </div>
 
-          <div className="flex flex-col justify-between rounded-xl border border-[#E4DFD6] bg-white p-4 dark:border-[#242B37] dark:bg-[#151921] lg:col-span-5">
+          <div className="flex flex-col justify-between rounded-lg border border-line bg-surface p-4 lg:col-span-5">
             {selectedPerson ? (
               <div className="space-y-1">
-                <p className="text-sm font-semibold text-[#161513] dark:text-[#F3F1EC]">
+                <p className="text-sm font-semibold text-ink">
                   {selectedPerson.borrowerName}
                 </p>
-                <p className="text-xs text-[#57534E] dark:text-[#9CA3AF]">
+                <p className="text-xs text-ink-2">
                   {getProfileLabel(selectedPerson.profile)} —{' '}
                   {selectedPerson.classOrSector || 'Sem turma'}
                   {selectedPerson.ra ? `, RA ${selectedPerson.ra}` : ''}
                 </p>
-                <p className="text-xs text-[#57534E] dark:text-[#9CA3AF]">
+                <p className="text-xs text-ink-2">
                   Chromebook{' '}
-                  <strong className="font-mono text-[#161513] dark:text-[#F3F1EC]">
+                  <strong className="font-mono text-ink">
                     {resolveCode(selectedPerson.equipmentId, equipmentById)}
                   </strong>{' '}
                   ({selectedPerson.mode === 'fixed' ? 'Kit fixo' : 'Reserva'})
                 </p>
               </div>
             ) : (
-              <p className="text-xs text-[#57534E] dark:text-[#9CA3AF]">
+              <p className="text-xs text-ink-2">
                 Selecione uma pessoa na lista ao lado para gerar os documentos.
               </p>
             )}
@@ -1157,7 +978,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                   if (!selectedPerson) return;
                   void runAsync('ind-pdf', () => exportIndividualPdf(ctx, selectedPerson));
                 }}
-                className="inline-flex min-h-[42px] w-full items-center justify-center gap-2 rounded-lg bg-[#0B1F3A] px-4 text-xs font-medium text-white hover:bg-[#163A6B] disabled:opacity-40 dark:bg-[#2B7CD3] dark:hover:bg-[#3B8CE3]"
+                className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-lg bg-inverse px-4 text-xs font-medium text-on-inverse hover:bg-inverse/80 disabled:opacity-40"
               >
                 <FileText className="h-4 w-4" aria-hidden="true" />
                 {busyKey === 'ind-pdf'
@@ -1174,7 +995,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                       exportFixedDeliveryContractPdf(selectedPerson, ctx)
                     )
                   }
-                  className="inline-flex min-h-[40px] w-full items-center justify-center gap-2 rounded-lg border border-[#D3CEC5] bg-white px-4 text-xs font-medium text-[#161513] hover:bg-[#FAF8F4] disabled:opacity-40 dark:border-[#2E3746] dark:bg-[#1C222D] dark:text-[#E5E3DD] dark:hover:bg-[#252D3B]"
+                  className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-lg border border-line-strong bg-surface px-4 text-xs font-medium text-ink hover:bg-ink/5 disabled:opacity-40"
                 >
                   Termo de Comodato (PDF)
                 </button>
@@ -1191,46 +1012,32 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                         exportFixedReturnContractPdf(selectedPerson, ctx)
                       )
                     }
-                    className="inline-flex min-h-[40px] w-full items-center justify-center gap-2 rounded-lg border border-teal-200 bg-white px-4 text-xs font-medium text-teal-800 hover:bg-teal-50 disabled:opacity-40 dark:border-teal-500/30 dark:bg-[#1C222D] dark:text-teal-300 dark:hover:bg-teal-500/15"
+                    className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-lg border border-line bg-surface px-4 text-xs font-medium text-ink hover:bg-ink/5 disabled:opacity-40"
                   >
                     Termo de Devolução (PDF)
                   </button>
                 )}
 
-              {canDelete && individualTab === 'active' && (
-                <button
-                  type="button"
-                  disabled={!selectedPerson || busyKey !== null}
-                  onClick={() => {
-                    if (!selectedPerson) return;
-                    onDeleteAssignmentPrompt(selectedPerson);
-                  }}
-                  className="inline-flex min-h-[40px] w-full items-center justify-center gap-1.5 rounded-lg border border-rose-200 bg-white px-4 text-xs font-medium text-rose-700 hover:bg-rose-50 disabled:opacity-40 dark:border-rose-500/40 dark:bg-[#151921] dark:text-rose-300 dark:hover:bg-rose-500/15"
-                >
-                  <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                  Excluir Cadastro Selecionado
-                </button>
-              )}
             </div>
           </div>
         </div>
       </section>
 
       {/* Seção 3: Exportações gerais */}
-      <section className="grid grid-cols-1 gap-6 border-t border-[#E4DFD6] pt-8 dark:border-[#242B37] lg:grid-cols-2">
-        <div className="flex flex-col justify-between rounded-xl border border-[#E4DFD6] bg-white p-5 dark:border-[#242B37] dark:bg-[#151921]">
+      <section className="grid grid-cols-1 gap-6 border-t border-line pt-8 lg:grid-cols-2">
+        <div className="flex flex-col justify-between rounded-lg border border-line bg-surface p-5">
           <div>
-            <h2 className="text-base font-semibold text-[#161513] dark:text-[#F3F1EC]">
+            <h2 className="text-base font-semibold text-ink">
               Inventário geral
             </h2>
-            <p className="mt-1 text-xs text-[#57534E] dark:text-[#9CA3AF]">
+            <p className="mt-1 text-xs text-ink-2">
               Planilha ou PDF com todos os equipamentos, WMAC, carregador e responsável.
             </p>
 
             <div className="mt-4">
               <label
                 htmlFor="reports-general-status"
-                className="mb-1 block text-xs font-medium text-[#57534E] dark:text-[#9CA3AF]"
+                className="mb-1 block text-xs font-medium text-ink-2"
               >
                 Filtrar por Status
               </label>
@@ -1240,7 +1047,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                 onChange={(e) =>
                   setGeneralStatusFilter(e.target.value as 'all' | EquipmentStatus)
                 }
-                className="min-h-[40px] w-full rounded-lg border border-[#D3CEC5] bg-white px-3 text-xs text-[#161513] focus:border-[#005490] focus:outline-none focus:ring-2 focus:ring-[#005490]/20 dark:border-[#2E3746] dark:bg-[#0C0F14] dark:text-[#F3F1EC]"
+                className="min-h-11 w-full rounded-lg border border-line-strong bg-surface px-3 text-xs text-ink focus:border-ink focus:outline-none focus:ring-2 focus:ring-ink/35"
               >
                 <option value="all">Todos os status</option>
                 <option value="available">Disponíveis</option>
@@ -1260,10 +1067,10 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                   exportGeneralExcel(ctx, generalStatusFilter)
                 )
               }
-              className="inline-flex min-h-[40px] flex-1 items-center justify-center gap-1.5 rounded-lg border border-[#D3CEC5] bg-white px-3.5 text-xs font-medium text-[#161513] hover:bg-[#FAF8F4] disabled:opacity-50 dark:border-[#2E3746] dark:bg-[#1C222D] dark:text-[#F3F1EC] dark:hover:bg-[#252D3B]"
+              className="inline-flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-lg border border-line-strong bg-surface px-3.5 text-xs font-medium text-ink hover:bg-ink/5 disabled:opacity-50"
             >
               <FileSpreadsheet
-                className="h-4 w-4 text-teal-700 dark:text-teal-400"
+                className="h-4 w-4 text-ink"
                 aria-hidden="true"
               />
               {busyKey === 'gen-xlsx' ? 'Gerando Excel...' : 'Exportar Excel (.xlsx)'}
@@ -1274,7 +1081,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
               onClick={() =>
                 void runAsync('gen-pdf', () => exportGeneralPdf(ctx, generalStatusFilter))
               }
-              className="inline-flex min-h-[40px] flex-1 items-center justify-center gap-1.5 rounded-lg bg-[#0B1F3A] px-3.5 text-xs font-medium text-white hover:bg-[#163A6B] disabled:opacity-50 dark:bg-[#2B7CD3] dark:hover:bg-[#3B8CE3]"
+              className="inline-flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-lg bg-inverse px-3.5 text-xs font-medium text-on-inverse hover:bg-inverse/80 disabled:opacity-50"
             >
               <FileText className="h-4 w-4" aria-hidden="true" />
               {busyKey === 'gen-pdf' ? 'Gerando PDF…' : 'Exportar PDF'}
@@ -1282,19 +1089,19 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
           </div>
         </div>
 
-        <div className="flex flex-col justify-between rounded-xl border border-[#E4DFD6] bg-white p-5 dark:border-[#242B37] dark:bg-[#151921]">
+        <div className="flex flex-col justify-between rounded-lg border border-line bg-surface p-5">
           <div>
-            <h2 className="text-base font-semibold text-[#161513] dark:text-[#F3F1EC]">
+            <h2 className="text-base font-semibold text-ink">
               Por turma ou setor
             </h2>
-            <p className="mt-1 text-xs text-[#57534E] dark:text-[#9CA3AF]">
+            <p className="mt-1 text-xs text-ink-2">
               Agrupa os vínculos ativos por sala ou setor com códigos, carregador e assinatura.
             </p>
 
             <div className="mt-4">
               <label
                 htmlFor="reports-class-filter"
-                className="mb-1 block text-xs font-medium text-[#57534E] dark:text-[#9CA3AF]"
+                className="mb-1 block text-xs font-medium text-ink-2"
               >
                 Filtrar Turma / Setor
               </label>
@@ -1303,7 +1110,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                 name="selectedClass"
                 value={selectedClass}
                 onChange={(e) => setSelectedClass(e.target.value)}
-                className="min-h-[40px] w-full rounded-lg border border-[#D3CEC5] bg-white px-3 text-xs text-[#161513] focus:border-[#005490] focus:outline-none focus:ring-2 focus:ring-[#005490]/20 dark:border-[#2E3746] dark:bg-[#0C0F14] dark:text-[#F3F1EC]"
+                className="min-h-11 w-full rounded-lg border border-line-strong bg-surface px-3 text-xs text-ink focus:border-ink focus:outline-none focus:ring-2 focus:ring-ink/35"
               >
                 <option value="ALL">Todas as turmas</option>
                 {classesList.map((cls) => (
@@ -1322,10 +1129,10 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
               onClick={() =>
                 void runAsync('cls-xlsx', () => exportByClassExcel(ctx, selectedClass))
               }
-              className="inline-flex min-h-[40px] flex-1 items-center justify-center gap-1.5 rounded-lg border border-[#D3CEC5] bg-white px-3.5 text-xs font-medium text-[#161513] hover:bg-[#FAF8F4] disabled:opacity-50 dark:border-[#2E3746] dark:bg-[#1C222D] dark:text-[#F3F1EC] dark:hover:bg-[#252D3B]"
+              className="inline-flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-lg border border-line-strong bg-surface px-3.5 text-xs font-medium text-ink hover:bg-ink/5 disabled:opacity-50"
             >
               <FileSpreadsheet
-                className="h-4 w-4 text-teal-700 dark:text-teal-400"
+                className="h-4 w-4 text-ink"
                 aria-hidden="true"
               />
               {busyKey === 'cls-xlsx'
@@ -1338,7 +1145,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
               onClick={() =>
                 void runAsync('cls-pdf', () => exportByClassPdf(ctx, selectedClass))
               }
-              className="inline-flex min-h-[40px] flex-1 items-center justify-center gap-1.5 rounded-lg bg-[#0B1F3A] px-3.5 text-xs font-medium text-white hover:bg-[#163A6B] disabled:opacity-50 dark:bg-[#2B7CD3] dark:hover:bg-[#3B8CE3]"
+              className="inline-flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-lg bg-inverse px-3.5 text-xs font-medium text-on-inverse hover:bg-inverse/80 disabled:opacity-50"
             >
               <FileText className="h-4 w-4" aria-hidden="true" />
               {busyKey === 'cls-pdf' ? 'Gerando PDF…' : 'Exportar PDF por Turma'}
@@ -1347,7 +1154,6 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
         </div>
       </section>
 
-      <ConfirmDialog dialog={confirmDialog} onClose={() => setConfirmDialog(null)} />
     </div>
   );
 };

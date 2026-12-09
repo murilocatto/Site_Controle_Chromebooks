@@ -13,7 +13,7 @@ export const IncompleteTags: React.FC<IncompleteTagsProps> = ({ tags }) => {
       {tags.map((tag) => (
         <span
           key={tag}
-          className="inline-flex items-center rounded-md bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-800 ring-1 ring-inset ring-amber-200/80 dark:bg-amber-950/50 dark:text-amber-300 dark:ring-amber-800/60"
+          className="inline-flex items-center rounded-md bg-sunken px-2 py-0.5 text-[11px] font-medium text-ink ring-1 ring-inset ring-line/80"
         >
           {tag}
         </span>

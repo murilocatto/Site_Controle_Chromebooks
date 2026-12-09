@@ -56,11 +56,9 @@ describe('InventoryView', () => {
       <InventoryView
         equipments={sampleEquipments}
         assignments={[]}
-        canDelete={false}
         onOpenEquipment={vi.fn()}
         onBatchCreate={vi.fn(() => ({ created: 0, skipped: 0 }))}
         onCreateSingle={vi.fn(() => ({ ok: true }))}
-        onDeleteEquipments={vi.fn()}
       />
     );
 
@@ -87,15 +85,11 @@ describe('InventoryView', () => {
       <InventoryView
         equipments={sampleEquipments}
         assignments={[]}
-        canDelete={true}
         onOpenEquipment={vi.fn()}
         onBatchCreate={onBatchCreate}
         onCreateSingle={vi.fn(() => ({ ok: true }))}
-        onDeleteEquipments={vi.fn()}
       />
     );
-
-    expect(screen.getByRole('button', { name: /excluir vários/i })).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: /cadastrar em lote/i }));
     const startInput = screen.getByPlaceholderText('Início');
@@ -125,11 +119,9 @@ describe('InventoryView', () => {
       <InventoryView
         equipments={sampleEquipments}
         assignments={[]}
-        canDelete={false}
         onOpenEquipment={vi.fn()}
         onBatchCreate={vi.fn(() => ({ created: 0, skipped: 0 }))}
         onCreateSingle={onCreateSingle}
-        onDeleteEquipments={vi.fn()}
       />
     );
 
@@ -151,11 +143,9 @@ describe('InventoryView', () => {
       <InventoryView
         equipments={sampleEquipments}
         assignments={[]}
-        canDelete={false}
         onOpenEquipment={vi.fn()}
         onBatchCreate={vi.fn(() => ({ created: 0, skipped: 0 }))}
         onCreateSingle={onCreateSingle}
-        onDeleteEquipments={vi.fn()}
       />
     );
 
@@ -193,12 +183,10 @@ describe('InventoryView', () => {
       <InventoryView
         equipments={sampleEquipments}
         assignments={[]}
-        canDelete={false}
         onOpenEquipment={vi.fn()}
         onBatchCreate={vi.fn(() => ({ created: 0, skipped: 0 }))}
         onCreateSingle={vi.fn(() => ({ ok: true }))}
         onImportEquipments={onImportEquipments}
-        onDeleteEquipments={vi.fn()}
       />
     );
 

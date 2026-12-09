@@ -11,13 +11,11 @@ import {
   QrCode,
   RotateCcw,
   Search,
-  Trash2,
   Upload,
   X,
 } from 'lucide-react';
 import { Assignment, AssignmentMode, Equipment, EquipmentType } from '../types';
 import { buildInventoryViewData } from '../features/inventory/inventoryDomain';
-import { ConfirmDialog, type ConfirmDialogState } from '../shared/components/ConfirmDialog';
 import { Modal } from '../shared/components/Modal';
 import {
   MAX_EQUIPMENT_CODE_LENGTH,
@@ -26,7 +24,6 @@ import {
 import {
   compareEquipmentCodes,
   extractEquipmentCode,
-  getEquipmentLabel,
   getIncompleteTags,
   getStatusBadgeClasses,
   getStatusLabel,
@@ -52,7 +49,7 @@ interface InventoryViewProps {
   onQuickFinishMaintenance?: (
     equipmentId: string,
     returnToFixedOwner: boolean
-  ) => Promise<void> | void;
+  ) => Promise<boolean>;
   onBatchCreate: (
     type: EquipmentType,
     startNum: number,
@@ -72,8 +69,6 @@ interface InventoryViewProps {
   onImportEquipments?: (
     items: EquipmentImportRow[]
   ) => Promise<{ ok: boolean; created: number; skipped: number; error?: string }>;
-  onDeleteEquipments: (equipmentIds: string[]) => void | Promise<void>;
-  canDelete?: boolean;
 }
 
 export const InventoryView: React.FC<InventoryViewProps> = ({
@@ -88,8 +83,6 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
   onBatchCreate,
   onCreateSingle,
   onImportEquipments,
-  onDeleteEquipments,
-  canDelete = false,
 }) => {
   const [typeFilter, setTypeFilter] = useState<'all' | EquipmentType>('all');
   const [statusFilter, setStatusFilter] = useState<string>(initialFilter);
@@ -97,11 +90,9 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
   const [sortBy, setSortBy] = useState<'code' | 'status' | 'borrower'>('code');
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc');
   const [busyRowId, setBusyRowId] = useState<string | null>(null);
-  const [selectionMode, setSelectionMode] = useState(false);
-  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
-  const [confirmDialog, setConfirmDialog] = useState<ConfirmDialogState | null>(null);
 
   const [batchOpen, setBatchOpen] = useState(false);
+  const [batchSaving, setBatchSaving] = useState(false);
   const [batchType, setBatchType] = useState<EquipmentType>('charger');
   const [batchStart, setBatchStart] = useState('');
   const [batchEnd, setBatchEnd] = useState('');
@@ -112,6 +103,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
   } | null>(null);
 
   const [singleOpen, setSingleOpen] = useState(false);
+  const [singleSaving, setSingleSaving] = useState(false);
   const [singleType, setSingleType] = useState<EquipmentType>('chromebook');
   const [singleCode, setSingleCode] = useState('');
   const [singleModel, setSingleModel] = useState('');
@@ -190,7 +182,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
     }
   };
 
-  const handleRowQuickAction = async (id: string, fn: () => Promise<void> | void) => {
+  const handleRowQuickAction = async (id: string, fn: () => Promise<void | boolean> | void) => {
     if (busyRowId) return;
     setBusyRowId(id);
     try {
@@ -202,17 +194,9 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
 
   const hasActiveFilters = typeFilter !== 'all' || statusFilter !== 'all' || search.trim() !== '';
 
-  const toggleSelect = (id: string) => {
-    setSelectedIds((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
-  };
-
   const handleBatchSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (batchSaving) return;
     const s = parseStrictTagNumber(batchStart);
     const end = parseStrictTagNumber(batchEnd);
     if (s === null || end === null) {
@@ -222,47 +206,58 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
       });
       return;
     }
-    const res = await onBatchCreate(batchType, s, end, batchModel);
-    if (res.error) {
-      setBatchMsg({ type: 'error', text: res.error });
-      return;
+    setBatchSaving(true);
+    try {
+      const res = await onBatchCreate(batchType, s, end, batchModel);
+      if (res.error) {
+        setBatchMsg({ type: 'error', text: res.error });
+        return;
+      }
+      setBatchMsg({
+        type: 'success',
+        text: `${res.created} item(ns) criado(s) e ${res.skipped} já existente(s) ignorado(s).`,
+      });
+    } finally {
+      setBatchSaving(false);
     }
-    setBatchMsg({
-      type: 'success',
-      text: `${res.created} item(ns) criado(s) e ${res.skipped} já existente(s) ignorado(s).`,
-    });
   };
 
   const handleSingleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setSingleErr(null);
-    const cleanWmac = singleType === 'chromebook' ? singleWmac.trim() : '';
-    const res = cleanWmac
-      ? await onCreateSingle(
-          singleType,
-          singleCode,
-          singleModel,
-          singleSerial,
-          singleNotes,
-          cleanWmac
-        )
-      : await onCreateSingle(
-          singleType,
-          singleCode,
-          singleModel,
-          singleSerial,
-          singleNotes
-        );
-    if (!res.ok) {
-      setSingleErr(res.error ?? 'Não foi possível cadastrar.');
-      return;
+    if (singleSaving) return;
+    setSingleSaving(true);
+    try {
+      setSingleErr(null);
+      const cleanWmac = singleType === 'chromebook' ? singleWmac.trim() : '';
+      const res = cleanWmac
+        ? await onCreateSingle(
+            singleType,
+            singleCode,
+            singleModel,
+            singleSerial,
+            singleNotes,
+            cleanWmac
+          )
+        : await onCreateSingle(
+            singleType,
+            singleCode,
+            singleModel,
+            singleSerial,
+            singleNotes
+          );
+      if (!res.ok) {
+        setSingleErr(res.error ?? 'Não foi possível cadastrar.');
+        return;
+      }
+      setSingleCode('');
+      setSingleModel('');
+      setSingleSerial('');
+      setSingleWmac('');
+      setSingleNotes('');
+      closeSingleModal();
+    } finally {
+      setSingleSaving(false);
     }
-    setSingleCode('');
-    setSingleModel('');
-    setSingleSerial('');
-    setSingleWmac('');
-    setSingleNotes('');
-    closeSingleModal();
   };
 
   const handleDownloadImportTemplate = async () => {
@@ -348,10 +343,10 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
       {/* Cabeçalho direto */}
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-[#161513] dark:text-[#F3F1EC]">
+          <h1 className="text-3xl font-semibold tracking-tight text-ink">
             Inventário
           </h1>
-          <p className="mt-0.5 text-sm tabular-nums text-[#57534E] dark:text-[#9CA3AF]">
+          <p className="mt-0.5 text-sm tabular-nums text-ink-2">
             {counts.chromebook} Chromebooks e {counts.charger} carregadores
           </p>
         </div>
@@ -366,7 +361,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
               setImportDefaultType('chromebook');
               setImportOpen(true);
             }}
-            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-[#D3CEC5] bg-white px-3.5 text-xs font-medium text-[#161513] transition-colors duration-150 hover:bg-[#FAF8F4] dark:border-[#2E3746] dark:bg-[#1C222D] dark:text-[#E5E3DD] dark:hover:bg-[#252D3B]"
+            className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-line-strong bg-surface px-3.5 text-xs font-medium text-ink transition-colors duration-150 hover:bg-ink/5"
           >
             <Upload className="h-4 w-4" aria-hidden="true" />
             Importar planilha
@@ -378,7 +373,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
               setBatchMsg(null);
               setBatchOpen(true);
             }}
-            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-[#D3CEC5] bg-white px-3.5 text-xs font-medium text-[#161513] transition-colors duration-150 hover:bg-[#FAF8F4] dark:border-[#2E3746] dark:bg-[#1C222D] dark:text-[#E5E3DD] dark:hover:bg-[#252D3B]"
+            className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-line-strong bg-surface px-3.5 text-xs font-medium text-ink transition-colors duration-150 hover:bg-ink/5"
           >
             <Layers className="h-4 w-4" aria-hidden="true" />
             Cadastrar em lote
@@ -391,7 +386,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
               setSingleWmac('');
               setSingleOpen(true);
             }}
-            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg bg-[#0B1F3A] px-4 text-xs font-medium text-white transition-colors duration-150 hover:bg-[#163A6B] active:scale-[0.98] dark:bg-[#2B7CD3] dark:hover:bg-[#3B8CE3]"
+            className="inline-flex min-h-11 items-center gap-1.5 rounded-lg bg-inverse px-4 text-xs font-medium text-on-inverse transition-colors duration-150 hover:bg-inverse/80 active:scale-[0.98]"
           >
             <Plus className="h-4 w-4" aria-hidden="true" />
             Novo equipamento
@@ -402,7 +397,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
       {/* Barra de filtros inline */}
       <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
         <div
-          className="inline-flex rounded-lg border border-[#E4DFD6] bg-[#EDEAE3] p-0.5 dark:border-[#242B37] dark:bg-[#11151C]"
+          className="inline-flex rounded-lg border border-line bg-sunken p-0.5"
           role="group"
           aria-label="Filtrar por tipo de equipamento"
         >
@@ -418,10 +413,10 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
               type="button"
               aria-pressed={typeFilter === val}
               onClick={() => setTypeFilter(val)}
-              className={`min-h-[38px] rounded-md px-3 text-xs font-medium tabular-nums transition-colors duration-150 ${
+              className={`min-h-11 rounded-md px-3 text-xs font-medium tabular-nums transition-colors duration-150 ${
                 typeFilter === val
-                  ? 'bg-white text-[#161513] dark:bg-[#1C222D] dark:text-[#F3F1EC]'
-                  : 'text-[#57534E] hover:text-[#161513] dark:text-[#9CA3AF] dark:hover:text-[#F3F1EC]'
+                  ? 'bg-surface text-ink'
+                  : 'text-ink-2 hover:text-ink'
               }`}
             >
               {label}
@@ -436,7 +431,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
             aria-label="Filtrar por status do equipamento"
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
-            className="min-h-[40px] rounded-lg border border-[#D3CEC5] bg-white px-3 text-xs font-medium text-[#161513] focus:border-[#005490] focus:outline-none focus:ring-2 focus:ring-[#005490]/20 dark:border-[#2E3746] dark:bg-[#151921] dark:text-[#F3F1EC] dark:focus:border-[#38BDF8] dark:focus:ring-[#38BDF8]/20"
+            className="min-h-11 rounded-lg border border-line-strong bg-surface px-3 text-xs font-medium text-ink focus:border-ink focus:outline-none focus:ring-2 focus:ring-ink/35"
           >
             <option value="all">Todos os status</option>
             <option value="available">Disponível</option>
@@ -448,7 +443,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
 
           <div className="relative min-w-[200px] flex-1 sm:w-60 sm:flex-none">
             <Search
-              className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#78716C] dark:text-[#6B7280]"
+              className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-3"
               aria-hidden="true"
             />
             <input
@@ -459,93 +454,25 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Buscar código, nome, RA…"
-              className="min-h-[40px] w-full rounded-lg border border-[#D3CEC5] bg-white pl-9 pr-8 text-xs text-[#161513] placeholder:text-[#78716C] focus:border-[#005490] focus:outline-none focus:ring-2 focus:ring-[#005490]/20 dark:border-[#2E3746] dark:bg-[#151921] dark:text-[#F3F1EC] dark:placeholder:text-[#6B7280] dark:focus:border-[#38BDF8] dark:focus:ring-[#38BDF8]/20"
+              className="min-h-11 w-full rounded-lg border border-line-strong bg-surface pl-9 pr-8 text-xs text-ink placeholder:text-ink-3 focus:border-ink focus:outline-none focus:ring-2 focus:ring-ink/35"
             />
             {search && (
               <button
                 type="button"
                 onClick={() => setSearch('')}
                 aria-label="Limpar busca do inventário"
-                className="absolute right-1 top-1/2 inline-flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded text-[#78716C] hover:bg-[#EDEAE3] hover:text-[#161513] dark:text-[#9CA3AF] dark:hover:bg-[#1C222D] dark:hover:text-[#F3F1EC]"
+                className="absolute right-1 top-1/2 inline-flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded text-ink-3 hover:bg-ink/5 hover:text-ink"
               >
                 <X className="h-3.5 w-3.5" aria-hidden="true" />
               </button>
             )}
           </div>
-
-          {canDelete && (
-            <button
-              type="button"
-              aria-pressed={selectionMode}
-              onClick={() => {
-                setSelectionMode((v) => !v);
-                setSelectedIds(new Set());
-              }}
-              className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border px-3 text-xs font-medium transition-colors duration-150 ${
-                selectionMode
-                  ? 'border-rose-300 bg-rose-50 text-rose-800 dark:border-rose-500/40 dark:bg-rose-500/15 dark:text-rose-300'
-                  : 'border-[#D3CEC5] bg-white text-[#161513] hover:bg-[#FAF8F4] dark:border-[#2E3746] dark:bg-[#1C222D] dark:text-[#E5E3DD] dark:hover:bg-[#252D3B]'
-              }`}
-            >
-              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-              {selectionMode ? 'Cancelar' : 'Excluir vários'}
-            </button>
-          )}
         </div>
       </div>
 
-      {canDelete && selectionMode && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-200 bg-rose-50/70 px-4 py-2.5 text-xs dark:border-rose-900/70 dark:bg-rose-950/40">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="font-semibold tabular-nums text-rose-950 dark:text-rose-200">
-              {selectedIds.size} selecionado(s)
-            </span>
-            <button
-              type="button"
-              onClick={() => setSelectedIds(new Set(filteredList.map((item) => item.id)))}
-              className="rounded-md border border-rose-200 bg-white px-2.5 py-1.5 font-medium tabular-nums text-rose-800 hover:bg-rose-100 dark:border-rose-800 dark:bg-slate-900 dark:text-rose-300 dark:hover:bg-rose-950"
-            >
-              Selecionar todos ({filteredList.length})
-            </button>
-            {selectedIds.size > 0 && (
-              <button
-                type="button"
-                onClick={() => setSelectedIds(new Set())}
-                className="px-2 py-1.5 font-medium text-rose-700 hover:underline dark:text-rose-300"
-              >
-                Limpar
-              </button>
-            )}
-          </div>
-          <button
-            type="button"
-            disabled={selectedIds.size === 0}
-            onClick={() => {
-              const idsToDelete = Array.from(selectedIds);
-              setConfirmDialog({
-                title: 'Excluir equipamentos selecionados',
-                description: `Excluir permanentemente ${idsToDelete.length} equipamento(s)?`,
-                consequence: 'Vínculos ativos ligados a esses itens serão encerrados.',
-                confirmLabel: `Excluir ${idsToDelete.length} item(ns)`,
-                tone: 'danger',
-                onConfirm: async () => {
-                  await onDeleteEquipments(idsToDelete);
-                  setSelectedIds(new Set());
-                  setSelectionMode(false);
-                },
-              });
-            }}
-            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg bg-rose-700 px-3.5 font-medium tabular-nums text-white hover:bg-rose-800 disabled:opacity-40"
-          >
-            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-            Excluir selecionados ({selectedIds.size})
-          </button>
-        </div>
-      )}
-
       {/* Tabela / Lista limpa */}
       {filteredList.length === 0 ? (
-        <div className="rounded-xl border border-[#E4DFD6] bg-white py-10 text-center text-sm text-[#57534E] dark:border-[#242B37] dark:bg-[#151921] dark:text-[#9CA3AF]">
+        <div className="rounded-lg border border-line bg-surface py-10 text-center text-sm text-ink-2">
           <p>Nenhum equipamento encontrado.</p>
           {hasActiveFilters && (
             <button
@@ -555,86 +482,69 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                 setStatusFilter('all');
                 setSearch('');
               }}
-              className="mt-3 inline-flex min-h-[40px] items-center rounded-lg border border-[#D3CEC5] bg-white px-3.5 text-xs font-medium text-[#161513] hover:bg-[#FAF8F4] dark:border-[#2E3746] dark:bg-[#1C222D] dark:text-[#E5E3DD] dark:hover:bg-[#252D3B]"
+              className="mt-3 inline-flex min-h-11 items-center rounded-lg border border-line-strong bg-surface px-3.5 text-xs font-medium text-ink hover:bg-ink/5"
             >
               Limpar filtros
             </button>
           )}
         </div>
       ) : (
-        <div className="overflow-hidden rounded-xl border border-[#E4DFD6] bg-white dark:border-[#242B37] dark:bg-[#151921]">
-          <div className="hidden grid-cols-12 gap-3 border-b border-[#E4DFD6] bg-[#FAF8F4] px-4 py-2.5 text-xs font-medium text-[#57534E] dark:border-[#242B37] dark:bg-[#11151C] dark:text-[#9CA3AF] sm:grid">
+        <div className="overflow-hidden rounded-lg border border-line bg-surface">
+          <div className="hidden grid-cols-12 gap-3 border-b border-line bg-sunken px-4 py-2.5 text-xs font-medium text-ink-2 sm:grid">
             <button
               type="button"
               onClick={() => handleToggleSort('code')}
-              className="col-span-3 inline-flex items-center gap-1 text-left hover:text-[#161513] dark:hover:text-[#F3F1EC]"
+              className="col-span-3 inline-flex items-center gap-1 text-left hover:text-ink"
             >
               Código
               <ArrowUpDown
-                className={`h-3 w-3 ${sortBy === 'code' ? 'text-[#005490] dark:text-[#38BDF8]' : 'opacity-50'}`}
+                className={`h-3 w-3 ${sortBy === 'code' ? 'text-ink' : 'opacity-50'}`}
                 aria-hidden="true"
               />
             </button>
             <button
               type="button"
               onClick={() => handleToggleSort('status')}
-              className="col-span-2 inline-flex items-center gap-1 text-left hover:text-[#161513] dark:hover:text-[#F3F1EC]"
+              className="col-span-2 inline-flex items-center gap-1 text-left hover:text-ink"
             >
               Status
               <ArrowUpDown
-                className={`h-3 w-3 ${sortBy === 'status' ? 'text-[#005490] dark:text-[#38BDF8]' : 'opacity-50'}`}
+                className={`h-3 w-3 ${sortBy === 'status' ? 'text-ink' : 'opacity-50'}`}
                 aria-hidden="true"
               />
             </button>
             <button
               type="button"
               onClick={() => handleToggleSort('borrower')}
-              className="col-span-4 inline-flex items-center gap-1 text-left hover:text-[#161513] dark:hover:text-[#F3F1EC]"
+              className="col-span-4 inline-flex items-center gap-1 text-left hover:text-ink"
             >
               Responsável
               <ArrowUpDown
-                className={`h-3 w-3 ${sortBy === 'borrower' ? 'text-[#005490] dark:text-[#38BDF8]' : 'opacity-50'}`}
+                className={`h-3 w-3 ${sortBy === 'borrower' ? 'text-ink' : 'opacity-50'}`}
                 aria-hidden="true"
               />
             </button>
             <span className="col-span-3 text-right">Ações</span>
           </div>
 
-          <div className="divide-y divide-[#ECE7DE] dark:divide-[#242B37]">
+          <div className="divide-y divide-line">
             {filteredList.map((eq) => {
               const asgId = eq.currentAssignmentId ?? eq.fixedOwnerAssignmentId;
               const asg = asgId ? assignmentById.get(asgId) : undefined;
               const tags = getIncompleteTags(asg);
-              const isSelected = selectedIds.has(eq.id);
 
               return (
                 <div
                   key={eq.id}
-                  className={`flex items-center gap-3 px-4 py-3 transition-colors duration-150 ${
-                    isSelected
-                      ? 'bg-rose-50/50 dark:bg-rose-950/30'
-                      : 'hover:bg-[#FAF8F4] dark:hover:bg-[#1C222D]/60'
-                  }`}
+                  className="flex items-center gap-3 px-4 py-3 transition-colors duration-150 hover:bg-ink/5"
                 >
-                  {canDelete && selectionMode && (
-                    <label className="inline-flex min-h-[44px] min-w-[36px] shrink-0 cursor-pointer items-center justify-center">
-                      <input
-                        type="checkbox"
-                        checked={isSelected}
-                        onChange={() => toggleSelect(eq.id)}
-                        aria-label={`Selecionar ${getEquipmentLabel(eq)}`}
-                        className="h-4 w-4 cursor-pointer rounded border-[#D3CEC5] text-rose-700"
-                      />
-                    </label>
-                  )}
-
                   <button
                     type="button"
-                    onClick={() => (selectionMode ? toggleSelect(eq.id) : onOpenEquipment(eq))}
-                    className="grid min-h-[44px] min-w-0 flex-1 grid-cols-1 items-center gap-1.5 text-left sm:grid-cols-9 sm:gap-3"
+                    onClick={() => onOpenEquipment(eq)}
+                    className="grid min-h-11 min-w-0 flex-1 grid-cols-1 items-center gap-1.5 text-left sm:grid-cols-9 sm:gap-3"
                   >
                     <div className="flex min-w-0 items-center gap-2.5 sm:col-span-3">
-                      <span className="shrink-0 text-[#78716C] dark:text-[#6B7280]">
+                      <span className="shrink-0 text-ink-3">
                         {eq.type === 'chromebook' ? (
                           <Laptop className="h-4 w-4" aria-hidden="true" />
                         ) : (
@@ -642,10 +552,10 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                         )}
                       </span>
                       <div className="min-w-0">
-                        <span className="block truncate font-mono text-sm font-semibold text-[#161513] dark:text-[#F3F1EC]">
+                        <span className="block truncate font-mono text-sm font-semibold text-ink">
                           {eq.code}
                         </span>
-                        <span className="block truncate text-xs text-[#57534E] dark:text-[#9CA3AF]">
+                        <span className="block truncate text-xs text-ink-2">
                           {eq.model}
                         </span>
                       </div>
@@ -664,10 +574,10 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                     <div className="min-w-0 sm:col-span-4">
                       {asg ? (
                         <div className="space-y-0.5">
-                          <p className="truncate text-sm font-medium text-[#161513] dark:text-[#F3F1EC]">
+                          <p className="truncate text-sm font-medium text-ink">
                             {asg.borrowerName}
                           </p>
-                          <p className="truncate text-xs text-[#57534E] dark:text-[#9CA3AF]">
+                          <p className="truncate text-xs text-ink-2">
                             {asg.classOrSector || 'Sem turma'}
                             {asg.ra ? `, RA ${asg.ra}` : ''}
                             {eq.linkedReserveEquipmentId
@@ -680,82 +590,57 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                           {tags.length > 0 && <IncompleteTags tags={tags} />}
                         </div>
                       ) : (
-                        <span className="text-xs text-[#A8A29E] dark:text-[#4B5563]">—</span>
+                        <span className="text-xs text-ink-3">—</span>
                       )}
                     </div>
                   </button>
 
-                  {!selectionMode && (
-                    <div className="flex shrink-0 items-center justify-end gap-1.5">
-                      {eq.type === 'chromebook' &&
-                        eq.status === 'available' &&
-                        onQuickDeliver && (
-                          <button
-                            type="button"
-                            onClick={() => onQuickDeliver('reserve', eq.code)}
-                            title={`Emprestar Chromebook ${eq.code}`}
-                            className="hidden min-h-[36px] items-center rounded-lg border border-[#D3CEC5] bg-white px-2.5 text-xs font-medium text-[#161513] transition-colors hover:bg-[#FAF8F4] dark:border-[#2E3746] dark:bg-[#1C222D] dark:text-[#E5E3DD] dark:hover:bg-[#252D3B] md:inline-flex"
-                          >
-                            Emprestar
-                          </button>
-                        )}
-                      {eq.type === 'chromebook' &&
-                        eq.status === 'reserve_in_use' &&
-                        onQuickReturn && (
-                          <button
-                            type="button"
-                            disabled={busyRowId === eq.id}
-                            onClick={() =>
-                              void handleRowQuickAction(eq.id, () =>
-                                onQuickReturn(eq.id, Boolean(asg?.linkedFixedEquipmentId))
-                              )
-                            }
-                            className="hidden min-h-[36px] items-center gap-1 rounded-lg border border-teal-200 bg-teal-50/90 px-2.5 text-xs font-medium text-teal-900 transition-colors hover:bg-teal-100 disabled:opacity-50 dark:border-teal-500/30 dark:bg-teal-500/15 dark:text-teal-300 md:inline-flex"
-                          >
-                            <RotateCcw className="h-3 w-3" aria-hidden="true" />
-                            Devolver
-                          </button>
-                        )}
-                      {eq.status === 'maintenance' && onQuickFinishMaintenance && (
+                  <div className="flex shrink-0 items-center justify-end gap-1.5">
+                    {eq.type === 'chromebook' &&
+                      eq.status === 'available' &&
+                      onQuickDeliver && (
+                        <button
+                          type="button"
+                          onClick={() => onQuickDeliver('reserve', eq.code)}
+                          title={`Emprestar Chromebook ${eq.code}`}
+                          className="hidden min-h-11 items-center rounded-lg border border-line-strong bg-surface px-2.5 text-xs font-medium text-ink transition-colors hover:bg-ink/5 md:inline-flex"
+                        >
+                          Emprestar
+                        </button>
+                      )}
+                    {eq.type === 'chromebook' &&
+                      eq.status === 'reserve_in_use' &&
+                      onQuickReturn && (
                         <button
                           type="button"
                           disabled={busyRowId === eq.id}
                           onClick={() =>
                             void handleRowQuickAction(eq.id, () =>
-                              onQuickFinishMaintenance(eq.id, true)
+                              onQuickReturn(eq.id, Boolean(asg?.linkedFixedEquipmentId))
                             )
                           }
-                          className="hidden min-h-[36px] items-center gap-1 rounded-lg border border-teal-200 bg-teal-50/90 px-2.5 text-xs font-medium text-teal-900 transition-colors hover:bg-teal-100 disabled:opacity-50 dark:border-teal-500/30 dark:bg-teal-500/15 dark:text-teal-300 md:inline-flex"
+                          className="hidden min-h-11 items-center gap-1 rounded-lg border border-line bg-sunken px-2.5 text-xs font-medium text-ink transition-colors hover:bg-ink/5 disabled:opacity-50 md:inline-flex"
                         >
-                          <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
-                          Liberar
+                          <RotateCcw className="h-3 w-3" aria-hidden="true" />
+                          Devolver
                         </button>
                       )}
-                      {canDelete && (
-                        <button
-                          type="button"
-                          aria-label={`Excluir ${getEquipmentLabel(eq)}`}
-                          title={`Excluir ${getEquipmentLabel(eq)}`}
-                          onClick={() => {
-                            setConfirmDialog({
-                              title: 'Excluir equipamento',
-                              description: `Excluir ${getEquipmentLabel(eq)} do inventário?`,
-                              consequence:
-                                eq.status !== 'available'
-                                  ? 'Este item tem um vínculo ativo que também será encerrado.'
-                                  : 'O item será removido permanentemente.',
-                              confirmLabel: 'Excluir',
-                              tone: 'danger',
-                              onConfirm: () => onDeleteEquipments([eq.id]),
-                            });
-                          }}
-                          className="inline-flex min-h-[40px] min-w-[40px] items-center justify-center rounded-lg text-[#78716C] transition-colors duration-150 hover:bg-rose-50 hover:text-rose-700 dark:text-[#6B7280] dark:hover:bg-rose-500/15 dark:hover:text-rose-300"
-                        >
-                          <Trash2 className="h-4 w-4" aria-hidden="true" />
-                        </button>
-                      )}
-                    </div>
-                  )}
+                    {eq.status === 'maintenance' && onQuickFinishMaintenance && (
+                      <button
+                        type="button"
+                        disabled={busyRowId === eq.id}
+                        onClick={() =>
+                          void handleRowQuickAction(eq.id, () =>
+                            onQuickFinishMaintenance(eq.id, true)
+                          )
+                        }
+                        className="hidden min-h-11 items-center gap-1 rounded-lg border border-line bg-sunken px-2.5 text-xs font-medium text-ink transition-colors hover:bg-ink/5 disabled:opacity-50 md:inline-flex"
+                      >
+                        <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
+                        Liberar
+                      </button>
+                    )}
+                  </div>
                 </div>
               );
             })}
@@ -767,116 +652,119 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
       <Modal
         open={batchOpen}
         onClose={closeBatchModal}
+        disableClose={batchSaving}
         title="Cadastro em lote"
         titleId="batch-create-modal-title"
         closeLabel="Fechar cadastro em lote"
         maxWidthClass="max-w-md"
       >
-        <form onSubmit={handleBatchSubmit} noValidate className="space-y-4">
-          <div>
-            <label
-              htmlFor="batch-type"
-              className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300"
-            >
-              Tipo
-            </label>
-            <select
-              id="batch-type"
-              value={batchType}
-              onChange={(e) => setBatchType(e.target.value as EquipmentType)}
-              className="min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-900 focus:border-anglo-primary focus:outline-none focus:ring-2 focus:ring-anglo-primary/20 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
-            >
-              <option value="charger">Carregadores</option>
-              <option value="chromebook">Chromebooks</option>
-            </select>
-          </div>
-
-          <div className="grid grid-cols-2 gap-3">
+        <form onSubmit={handleBatchSubmit} noValidate aria-busy={batchSaving}>
+          <fieldset disabled={batchSaving} className="space-y-4">
             <div>
               <label
-                htmlFor="batch-start"
-                className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300"
+                htmlFor="batch-type"
+                className="mb-1 block text-xs font-medium text-ink-2"
               >
-                Código inicial
+                Tipo
               </label>
-              <input
-                id="batch-start"
-                type="number"
-                min={1}
-                required
-                value={batchStart}
-                onChange={(e) => setBatchStart(e.target.value)}
-                placeholder="Início"
-                className="min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-3 font-mono text-sm tabular-nums text-slate-900 placeholder:text-slate-400 focus:border-anglo-primary focus:outline-none focus:ring-2 focus:ring-anglo-primary/20 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 dark:placeholder:text-slate-500"
-              />
+              <select
+                id="batch-type"
+                value={batchType}
+                onChange={(e) => setBatchType(e.target.value as EquipmentType)}
+                className="min-h-11 w-full rounded-lg border border-line-strong bg-surface px-3 text-sm text-ink focus:border-ink focus:outline-none focus:ring-2 focus:ring-ink/35"
+              >
+                <option value="charger">Carregadores</option>
+                <option value="chromebook">Chromebooks</option>
+              </select>
             </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label
+                  htmlFor="batch-start"
+                  className="mb-1 block text-xs font-medium text-ink-2"
+                >
+                  Código inicial
+                </label>
+                <input
+                  id="batch-start"
+                  type="number"
+                  min={1}
+                  required
+                  value={batchStart}
+                  onChange={(e) => setBatchStart(e.target.value)}
+                  placeholder="Início"
+                  className="min-h-11 w-full rounded-lg border border-line-strong bg-surface px-3 font-mono text-sm tabular-nums text-ink placeholder:text-ink-3 focus:border-ink focus:outline-none focus:ring-2 focus:ring-ink/35"
+                />
+              </div>
+              <div>
+                <label
+                  htmlFor="batch-end"
+                  className="mb-1 block text-xs font-medium text-ink-2"
+                >
+                  Código final
+                </label>
+                <input
+                  id="batch-end"
+                  type="number"
+                  min={1}
+                  required
+                  value={batchEnd}
+                  onChange={(e) => setBatchEnd(e.target.value)}
+                  placeholder="Fim"
+                  className="min-h-11 w-full rounded-lg border border-line-strong bg-surface px-3 font-mono text-sm tabular-nums text-ink placeholder:text-ink-3 focus:border-ink focus:outline-none focus:ring-2 focus:ring-ink/35"
+                />
+              </div>
+            </div>
+
             <div>
               <label
-                htmlFor="batch-end"
-                className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300"
+                htmlFor="batch-model"
+                className="mb-1 block text-xs font-medium text-ink-2"
               >
-                Código final
+                Modelo padrão (opcional)
               </label>
               <input
-                id="batch-end"
-                type="number"
-                min={1}
-                required
-                value={batchEnd}
-                onChange={(e) => setBatchEnd(e.target.value)}
-                placeholder="Fim"
-                className="min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-3 font-mono text-sm tabular-nums text-slate-900 placeholder:text-slate-400 focus:border-anglo-primary focus:outline-none focus:ring-2 focus:ring-anglo-primary/20 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 dark:placeholder:text-slate-500"
+                id="batch-model"
+                type="text"
+                value={batchModel}
+                onChange={(e) => setBatchModel(e.target.value)}
+                placeholder={
+                  batchType === 'charger' ? 'Carregador USB-C 45W' : 'Samsung Chromebook 4'
+                }
+                className="min-h-11 w-full rounded-lg border border-line-strong bg-surface px-3 text-sm text-ink placeholder:text-ink-3 focus:border-ink focus:outline-none focus:ring-2 focus:ring-ink/35"
               />
             </div>
-          </div>
 
-          <div>
-            <label
-              htmlFor="batch-model"
-              className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300"
-            >
-              Modelo padrão (opcional)
-            </label>
-            <input
-              id="batch-model"
-              type="text"
-              value={batchModel}
-              onChange={(e) => setBatchModel(e.target.value)}
-              placeholder={
-                batchType === 'charger' ? 'Carregador USB-C 45W' : 'Samsung Chromebook 4'
-              }
-              className="min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-anglo-primary focus:outline-none focus:ring-2 focus:ring-anglo-primary/20 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 dark:placeholder:text-slate-500"
-            />
-          </div>
+            {batchMsg && (
+              <div
+                role={batchMsg.type === 'error' ? 'alert' : 'status'}
+                className={`rounded-lg border px-3 py-2 text-xs font-medium ${
+                  batchMsg.type === 'error'
+                    ? 'border-signal/40 bg-signal/5 text-signal'
+                    : 'border-line bg-sunken text-ink'
+                }`}
+              >
+                {batchMsg.text}
+              </div>
+            )}
 
-          {batchMsg && (
-            <div
-              role={batchMsg.type === 'error' ? 'alert' : 'status'}
-              className={`rounded-lg border px-3 py-2 text-xs font-medium ${
-                batchMsg.type === 'error'
-                  ? 'border-rose-200 bg-rose-50 text-rose-900 dark:border-rose-800/70 dark:bg-rose-950/50 dark:text-rose-200'
-                  : 'border-emerald-200 bg-emerald-50 text-emerald-950 dark:border-emerald-800/70 dark:bg-emerald-950/50 dark:text-emerald-200'
-              }`}
-            >
-              {batchMsg.text}
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={closeBatchModal}
+                className="inline-flex min-h-11 items-center rounded-lg border border-line-strong bg-surface px-4 text-xs font-medium text-ink-2 hover:bg-ink/5"
+              >
+                Fechar
+              </button>
+              <button
+                type="submit"
+                className="inline-flex min-h-11 items-center rounded-lg bg-inverse px-4 text-xs font-medium text-on-inverse hover:bg-inverse/80"
+              >
+                {batchSaving ? 'Salvando…' : 'Gerar lote'}
+              </button>
             </div>
-          )}
-
-          <div className="flex justify-end gap-2 pt-2">
-            <button
-              type="button"
-              onClick={closeBatchModal}
-              className="inline-flex min-h-[44px] items-center rounded-lg border border-slate-300 bg-white px-4 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
-            >
-              Fechar
-            </button>
-            <button
-              type="submit"
-              className="inline-flex min-h-[44px] items-center rounded-lg bg-[#0B1F3A] px-4 text-xs font-medium text-white hover:bg-[#163A6B] dark:bg-[#2B7CD3] dark:hover:bg-[#3B8CE3]"
-            >
-              Gerar lote
-            </button>
-          </div>
+          </fieldset>
         </form>
       </Modal>
 
@@ -884,157 +772,160 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
       <Modal
         open={singleOpen}
         onClose={closeSingleModal}
+        disableClose={singleSaving}
         title="Cadastrar equipamento"
         titleId="single-create-modal-title"
         closeLabel="Fechar cadastro de equipamento"
         maxWidthClass="max-w-md"
         hasChildModalOpen={scannerOpen}
       >
-        <form onSubmit={handleSingleSubmit} className="space-y-4">
-          {singleErr && (
-            <div
-              role="alert"
-              className="flex items-center gap-2 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-900 dark:border-rose-800/70 dark:bg-rose-950/50 dark:text-rose-200"
-            >
-              <AlertCircle className="h-4 w-4 shrink-0 text-rose-700 dark:text-rose-400" aria-hidden="true" />
-              {singleErr}
-            </div>
-          )}
-
-          <div>
-            <label
-              htmlFor="single-type"
-              className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300"
-            >
-              Tipo
-            </label>
-            <select
-              id="single-type"
-              value={singleType}
-              onChange={(e) => setSingleType(e.target.value as EquipmentType)}
-              className="min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-900 focus:border-anglo-primary focus:outline-none focus:ring-2 focus:ring-anglo-primary/20 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
-            >
-              <option value="chromebook">Chromebook</option>
-              <option value="charger">Carregador</option>
-            </select>
-          </div>
-
-          <div>
-            <label
-              htmlFor="single-code"
-              className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300"
-            >
-              Código *
-            </label>
-            <div className="flex gap-2">
-              <input
-                id="single-code"
-                type="text"
-                required
-                spellCheck={false}
-                maxLength={MAX_EQUIPMENT_CODE_LENGTH}
-                value={singleCode}
-                onChange={(e) => setSingleCode(e.target.value)}
-                placeholder="Código ou leia o QR"
-                className="min-h-[44px] min-w-0 w-full rounded-lg border border-slate-300 bg-white px-3 font-mono text-sm text-slate-900 placeholder:text-slate-400 focus:border-anglo-primary focus:outline-none focus:ring-2 focus:ring-anglo-primary/20 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 dark:placeholder:text-slate-500"
-              />
-              <button
-                type="button"
-                onClick={() => setScannerOpen(true)}
-                className="inline-flex min-h-[44px] shrink-0 items-center gap-1 rounded-lg border border-slate-300 bg-white px-3 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+        <form onSubmit={handleSingleSubmit} aria-busy={singleSaving}>
+          <fieldset disabled={singleSaving} className="space-y-4">
+            {singleErr && (
+              <div
+                role="alert"
+                className="flex items-center gap-2 rounded-lg border border-signal/40 bg-signal/5 px-3 py-2 text-xs font-medium text-signal"
               >
-                <QrCode className="h-4 w-4" aria-hidden="true" />
-                QR
-              </button>
-            </div>
-          </div>
+                <AlertCircle className="h-4 w-4 shrink-0 text-signal" aria-hidden="true" />
+                {singleErr}
+              </div>
+            )}
 
-          <div>
-            <label
-              htmlFor="single-model"
-              className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300"
-            >
-              Modelo (opcional)
-            </label>
-            <input
-              id="single-model"
-              type="text"
-              value={singleModel}
-              onChange={(e) => setSingleModel(e.target.value)}
-              placeholder="Ex.: Lenovo 100e"
-              className="min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-anglo-primary focus:outline-none focus:ring-2 focus:ring-anglo-primary/20 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 dark:placeholder:text-slate-500"
-            />
-          </div>
-
-          <div>
-            <label
-              htmlFor="single-serial"
-              className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300"
-            >
-              Nº de série ou patrimônio (opcional)
-            </label>
-            <input
-              id="single-serial"
-              type="text"
-              spellCheck={false}
-              value={singleSerial}
-              onChange={(e) => setSingleSerial(e.target.value)}
-              className="min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-anglo-primary focus:outline-none focus:ring-2 focus:ring-anglo-primary/20 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 dark:placeholder:text-slate-500"
-            />
-          </div>
-
-          {singleType === 'chromebook' && (
             <div>
               <label
-                htmlFor="single-eq-wmac"
-                className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300"
+                htmlFor="single-type"
+                className="mb-1 block text-xs font-medium text-ink-2"
               >
-                Endereço MAC (WMAC)
+                Tipo
+              </label>
+              <select
+                id="single-type"
+                value={singleType}
+                onChange={(e) => setSingleType(e.target.value as EquipmentType)}
+                className="min-h-11 w-full rounded-lg border border-line-strong bg-surface px-3 text-sm text-ink focus:border-ink focus:outline-none focus:ring-2 focus:ring-ink/35"
+              >
+                <option value="chromebook">Chromebook</option>
+                <option value="charger">Carregador</option>
+              </select>
+            </div>
+
+            <div>
+              <label
+                htmlFor="single-code"
+                className="mb-1 block text-xs font-medium text-ink-2"
+              >
+                Código *
+              </label>
+              <div className="flex gap-2">
+                <input
+                  id="single-code"
+                  type="text"
+                  required
+                  spellCheck={false}
+                  maxLength={MAX_EQUIPMENT_CODE_LENGTH}
+                  value={singleCode}
+                  onChange={(e) => setSingleCode(e.target.value)}
+                  placeholder="Código ou leia o QR"
+                  className="min-h-11 min-w-0 w-full rounded-lg border border-line-strong bg-surface px-3 font-mono text-sm text-ink placeholder:text-ink-3 focus:border-ink focus:outline-none focus:ring-2 focus:ring-ink/35"
+                />
+                <button
+                  type="button"
+                  onClick={() => setScannerOpen(true)}
+                  className="inline-flex min-h-11 shrink-0 items-center gap-1 rounded-lg border border-line-strong bg-surface px-3 text-xs font-medium text-ink-2 hover:bg-ink/5"
+                >
+                  <QrCode className="h-4 w-4" aria-hidden="true" />
+                  QR
+                </button>
+              </div>
+            </div>
+
+            <div>
+              <label
+                htmlFor="single-model"
+                className="mb-1 block text-xs font-medium text-ink-2"
+              >
+                Modelo (opcional)
               </label>
               <input
-                id="single-eq-wmac"
+                id="single-model"
                 type="text"
-                spellCheck={false}
-                maxLength={40}
-                value={singleWmac}
-                onChange={(e) => setSingleWmac(e.target.value)}
-                placeholder="AA:BB:CC:DD:EE:FF"
-                className="min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-3 font-mono text-sm text-slate-900 placeholder:text-slate-400 focus:border-anglo-primary focus:outline-none focus:ring-2 focus:ring-anglo-primary/20 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 dark:placeholder:text-slate-500"
+                value={singleModel}
+                onChange={(e) => setSingleModel(e.target.value)}
+                placeholder="Ex.: Lenovo 100e"
+                className="min-h-11 w-full rounded-lg border border-line-strong bg-surface px-3 text-sm text-ink placeholder:text-ink-3 focus:border-ink focus:outline-none focus:ring-2 focus:ring-ink/35"
               />
             </div>
-          )}
 
-          <div>
-            <label
-              htmlFor="single-notes"
-              className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300"
-            >
-              Observações (opcional)
-            </label>
-            <input
-              id="single-notes"
-              type="text"
-              value={singleNotes}
-              onChange={(e) => setSingleNotes(e.target.value)}
-              className="min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-anglo-primary focus:outline-none focus:ring-2 focus:ring-anglo-primary/20 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 dark:placeholder:text-slate-500"
-            />
-          </div>
+            <div>
+              <label
+                htmlFor="single-serial"
+                className="mb-1 block text-xs font-medium text-ink-2"
+              >
+                Nº de série ou patrimônio (opcional)
+              </label>
+              <input
+                id="single-serial"
+                type="text"
+                spellCheck={false}
+                value={singleSerial}
+                onChange={(e) => setSingleSerial(e.target.value)}
+                className="min-h-11 w-full rounded-lg border border-line-strong bg-surface px-3 text-sm text-ink placeholder:text-ink-3 focus:border-ink focus:outline-none focus:ring-2 focus:ring-ink/35"
+              />
+            </div>
 
-          <div className="flex justify-end gap-2 pt-2">
-            <button
-              type="button"
-              onClick={closeSingleModal}
-              className="inline-flex min-h-[44px] items-center rounded-lg border border-slate-300 bg-white px-4 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
-            >
-              Cancelar
-            </button>
-            <button
-              type="submit"
-              className="inline-flex min-h-[44px] items-center rounded-lg bg-[#0B1F3A] px-4 text-xs font-medium text-white hover:bg-[#163A6B] dark:bg-[#2B7CD3] dark:hover:bg-[#3B8CE3]"
-            >
-              Salvar equipamento
-            </button>
-          </div>
+            {singleType === 'chromebook' && (
+              <div>
+                <label
+                  htmlFor="single-eq-wmac"
+                  className="mb-1 block text-xs font-medium text-ink-2"
+                >
+                  Endereço MAC (WMAC)
+                </label>
+                <input
+                  id="single-eq-wmac"
+                  type="text"
+                  spellCheck={false}
+                  maxLength={40}
+                  value={singleWmac}
+                  onChange={(e) => setSingleWmac(e.target.value)}
+                  placeholder="AA:BB:CC:DD:EE:FF"
+                  className="min-h-11 w-full rounded-lg border border-line-strong bg-surface px-3 font-mono text-sm text-ink placeholder:text-ink-3 focus:border-ink focus:outline-none focus:ring-2 focus:ring-ink/35"
+                />
+              </div>
+            )}
+
+            <div>
+              <label
+                htmlFor="single-notes"
+                className="mb-1 block text-xs font-medium text-ink-2"
+              >
+                Observações (opcional)
+              </label>
+              <input
+                id="single-notes"
+                type="text"
+                value={singleNotes}
+                onChange={(e) => setSingleNotes(e.target.value)}
+                className="min-h-11 w-full rounded-lg border border-line-strong bg-surface px-3 text-sm text-ink placeholder:text-ink-3 focus:border-ink focus:outline-none focus:ring-2 focus:ring-ink/35"
+              />
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={closeSingleModal}
+                className="inline-flex min-h-11 items-center rounded-lg border border-line-strong bg-surface px-4 text-xs font-medium text-ink-2 hover:bg-ink/5"
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                className="inline-flex min-h-11 items-center rounded-lg bg-inverse px-4 text-xs font-medium text-on-inverse hover:bg-inverse/80"
+              >
+                {singleSaving ? 'Salvando…' : 'Salvar equipamento'}
+              </button>
+            </div>
+          </fieldset>
         </form>
       </Modal>
 
@@ -1049,7 +940,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
         disableClose={importing}
       >
         <div className="space-y-4">
-          <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-400">
+          <p className="text-xs leading-relaxed text-ink-2">
             Colunas aceitas: Tipo, Código, Modelo, WMAC e Observações.
           </p>
 
@@ -1058,7 +949,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
               type="button"
               disabled={downloadingTemplate || importing}
               onClick={() => void handleDownloadImportTemplate()}
-              className="inline-flex min-h-[40px] items-center gap-2 rounded-lg border border-slate-300 bg-white px-3.5 text-xs font-medium text-slate-800 hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700"
+              className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-line-strong bg-surface px-3.5 text-xs font-medium text-ink hover:bg-ink/5 disabled:opacity-50"
             >
               <Download className="h-4 w-4 shrink-0" aria-hidden="true" />
               {downloadingTemplate ? 'Gerando modelo…' : 'Baixar planilha modelo (.xlsx)'}
@@ -1068,7 +959,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
           <div>
             <label
               htmlFor="import-default-type"
-              className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300"
+              className="mb-1 block text-xs font-medium text-ink-2"
             >
               Tipo padrão (se a coluna Tipo estiver vazia)
             </label>
@@ -1076,7 +967,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
               id="import-default-type"
               value={importDefaultType}
               onChange={(e) => void handleImportDefaultTypeChange(e)}
-              className="min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-900 focus:border-anglo-primary focus:outline-none focus:ring-2 focus:ring-anglo-primary/20 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+              className="min-h-11 w-full rounded-lg border border-line-strong bg-surface px-3 text-sm text-ink focus:border-ink focus:outline-none focus:ring-2 focus:ring-ink/35"
             >
               <option value="chromebook">Chromebook</option>
               <option value="charger">Carregador</option>
@@ -1086,7 +977,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
           <div>
             <label
               htmlFor="import-file-input"
-              className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300"
+              className="mb-1 block text-xs font-medium text-ink-2"
             >
               Arquivo da planilha (.xlsx ou .csv)
             </label>
@@ -1095,19 +986,19 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
               type="file"
               accept=".xlsx,.csv"
               onChange={(e) => void handleImportFileChange(e)}
-              className="min-h-[44px] w-full rounded-lg border border-[#D3CEC5] bg-white px-3 py-2 text-xs text-[#161513] file:mr-3 file:rounded-md file:border-0 file:bg-[#0B1F3A] file:px-3 file:py-1.5 file:text-xs file:font-medium file:text-white hover:file:bg-[#163A6B] dark:border-[#2E3746] dark:bg-[#0C0F14] dark:text-[#F3F1EC] dark:file:bg-[#2B7CD3]"
+              className="min-h-11 w-full rounded-lg border border-line-strong bg-surface px-3 py-2 text-xs text-ink file:mr-3 file:rounded-md file:border-0 file:bg-inverse file:px-3 file:py-1.5 file:text-xs file:font-medium file:text-on-inverse hover:file:bg-inverse/80"
             />
           </div>
 
           {importParsing && (
-            <p role="status" className="text-xs text-slate-600 dark:text-slate-400">
+            <p role="status" className="text-xs text-ink-2">
               Lendo planilha…
             </p>
           )}
 
           {importParseResult && !importParsing && (
-            <div className="space-y-3 rounded-lg border border-slate-200 bg-slate-50 p-3.5 text-xs dark:border-slate-800 dark:bg-slate-950/60">
-              <p className="font-semibold tabular-nums text-slate-900 dark:text-slate-100">
+            <div className="space-y-3 rounded-lg border border-line bg-sunken p-3.5 text-xs">
+              <p className="font-semibold tabular-nums text-ink">
                 {importParseResult.items.length} equipamento(s) válido(s) pronto(s) para importar
                 {importParseResult.duplicateCount > 0
                   ? ` (${importParseResult.duplicateCount} duplicado(s) ignorado(s))`
@@ -1115,11 +1006,11 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
               </p>
 
               {importParseResult.items.length > 0 && (
-                <ul className="space-y-1 rounded-md border border-slate-200 bg-white p-2.5 text-[11px] text-slate-700 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300">
+                <ul className="space-y-1 rounded-md border border-line bg-surface p-2.5 text-[11px] text-ink-2">
                   {importParseResult.items.slice(0, 8).map((item) => (
                     <li key={`${item.type}:${item.code}`}>
                       {item.type === 'chromebook' ? 'Chromebook' : 'Carregador'}{' '}
-                      <span className="font-mono font-semibold text-slate-900 dark:text-slate-100">
+                      <span className="font-mono font-semibold text-ink">
                         {item.code}
                       </span>
                       {item.model ? `, ${item.model}` : ''}
@@ -1127,7 +1018,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                     </li>
                   ))}
                   {importParseResult.items.length > 8 && (
-                    <li className="text-slate-500 dark:text-slate-400">
+                    <li className="text-ink-3">
                       + {importParseResult.items.length - 8} equipamento(s)…
                     </li>
                   )}
@@ -1137,7 +1028,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
               {importParseResult.errors.length > 0 && (
                 <div
                   role="alert"
-                  className="rounded-md border border-rose-200 bg-rose-50 p-3 text-rose-900 dark:border-rose-800/70 dark:bg-rose-950/50 dark:text-rose-200"
+                  className="rounded-md border border-signal/40 bg-signal/5 p-3 text-signal"
                 >
                   <p className="mb-1 font-semibold">
                     {importParseResult.errors.length} linha(s) com erro:
@@ -1159,8 +1050,8 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
               role={importStatus.type === 'error' ? 'alert' : 'status'}
               className={`rounded-lg border px-3 py-2 text-xs font-medium ${
                 importStatus.type === 'error'
-                  ? 'border-rose-200 bg-rose-50 text-rose-900 dark:border-rose-800/70 dark:bg-rose-950/50 dark:text-rose-200'
-                  : 'border-emerald-200 bg-emerald-50 text-emerald-950 dark:border-emerald-800/70 dark:bg-emerald-950/50 dark:text-emerald-200'
+                  ? 'border-signal/40 bg-signal/5 text-signal'
+                  : 'border-line bg-sunken text-ink'
               }`}
             >
               {importStatus.text}
@@ -1172,7 +1063,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
               type="button"
               disabled={importing}
               onClick={closeImportModal}
-              className="inline-flex min-h-[44px] items-center rounded-lg border border-slate-300 bg-white px-4 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+              className="inline-flex min-h-11 items-center rounded-lg border border-line-strong bg-surface px-4 text-xs font-medium text-ink-2 hover:bg-ink/5 disabled:opacity-50"
             >
               Fechar
             </button>
@@ -1186,7 +1077,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                 importParseResult.items.length === 0
               }
               onClick={() => void handleConfirmImport()}
-              className="inline-flex min-h-[44px] items-center rounded-lg bg-[#0B1F3A] px-4 text-xs font-medium tabular-nums text-white hover:bg-[#163A6B] disabled:opacity-50 dark:bg-[#2B7CD3] dark:hover:bg-[#3B8CE3]"
+              className="inline-flex min-h-11 items-center rounded-lg bg-inverse px-4 text-xs font-medium tabular-nums text-on-inverse hover:bg-inverse/80 disabled:opacity-50"
             >
               {importing
                 ? 'Importando…'
@@ -1212,7 +1103,6 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
         }}
       />
 
-      <ConfirmDialog dialog={confirmDialog} onClose={() => setConfirmDialog(null)} />
     </div>
   );
 };

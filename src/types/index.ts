@@ -121,21 +121,6 @@ export interface HistoryEntry {
   operator: string;
 }
 
-export interface UndoSnapshot {
-  id: string;
-  timestamp: string;
-  description: string;
-  equipments: Equipment[];
-  assignments: Assignment[];
-  history: HistoryEntry[];
-}
-
-export interface ITUser {
-  email: string;
-  name: string;
-  role: string;
-}
-
 export type IncompleteTag =
   | 'Falta Perfil'
   | 'Falta RA'

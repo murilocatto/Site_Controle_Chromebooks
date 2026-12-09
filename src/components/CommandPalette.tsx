@@ -1,7 +1,6 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   ArrowRight,
-  Database,
   FileSpreadsheet,
   Laptop,
   Moon,
@@ -14,6 +13,7 @@ import {
   User,
   X,
 } from 'lucide-react';
+import { useDialogFocus } from '../shared/components/useDialogFocus';
 import type { Assignment, Equipment } from '../types';
 import {
   compareEquipmentCodes,
@@ -31,7 +31,7 @@ export interface CommandPaletteProps {
   onToggleTheme: () => void;
   onSelectEquipment: (eq: Equipment) => void;
   onQuickAction: (
-    action: 'new_fixed' | 'new_reserve' | 'inventory' | 'reports' | 'backup'
+    action: 'new_fixed' | 'new_reserve' | 'inventory' | 'reports'
   ) => void;
 }
 
@@ -59,7 +59,7 @@ const CommandPaletteDialog: React.FC<CommandPaletteProps> = ({
   onSelectEquipment,
   onQuickAction,
 }) => {
-  const inputRef = useRef<HTMLInputElement | null>(null);
+  const dialogRef = useDialogFocus({ open: true, onClose });
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
 
@@ -73,13 +73,6 @@ const CommandPaletteDialog: React.FC<CommandPaletteProps> = ({
     [assignments]
   );
 
-  useEffect(() => {
-    const frame = requestAnimationFrame(() => {
-      inputRef.current?.focus();
-    });
-    return () => cancelAnimationFrame(frame);
-  }, []);
-
   const items = useMemo<PaletteItem[]>(() => {
     const q = query.trim().toLowerCase();
 
@@ -89,7 +82,7 @@ const CommandPaletteDialog: React.FC<CommandPaletteProps> = ({
         group: 'Ações rápidas',
         title: 'Entregar kit fixo',
         subtitle: 'Abrir formulário de entrega anual com termo',
-        icon: <Plus className="h-4 w-4 text-[#005490] dark:text-[#38BDF8]" aria-hidden="true" />,
+        icon: <Plus className="h-4 w-4 text-ink" aria-hidden="true" />,
         onSelect: () => {
           onClose();
           onQuickAction('new_fixed');
@@ -100,7 +93,7 @@ const CommandPaletteDialog: React.FC<CommandPaletteProps> = ({
         group: 'Ações rápidas',
         title: 'Emprestar reserva',
         subtitle: 'Empréstimo diário ou substituição de manutenção',
-        icon: <Repeat className="h-4 w-4 text-amber-700 dark:text-amber-400" aria-hidden="true" />,
+        icon: <Repeat className="h-4 w-4 text-ink" aria-hidden="true" />,
         onSelect: () => {
           onClose();
           onQuickAction('new_reserve');
@@ -111,7 +104,7 @@ const CommandPaletteDialog: React.FC<CommandPaletteProps> = ({
         group: 'Ações rápidas',
         title: 'Abrir inventário',
         subtitle: 'Consultar Chromebooks, carregadores e WMAC',
-        icon: <Package className="h-4 w-4 text-slate-600 dark:text-slate-400" aria-hidden="true" />,
+        icon: <Package className="h-4 w-4 text-ink-2" aria-hidden="true" />,
         onSelect: () => {
           onClose();
           onQuickAction('inventory');
@@ -124,7 +117,7 @@ const CommandPaletteDialog: React.FC<CommandPaletteProps> = ({
         subtitle: 'Exportar PDF, ZIP e planilhas Excel',
         icon: (
           <FileSpreadsheet
-            className="h-4 w-4 text-slate-600 dark:text-slate-400"
+            className="h-4 w-4 text-ink-2"
             aria-hidden="true"
           />
         ),
@@ -139,26 +132,13 @@ const CommandPaletteDialog: React.FC<CommandPaletteProps> = ({
         title: isDark ? 'Mudar para tema claro' : 'Mudar para tema escuro',
         subtitle: 'Alternar aparência do painel',
         icon: isDark ? (
-          <Sun className="h-4 w-4 text-amber-400" aria-hidden="true" />
+          <Sun className="h-4 w-4 text-ink-2" aria-hidden="true" />
         ) : (
-          <Moon className="h-4 w-4 text-slate-600" aria-hidden="true" />
+          <Moon className="h-4 w-4 text-ink-2" aria-hidden="true" />
         ),
         onSelect: () => {
           onToggleTheme();
           onClose();
-        },
-      },
-      {
-        id: 'act-backup',
-        group: 'Ações rápidas',
-        title: 'Backup e dados locais',
-        subtitle: 'Exportar ou restaurar cópia JSON',
-        icon: (
-          <Database className="h-4 w-4 text-slate-600 dark:text-slate-400" aria-hidden="true" />
-        ),
-        onSelect: () => {
-          onClose();
-          onQuickAction('backup');
         },
       },
     ];
@@ -179,7 +159,7 @@ const CommandPaletteDialog: React.FC<CommandPaletteProps> = ({
               label: getStatusLabel(eq.status),
               classes: getStatusBadgeClasses(eq.status),
             },
-            icon: <User className="h-4 w-4 text-slate-500 dark:text-slate-400" aria-hidden="true" />,
+            icon: <User className="h-4 w-4 text-ink-2" aria-hidden="true" />,
             onSelect: () => {
               onClose();
               onSelectEquipment(eq);
@@ -216,7 +196,7 @@ const CommandPaletteDialog: React.FC<CommandPaletteProps> = ({
             label: getStatusLabel(eq.status),
             classes: getStatusBadgeClasses(eq.status),
           },
-          icon: <User className="h-4 w-4 text-slate-500 dark:text-slate-400" aria-hidden="true" />,
+          icon: <User className="h-4 w-4 text-ink-2" aria-hidden="true" />,
           onSelect: () => {
             onClose();
             onSelectEquipment(eq);
@@ -270,9 +250,9 @@ const CommandPaletteDialog: React.FC<CommandPaletteProps> = ({
           },
           icon:
             eq.type === 'chromebook' ? (
-              <Laptop className="h-4 w-4 text-slate-500 dark:text-slate-400" aria-hidden="true" />
+              <Laptop className="h-4 w-4 text-ink-2" aria-hidden="true" />
             ) : (
-              <PlugZap className="h-4 w-4 text-slate-500 dark:text-slate-400" aria-hidden="true" />
+              <PlugZap className="h-4 w-4 text-ink-2" aria-hidden="true" />
             ),
           onSelect: () => {
             onClose();
@@ -297,51 +277,49 @@ const CommandPaletteDialog: React.FC<CommandPaletteProps> = ({
 
   const safeIndex = items.length === 0 ? 0 : Math.min(activeIndex, items.length - 1);
 
-  useEffect(() => {
-    const handleKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        onClose();
-      } else if (e.key === 'ArrowDown') {
-        e.preventDefault();
-        setActiveIndex((prev) => (items.length === 0 ? 0 : (prev + 1) % items.length));
-      } else if (e.key === 'ArrowUp') {
-        e.preventDefault();
-        setActiveIndex((prev) =>
-          items.length === 0 ? 0 : (prev - 1 + items.length) % items.length
-        );
-      } else if (e.key === 'Enter' && items[safeIndex]) {
-        e.preventDefault();
-        items[safeIndex].onSelect();
-      }
-    };
-    window.addEventListener('keydown', handleKey);
-    return () => window.removeEventListener('keydown', handleKey);
-  }, [items, safeIndex, onClose]);
+  function handleNavigation(event: React.KeyboardEvent<HTMLDivElement>) {
+    if (event.nativeEvent.isComposing) return;
+    const fromSearch = event.target instanceof HTMLInputElement;
+    if (fromSearch && event.key === 'Enter' && items[safeIndex]) {
+      event.preventDefault();
+      items[safeIndex].onSelect();
+      return;
+    }
+    if (!items.length || (event.key !== 'ArrowDown' && event.key !== 'ArrowUp')) return;
+    event.preventDefault();
+    const buttons = event.currentTarget.querySelectorAll<HTMLButtonElement>('[data-result]');
+    const index = Array.from(buttons).findIndex(button => button === document.activeElement);
+    const next = event.key === 'ArrowDown'
+      ? (index + 1) % items.length
+      : (index <= 0 ? items.length - 1 : index - 1);
+    buttons[next]?.focus();
+  }
 
   let renderedIndex = 0;
   const groups = Array.from(new Set(items.map((item) => item.group)));
 
   return (
     <div
-      className="fixed inset-0 z-[65] flex items-start justify-center bg-[#0B1F3A]/55 px-4 pt-[12vh] backdrop-blur-[3px] dark:bg-black/75"
+      className="fixed inset-0 z-[65] flex items-start justify-center bg-black/55 px-4 pt-[12vh] backdrop-blur-[3px]"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
       <div
+        ref={dialogRef}
+        onKeyDown={handleNavigation}
         role="dialog"
         aria-modal="true"
         aria-label="Busca rápida e comandos"
-        className="w-full max-w-xl overflow-hidden rounded-2xl border border-[#E4DFD6] bg-white shadow-[0_24px_60px_-12px_rgba(11,31,58,0.3)] dark:border-[#242B37] dark:bg-[#151921] dark:shadow-[0_24px_60px_-12px_rgba(0,0,0,0.75)]"
+        className="w-full max-w-xl overflow-hidden rounded-2xl border border-line bg-surface shadow-overlay"
       >
-        <div className="flex items-center gap-3 border-b border-[#E4DFD6] px-4 py-3 dark:border-[#242B37]">
+        <div className="flex items-center gap-3 border-b border-line px-4 py-3">
           <Search
-            className="h-4 w-4 shrink-0 text-[#78716C] dark:text-[#6B7280]"
+            className="h-4 w-4 shrink-0 text-ink-2"
             aria-hidden="true"
           />
           <input
-            ref={inputRef}
+            data-dialog-focus
             type="text"
             value={query}
             onChange={(e) => {
@@ -350,13 +328,13 @@ const CommandPaletteDialog: React.FC<CommandPaletteProps> = ({
             }}
             placeholder="Buscar código, aluno, RA, WMAC ou comando…"
             aria-label="Buscar equipamento, pessoa ou ação"
-            className="min-h-[36px] w-full bg-transparent text-sm text-[#161513] placeholder:text-[#78716C] focus:outline-none dark:text-[#F3F1EC] dark:placeholder:text-[#6B7280]"
+            className="min-h-[36px] w-full bg-transparent text-sm text-ink placeholder:text-ink-2 focus:outline-none"
           />
           <button
             type="button"
             onClick={onClose}
             aria-label="Fechar busca rápida"
-            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[#78716C] hover:bg-[#EDEAE3] hover:text-[#161513] dark:text-[#9CA3AF] dark:hover:bg-[#1C222D] dark:hover:text-[#F3F1EC]"
+            className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-ink-2 hover:bg-sunken hover:text-ink"
           >
             <X className="h-4 w-4" aria-hidden="true" />
           </button>
@@ -364,7 +342,7 @@ const CommandPaletteDialog: React.FC<CommandPaletteProps> = ({
 
         <div className="max-h-[55vh] overflow-y-auto p-2">
           {items.length === 0 ? (
-            <p className="px-4 py-10 text-center text-sm text-[#57534E] dark:text-[#9CA3AF]">
+            <p className="px-4 py-10 text-center text-sm text-ink-2">
               Nenhum equipamento, aluno ou comando encontrado para &ldquo;{query}&rdquo;.
             </p>
           ) : (
@@ -372,7 +350,7 @@ const CommandPaletteDialog: React.FC<CommandPaletteProps> = ({
               const groupItems = items.filter((item) => item.group === group);
               return (
                 <div key={group} className="mb-2 last:mb-0">
-                  <p className="px-3 py-1.5 text-[11px] font-medium text-[#78716C] dark:text-[#9CA3AF]">
+                  <p className="px-3 py-1.5 text-[11px] font-medium text-ink-2">
                     {group}
                   </p>
                   <div className="space-y-0.5">
@@ -383,24 +361,26 @@ const CommandPaletteDialog: React.FC<CommandPaletteProps> = ({
                         <button
                           key={item.id}
                           type="button"
+                          data-result
+                          onFocus={() => setActiveIndex(idx)}
                           onMouseEnter={() => setActiveIndex(idx)}
                           onClick={item.onSelect}
                           className={`flex min-h-[44px] w-full items-center justify-between gap-3 rounded-xl px-3 py-2 text-left transition-colors ${
                             selected
-                              ? 'bg-[#EDEAE3] text-[#161513] dark:bg-[#1C222D] dark:text-[#F3F1EC]'
-                              : 'text-[#57534E] hover:bg-[#FAF8F4] dark:text-[#D1CFC9] dark:hover:bg-[#1C222D]/60'
+                              ? 'bg-sunken text-ink'
+                              : 'text-ink-2 hover:bg-sunken'
                           }`}
                         >
                           <div className="flex min-w-0 items-center gap-3">
-                            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[#E4DFD6] bg-white dark:border-[#242B37] dark:bg-[#0C0F14]">
+                            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-line bg-surface">
                               {item.icon}
                             </span>
                             <div className="min-w-0">
-                              <p className="truncate text-sm font-medium text-[#161513] dark:text-[#F3F1EC]">
+                              <p className="truncate text-sm font-medium text-ink">
                                 {item.title}
                               </p>
                               {item.subtitle && (
-                                <p className="truncate text-xs text-[#57534E] dark:text-[#9CA3AF]">
+                                <p className="truncate text-xs text-ink-2">
                                   {item.subtitle}
                                 </p>
                               )}
@@ -416,7 +396,7 @@ const CommandPaletteDialog: React.FC<CommandPaletteProps> = ({
                             )}
                             {selected && (
                               <ArrowRight
-                                className="h-3.5 w-3.5 text-[#78716C] dark:text-[#9CA3AF]"
+                                className="h-3.5 w-3.5 text-ink-2"
                                 aria-hidden="true"
                               />
                             )}
@@ -431,7 +411,7 @@ const CommandPaletteDialog: React.FC<CommandPaletteProps> = ({
           )}
         </div>
 
-        <div className="flex items-center justify-between border-t border-[#E4DFD6] bg-[#FAF8F4] px-4 py-2 text-[11px] text-[#78716C] dark:border-[#242B37] dark:bg-[#11151C] dark:text-[#9CA3AF]">
+        <div className="flex items-center justify-between border-t border-line bg-sunken px-4 py-2 text-[11px] text-ink-2">
           <span>↑↓ navegar · Enter abrir</span>
           <span>Esc fechar</span>
         </div>

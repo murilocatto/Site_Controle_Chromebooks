@@ -7,11 +7,7 @@ import {
   FIXED_RETURN_CONTRACT,
   getReturnConditionLabel,
 } from '../features/deliveries/contractTemplates';
-import {
-  fetchSignedImageAsDataUrl,
-  getSignedCustodyMediaUrl,
-} from '../features/deliveries/custodyMediaService';
-import { getSupabaseClient } from '../shared/lib/supabase';
+import { getCustodyImage } from '../shared/lib/workspaceApi';
 import { Assignment, Equipment, EquipmentStatus, HistoryEntry } from '../types';
 import {
   compareEquipmentCodes,
@@ -199,17 +195,7 @@ export async function resolveMediaForPdf(
     return null;
   }
 
-  const client = getSupabaseClient();
-  if (!client) {
-    return null;
-  }
-
-  const signed = await getSignedCustodyMediaUrl(client, storagePath);
-  if (!signed.ok) {
-    return null;
-  }
-
-  return fetchSignedImageAsDataUrl(signed.url);
+  return getCustodyImage(storagePath);
 }
 
 /**

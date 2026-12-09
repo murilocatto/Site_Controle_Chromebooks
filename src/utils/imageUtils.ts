@@ -127,7 +127,7 @@ export function validateImageFile(
 }
 
 /**
- * Comprime imagens da câmera/galeria para JPEG leve antes de salvar no IndexedDB,
+ * Comprime imagens da câmera ou galeria antes de enviar ao armazenamento privado,
  * garantindo fluidez mesmo com centenas de registros e inclusão rápida no PDF.
  */
 export async function compressImageFile(

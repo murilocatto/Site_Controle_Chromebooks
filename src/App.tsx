@@ -2,8 +2,6 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowLeftRight,
-  Database,
-  Download,
   FileText,
   HardDrive,
   Laptop,
@@ -11,31 +9,20 @@ import {
   Monitor,
   Moon,
   RefreshCw,
-  RotateCcw,
   Search,
-  ShieldCheck,
   Smartphone,
   Sun,
-  Trash2,
-  Upload,
-  WifiOff,
 } from 'lucide-react';
 import { CommandPalette } from './components/CommandPalette';
 import { DashboardHome } from './components/DashboardHome';
-import { DeleteAssignmentModal } from './components/DeleteAssignmentModal';
 import { DeliveryFormView } from './components/DeliveryFormView';
 import { EditAssignmentModal } from './components/EditAssignmentModal';
 import { EquipmentDetailModal } from './components/EquipmentDetailModal';
 import { InventoryView } from './components/InventoryView';
 import { ReportsView } from './components/ReportsView';
 import { ReturnContractModal } from './components/ReturnContractModal';
-import { SyncConflictModal } from './components/SyncConflictModal';
-import { ConfirmDialog, type ConfirmDialogState } from './shared/components/ConfirmDialog';
-import { Modal } from './shared/components/Modal';
-import { PrivacyNoticeModal } from './shared/components/PrivacyNoticeModal';
 import { Toast, type ToastMessage, type ToastTone } from './shared/components/Toast';
 import { WorkspaceSkeleton } from './shared/components/WorkspaceSkeleton';
-import type { AuthenticatedStaffUser } from './shared/schemas/auth';
 import { useTheme, type ThemePreference } from './shared/theme/useTheme';
 import { useAppStore } from './store/useAppStore';
 import { ActiveView, Assignment, EquipmentStatus, ReturnContractPayload } from './types';
@@ -49,23 +36,8 @@ interface BeforeInstallPromptEvent extends Event {
   userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
 }
 
-const DIRECT_OPERATOR: AuthenticatedStaffUser = {
-  id: 'anglo-ti-direct',
-  email: 'ti@anglopinda.com.br',
-  name: 'TI Anglo Pinda',
-  role: 'admin',
-};
-
 export function App() {
-  return <Workspace user={DIRECT_OPERATOR} />;
-}
-
-interface WorkspaceProps {
-  user: AuthenticatedStaffUser;
-}
-
-function Workspace({ user }: WorkspaceProps) {
-  const store = useAppStore(user);
+  const store = useAppStore();
   const { preference, isDark, setPreference, toggleTheme } = useTheme();
   const [view, setView] = useState<ActiveView>('dashboard');
   const [openDeliveryFormOnMount, setOpenDeliveryFormOnMount] = useState(false);
@@ -74,34 +46,17 @@ function Workspace({ user }: WorkspaceProps) {
   const [inventoryPresetSearch, setInventoryPresetSearch] = useState<string>('');
   const [selectedEquipmentId, setSelectedEquipmentId] = useState<string | null>(null);
   const [editingAssignment, setEditingAssignment] = useState<Assignment | null>(null);
-  const [deletingAssignment, setDeletingAssignment] = useState<Assignment | null>(null);
   const [returningFixedAssignment, setReturningFixedAssignment] =
     useState<Assignment | null>(null);
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
-  const [backupModalOpen, setBackupModalOpen] = useState(false);
-  const [privacyModalOpen, setPrivacyModalOpen] = useState(false);
-  const [syncModalOpen, setSyncModalOpen] = useState(false);
-  const [purgingMedia, setPurgingMedia] = useState(false);
-  const [confirmDialog, setConfirmDialog] = useState<ConfirmDialogState | null>(null);
   const [toast, setToast] = useState<ToastMessage | null>(null);
   const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
 
   const handleCloseEquipmentDetail = useCallback(() => setSelectedEquipmentId(null), []);
   const handleCloseReturnContract = useCallback(() => setReturningFixedAssignment(null), []);
 
-  const conflictCount = store.syncQueue.filter((item) => item.status === 'conflict').length;
-  const failedCount = store.syncQueue.filter((item) => item.status === 'failed').length;
-  const pendingCount = store.syncQueue.filter((item) => item.status === 'pending').length;
-  const prevConflictCountRef = useRef(0);
   const toastTimerRef = useRef<number | null>(null);
   const toastIdRef = useRef(0);
-
-  useEffect(() => {
-    if (conflictCount > prevConflictCountRef.current) {
-      setSyncModalOpen(true);
-    }
-    prevConflictCountRef.current = conflictCount;
-  }, [conflictCount]);
 
   useEffect(() => {
     const handler = (e: Event) => {
@@ -155,6 +110,33 @@ function Workspace({ user }: WorkspaceProps) {
     return <WorkspaceSkeleton label="Carregando Chromebooks Anglo Pinda…" />;
   }
 
+  const retryButton = store.loadError && (
+    <button
+      type="button"
+      disabled={store.reloadingRemote}
+      onClick={() => void store.retryLoadRemote()}
+      className="inline-flex min-h-11 shrink-0 items-center justify-center gap-2 self-start rounded-lg bg-inverse px-4 text-sm font-semibold text-on-inverse transition-opacity hover:opacity-90 disabled:opacity-50"
+    >
+      <RefreshCw className="h-4 w-4" aria-hidden="true" />
+      {store.reloadingRemote ? 'Carregando…' : 'Tentar novamente'}
+    </button>
+  );
+
+  if (store.loadError && !store.hasLoaded) {
+    return (
+      <main id="main-content" className="mx-auto flex min-h-screen max-w-lg flex-col justify-center gap-5 px-6 py-12 text-ink">
+        <div role="alert" className="space-y-2">
+          <AlertTriangle className="h-5 w-5 text-signal" aria-hidden="true" />
+          <h1 className="text-2xl font-semibold tracking-tight">
+            Não foi possível carregar os registros
+          </h1>
+          <p className="text-sm text-ink-2">{store.loadError}</p>
+        </div>
+        {retryButton}
+      </main>
+    );
+  }
+
   const selectedEquipment = selectedEquipmentId
     ? store.equipments.find((e) => e.id === selectedEquipmentId) ?? null
     : null;
@@ -176,37 +158,21 @@ function Workspace({ user }: WorkspaceProps) {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  const handleUndo = () => {
-    const latest = store.undoStack[0];
-    if (!latest) return;
-    setConfirmDialog({
-      title: 'Desfazer último lançamento',
-      description: `Reverter "${latest.description}"?`,
-      confirmLabel: 'Desfazer',
-      tone: 'warning',
-      onConfirm: () => {
-        const res = store.undoLastAction();
-        if (res.ok) {
-          showToast(`Desfeito: ${res.description}`, 'success');
-        }
-      },
-    });
-  };
-
-  const handleReturn = async (equipmentId: string, restoreFixed: boolean) => {
+  const saveReturn = async (equipmentId: string, restoreFixed: boolean) => {
     const res = await store.returnReserveAndRestoreFixed(equipmentId, restoreFixed);
     if (res.ok) {
       showToast(
-        res.queued
-          ? 'Sem conexão: devolução salva na fila offline.'
-          : restoreFixed
-            ? 'Reserva devolvida e fixo restaurado ao titular.'
-            : 'Devolução registrada.',
-        res.queued ? 'info' : 'success'
+        restoreFixed ? 'Reserva devolvida e fixo restaurado ao titular.' : 'Devolução registrada.',
+        'success'
       );
     } else if (res.error) {
       showToast(res.error, 'error');
     }
+    return res.ok;
+  };
+
+  const handleReturn = async (equipmentId: string, restoreFixed: boolean) => {
+    await saveReturn(equipmentId, restoreFixed);
   };
 
   const handleExportDeliveryContract = async (assignment: Assignment) => {
@@ -239,50 +205,11 @@ function Workspace({ user }: WorkspaceProps) {
   ) => {
     const res = await store.returnReserveAndRestoreFixed(equipmentId, false, contract);
     if (res.ok) {
-      showToast(
-        res.queued
-          ? 'Sem conexão: devolução salva na fila offline.'
-          : 'Devolução e termo salvos.',
-        res.queued ? 'info' : 'success'
-      );
+      showToast('Devolução e termo registrados.', 'success');
     } else if (res.error) {
       showToast(res.error, 'error');
     }
     return res;
-  };
-
-  const handleExportBackup = () => {
-    const payload = {
-      exportedAt: new Date().toISOString(),
-      school: 'Anglo Pinda · Colégio Emílio Ribas Educação Bilíngue',
-      equipments: store.equipments,
-      assignments: store.assignments,
-      history: store.history,
-    };
-    const blob = new Blob([JSON.stringify(payload, null, 2)], {
-      type: 'application/json',
-    });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `Anglo_Backup_Chromebooks_${new Date().toISOString().slice(0, 10)}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
-    showToast('Backup exportado.', 'success');
-  };
-
-  const handleImportBackup = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
-    const text = await file.text();
-    const res = store.importBackupJson(text);
-    if (res.ok) {
-      setBackupModalOpen(false);
-      showToast('Backup restaurado.', 'success');
-    } else {
-      showToast(res.error ?? 'Falha ao importar backup.', 'error');
-    }
   };
 
   const handleInstallPwa = async () => {
@@ -327,16 +254,22 @@ function Workspace({ user }: WorkspaceProps) {
     { id: 'reports', label: 'Relatórios', mobileLabel: 'Relatórios', icon: FileText },
   ];
 
-  const handleFinishMaintenance = async (eqId: string, returnOwner: boolean) => {
-    const res = await store.finishMaintenance(eqId, returnOwner);
+  const sendToMaintenance = async (equipmentId: string, note: string) => {
+    const res = await store.sendToMaintenance(equipmentId, note);
     showToast(
-      res.ok
-        ? res.queued
-          ? 'Sem conexão: conclusão salva na fila offline.'
-          : 'Manutenção concluída.'
-        : res.error ?? 'Erro.',
-      res.ok ? (res.queued ? 'info' : 'success') : 'error'
+      res.ok ? 'Enviado para manutenção.' : res.error ?? 'Não foi possível enviar para manutenção.',
+      res.ok ? 'success' : 'error'
     );
+    return res.ok;
+  };
+
+  const finishMaintenance = async (equipmentId: string, returnOwner: boolean) => {
+    const res = await store.finishMaintenance(equipmentId, returnOwner);
+    showToast(
+      res.ok ? 'Manutenção concluída.' : res.error ?? 'Não foi possível concluir a manutenção.',
+      res.ok ? 'success' : 'error'
+    );
+    return res.ok;
   };
 
   const themeOptions: Array<{
@@ -350,30 +283,23 @@ function Workspace({ user }: WorkspaceProps) {
   ];
 
   return (
-    <div className="flex min-h-screen flex-col bg-[#F5F3EE] text-[#161513] dark:bg-[#0E1116] dark:text-[#F3F1EC] lg:flex-row">
+    <div className="flex min-h-screen flex-col bg-canvas text-ink lg:flex-row">
       <a
         href="#main-content"
-        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[80] focus:rounded-lg focus:border focus:border-[#D4CDC2] focus:bg-white focus:px-3.5 focus:py-2 focus:text-xs focus:font-semibold focus:text-[#161513] focus:shadow-lg dark:focus:border-[#2E3748] dark:focus:bg-[#151921] dark:focus:text-[#F3F1EC]"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[80] focus:rounded-lg focus:border focus:border-line focus:bg-surface focus:px-3.5 focus:py-2 focus:text-xs focus:font-medium focus:text-ink focus:shadow-overlay"
       >
         Pular para o conteúdo
       </a>
 
-      {/* Barra lateral institucional (Marinho Anglo no claro · Carvão Noturno no escuro) */}
-      <aside className="hidden w-64 shrink-0 border-r border-[#08172B] bg-[#0B1F3A] text-[#F5F3EE] dark:border-[#1E242E] dark:bg-[#090C11] lg:block">
+      {/* Barra lateral: papel neutro; o item ativo é a única folha destacada */}
+      <aside className="hidden w-60 shrink-0 border-r border-line bg-rail lg:block">
         <div className="sticky top-0 flex h-screen flex-col justify-between">
-          <div className="flex flex-col p-4">
-            <div className="flex items-center gap-3 px-2 pb-5 pt-1">
-              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-white/10 text-white ring-1 ring-white/15 dark:bg-[#2B7CD3]/20 dark:text-[#60A5FA] dark:ring-[#2B7CD3]/30">
-                <Laptop className="h-4 w-4" aria-hidden="true" />
-              </span>
-              <div className="min-w-0">
-                <p className="truncate text-sm font-bold tracking-tight text-white">
-                  Chromebooks
-                </p>
-                <p className="truncate text-xs text-sky-200/75 dark:text-[#9CA3AF]">
-                  Anglo Pinda · TI
-                </p>
-              </div>
+          <div className="flex flex-col px-3 pt-5">
+            <div className="px-2.5 pb-6">
+              <p className="truncate text-[15px] font-semibold tracking-[-0.02em] text-ink">
+                Chromebooks
+              </p>
+              <p className="mt-0.5 truncate text-xs text-ink-3">Anglo Pinda · TI</p>
             </div>
 
             {/* Gatilho global da paleta de comandos (Ctrl+K) */}
@@ -381,18 +307,18 @@ function Workspace({ user }: WorkspaceProps) {
               type="button"
               onClick={() => setCommandPaletteOpen(true)}
               aria-label="Abrir busca rápida e comandos (Ctrl+K)"
-              className="mb-4 flex min-h-[40px] w-full items-center justify-between gap-2 rounded-lg border border-white/15 bg-white/[0.06] px-2.5 text-xs text-sky-100/80 transition-colors hover:border-white/25 hover:bg-white/[0.11] hover:text-white dark:border-[#242B37] dark:bg-[#12161F] dark:text-[#9CA3AF] dark:hover:border-[#323C4D] dark:hover:bg-[#191F2C] dark:hover:text-white"
+              className="mb-5 flex min-h-11 w-full items-center justify-between gap-2 rounded-lg border border-line bg-surface px-2.5 text-[13px] text-ink-3 transition-colors duration-150 hover:border-line-strong hover:text-ink"
             >
               <span className="flex items-center gap-2 truncate">
                 <Search className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                <span className="truncate">Busca rápida…</span>
+                <span className="truncate">Buscar</span>
               </span>
-              <kbd className="rounded border border-white/15 bg-white/10 px-1.5 py-0.5 font-mono text-[10px] text-sky-100 dark:border-[#2E3748] dark:bg-[#090C11] dark:text-[#9CA3AF]">
+              <kbd className="rounded border border-line bg-sunken px-1.5 py-0.5 font-sans text-[11px] font-medium text-ink-3">
                 Ctrl K
               </kbd>
             </button>
 
-            <nav aria-label="Navegação principal" className="space-y-1">
+            <nav aria-label="Navegação principal" className="space-y-0.5">
               {navItems.map((item) => {
                 const Icon = item.icon;
                 const active = view === item.id;
@@ -402,31 +328,21 @@ function Workspace({ user }: WorkspaceProps) {
                     type="button"
                     aria-current={active ? 'page' : undefined}
                     onClick={() => handleNavigate(item.id)}
-                    className={`flex min-h-[44px] w-full items-center justify-between gap-2 rounded-lg px-2.5 text-sm transition-colors duration-150 ${
+                    className={`flex min-h-11 w-full items-center justify-between gap-2 rounded-lg px-2.5 text-sm transition-colors duration-150 ${
                       active
-                        ? 'bg-white/[0.14] font-semibold text-white ring-1 ring-white/15 dark:bg-[#192231] dark:text-white dark:ring-[#2B7CD3]/40'
-                        : 'font-medium text-sky-100/75 hover:bg-white/[0.07] hover:text-white dark:text-[#9CA3AF] dark:hover:bg-[#141923] dark:hover:text-[#F3F1EC]'
+                        ? 'bg-surface font-medium text-ink ring-1 ring-line'
+                        : 'text-ink-2 hover:bg-line/50 hover:text-ink'
                     }`}
                   >
                     <span className="flex items-center gap-2.5 truncate">
                       <Icon
-                        className={`h-4 w-4 shrink-0 ${
-                          active
-                            ? 'text-sky-300 dark:text-[#60A5FA]'
-                            : 'text-sky-200/55 dark:text-[#6B7280]'
-                        }`}
+                        className={`h-4 w-4 shrink-0 ${active ? 'text-ink' : 'text-ink-3'}`}
                         aria-hidden="true"
                       />
                       <span className="truncate">{item.label}</span>
                     </span>
                     {item.count !== undefined && (
-                      <span
-                        className={`rounded-md px-1.5 py-0.5 font-mono text-[11px] tabular-nums ${
-                          active
-                            ? 'bg-white/15 font-semibold text-white dark:bg-[#2B7CD3]/25 dark:text-[#93C5FD]'
-                            : 'text-sky-200/65 dark:text-[#6B7280]'
-                        }`}
-                      >
+                      <span className={`num text-xs ${active ? 'text-ink-2' : 'text-ink-3'}`}>
                         {item.count}
                       </span>
                     )}
@@ -436,12 +352,12 @@ function Workspace({ user }: WorkspaceProps) {
             </nav>
           </div>
 
-          <div className="space-y-1.5 border-t border-white/10 p-3 dark:border-[#1E242E]">
+          <div className="space-y-0.5 border-t border-line px-3 py-3">
             {/* Seletor de tema (Claro / Sistema / Escuro) */}
             <div
               role="group"
               aria-label="Tema da interface"
-              className="mb-1.5 grid grid-cols-3 rounded-lg border border-white/10 bg-black/20 p-0.5 dark:border-[#1E242E] dark:bg-[#0E121A]"
+              className="mb-2 grid grid-cols-3 rounded-lg bg-line/50 p-0.5"
             >
               {themeOptions.map((opt) => {
                 const Icon = opt.icon;
@@ -452,10 +368,10 @@ function Workspace({ user }: WorkspaceProps) {
                     type="button"
                     aria-pressed={active}
                     onClick={() => setPreference(opt.value)}
-                    className={`inline-flex min-h-[34px] items-center justify-center gap-1 rounded-md px-1.5 text-[11px] font-medium transition-colors ${
+                    className={`inline-flex min-h-[32px] items-center justify-center gap-1 rounded-md px-1.5 text-xs transition-colors duration-150 ${
                       active
-                        ? 'bg-white text-[#0B1F3A] dark:bg-[#242E40] dark:text-white'
-                        : 'text-sky-100/70 hover:text-white dark:text-[#9CA3AF] dark:hover:text-white'
+                        ? 'bg-surface font-medium text-ink shadow-[0_1px_2px_rgb(0_0_0/0.12)]'
+                        : 'text-ink-3 hover:text-ink'
                     }`}
                   >
                     <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
@@ -465,104 +381,33 @@ function Workspace({ user }: WorkspaceProps) {
               })}
             </div>
 
-            {store.isRemote && !store.isOnline && (
-              <div
-                role="status"
-                className="mb-1 flex items-center gap-2 rounded-lg bg-amber-500/20 px-2.5 py-2 text-xs font-medium text-amber-200 ring-1 ring-amber-400/30"
-              >
-                <WifiOff className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                Sem conexão
-              </div>
-            )}
-
-            {store.isRemote && store.syncQueue.length > 0 && (
-              <button
-                type="button"
-                onClick={() => setSyncModalOpen(true)}
-                className={`flex min-h-[40px] w-full items-center gap-2 rounded-lg px-2.5 text-xs font-semibold tabular-nums transition-colors duration-150 ${
-                  conflictCount > 0 || failedCount > 0
-                    ? 'bg-rose-500/20 text-rose-200 hover:bg-rose-500/30'
-                    : 'bg-amber-500/20 text-amber-200 hover:bg-amber-500/30'
-                }`}
-              >
-                <RefreshCw
-                  className={`h-3.5 w-3.5 shrink-0 ${store.syncing ? 'animate-spin' : ''}`}
-                  aria-hidden="true"
-                />
-                {conflictCount > 0
-                  ? `${conflictCount} conflito(s)`
-                  : failedCount > 0
-                    ? `${failedCount} falha(s)`
-                    : `${pendingCount} pendente(s)`}
-              </button>
-            )}
-
             {installPrompt && (
               <button
                 type="button"
                 onClick={handleInstallPwa}
-                className="flex min-h-[40px] w-full items-center gap-2 rounded-lg px-2.5 text-xs font-medium text-teal-300 transition-colors hover:bg-white/10"
+                className="flex min-h-[36px] w-full items-center gap-2.5 rounded-lg px-2.5 text-[13px] text-ink-2 transition-colors duration-150 hover:bg-line/50 hover:text-ink disabled:cursor-not-allowed disabled:opacity-40"
               >
                 <Smartphone className="h-4 w-4 shrink-0" aria-hidden="true" />
                 Instalar aplicativo
               </button>
             )}
 
-            {!store.isRemote && (
-              <button
-                type="button"
-                disabled={store.undoStack.length === 0}
-                onClick={handleUndo}
-                title={
-                  store.undoStack[0]
-                    ? `Desfazer: ${store.undoStack[0].description}`
-                    : 'Nada para desfazer'
-                }
-                className="flex min-h-[40px] w-full items-center gap-2 rounded-lg px-2.5 text-xs font-medium text-sky-100/75 transition-colors hover:bg-white/[0.08] hover:text-white disabled:cursor-not-allowed disabled:opacity-35 dark:text-[#9CA3AF] dark:hover:bg-[#141923] dark:hover:text-[#F3F1EC]"
-              >
-                <RotateCcw className="h-4 w-4 shrink-0" aria-hidden="true" />
-                Desfazer último
-              </button>
-            )}
-
-            <button
-              type="button"
-              onClick={() => setBackupModalOpen(true)}
-              className="flex min-h-[40px] w-full items-center gap-2 rounded-lg px-2.5 text-xs font-medium text-sky-100/75 transition-colors hover:bg-white/[0.08] hover:text-white dark:text-[#9CA3AF] dark:hover:bg-[#141923] dark:hover:text-[#F3F1EC]"
-            >
-              <Database className="h-4 w-4 shrink-0" aria-hidden="true" />
-              Backup e dados
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setPrivacyModalOpen(true)}
-              className="flex min-h-[40px] w-full items-center gap-2 rounded-lg px-2.5 text-xs font-medium text-sky-100/75 transition-colors hover:bg-white/[0.08] hover:text-white dark:text-[#9CA3AF] dark:hover:bg-[#141923] dark:hover:text-[#F3F1EC]"
-            >
-              <ShieldCheck className="h-4 w-4 shrink-0" aria-hidden="true" />
-              Privacidade (LGPD)
-            </button>
           </div>
         </div>
       </aside>
 
       {/* Cabeçalho compacto institucional (Mobile) */}
-      <header className="sticky top-0 z-30 flex h-14 items-center justify-between border-b border-[#08172B] bg-[#0B1F3A] px-4 text-white safe-area-top dark:border-[#1E242E] dark:bg-[#090C11] lg:hidden">
-        <div className="flex min-w-0 items-center gap-2">
-          <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-white/15 text-white ring-1 ring-white/15 dark:bg-[#2B7CD3]/20 dark:text-[#60A5FA]">
-            <Laptop className="h-3.5 w-3.5" aria-hidden="true" />
-          </span>
-          <span className="truncate text-sm font-bold tracking-tight text-white">
-            Chromebooks · Anglo
-          </span>
-        </div>
+      <header className="sticky top-0 z-30 flex h-14 items-center justify-between border-b border-line bg-canvas/90 px-4 backdrop-blur-md safe-area-top lg:hidden">
+        <p className="min-w-0 truncate text-[15px] font-semibold tracking-[-0.02em] text-ink">
+          Chromebooks
+        </p>
 
         <div className="flex items-center gap-0.5">
           <button
             type="button"
             onClick={() => setCommandPaletteOpen(true)}
             aria-label="Abrir busca rápida"
-            className="inline-flex h-11 w-11 items-center justify-center rounded-lg text-sky-100 hover:bg-white/10 hover:text-white dark:text-[#9CA3AF] dark:hover:bg-[#192231]"
+            className="inline-flex h-11 w-11 items-center justify-center rounded-lg text-ink-2 transition-colors duration-150 hover:bg-sunken hover:text-ink"
           >
             <Search className="h-4 w-4" aria-hidden="true" />
           </button>
@@ -570,31 +415,13 @@ function Workspace({ user }: WorkspaceProps) {
             type="button"
             onClick={toggleTheme}
             aria-label={isDark ? 'Ativar tema claro' : 'Ativar tema escuro'}
-            className="inline-flex h-11 w-11 items-center justify-center rounded-lg text-sky-100 hover:bg-white/10 hover:text-white dark:text-[#9CA3AF] dark:hover:bg-[#192231]"
+            className="inline-flex h-11 w-11 items-center justify-center rounded-lg text-ink-2 transition-colors duration-150 hover:bg-sunken hover:text-ink"
           >
             {isDark ? (
-              <Sun className="h-4 w-4 text-amber-400" aria-hidden="true" />
+              <Sun className="h-4 w-4" aria-hidden="true" />
             ) : (
               <Moon className="h-4 w-4" aria-hidden="true" />
             )}
-          </button>
-          {!store.isRemote && store.undoStack.length > 0 && (
-            <button
-              type="button"
-              onClick={handleUndo}
-              aria-label="Desfazer último lançamento"
-              className="inline-flex h-11 w-11 items-center justify-center rounded-lg text-sky-100 hover:bg-white/10 hover:text-white dark:text-[#9CA3AF] dark:hover:bg-[#192231]"
-            >
-              <RotateCcw className="h-4 w-4" aria-hidden="true" />
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={() => setBackupModalOpen(true)}
-            aria-label="Backup e dados"
-            className="inline-flex h-11 w-11 items-center justify-center rounded-lg text-sky-100 hover:bg-white/10 hover:text-white dark:text-[#9CA3AF] dark:hover:bg-[#192231]"
-          >
-            <Database className="h-4 w-4" aria-hidden="true" />
           </button>
         </div>
       </header>
@@ -605,49 +432,29 @@ function Workspace({ user }: WorkspaceProps) {
         className="mx-auto w-full max-w-6xl flex-1 px-4 pb-24 pt-6 sm:px-8 sm:pt-8 lg:pb-12"
       >
         {store.loadError && (
-          <div
-            role="alert"
-            className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-950 dark:border-rose-900/70 dark:bg-rose-950/50 dark:text-rose-100"
-          >
-            <div className="flex items-start gap-2.5">
-              <AlertTriangle
-                className="mt-0.5 h-4 w-4 shrink-0 text-rose-700 dark:text-rose-400"
-                aria-hidden="true"
-              />
+          <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line bg-surface px-4 py-3">
+            <div role="alert" className="flex min-w-0 items-start gap-2.5">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-signal" aria-hidden="true" />
               <div>
-                <p className="font-semibold">Erro ao sincronizar</p>
-                <p className="text-xs text-rose-800 dark:text-rose-200">{store.loadError}</p>
+                <p className="text-sm font-semibold">Não foi possível atualizar os registros</p>
+                <p className="text-xs text-ink-2">Tente novamente para consultar o estado atual do inventário.</p>
               </div>
             </div>
-            <button
-              type="button"
-              disabled={store.reloadingRemote}
-              onClick={() => void store.retryLoadRemote()}
-              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg bg-rose-700 px-3.5 text-xs font-semibold text-white hover:bg-rose-800 disabled:opacity-50"
-            >
-              <RefreshCw
-                className={`h-3.5 w-3.5 ${store.reloadingRemote ? 'animate-spin' : ''}`}
-                aria-hidden="true"
-              />
-              {store.reloadingRemote ? 'Recarregando…' : 'Tentar novamente'}
-            </button>
+            {retryButton}
           </div>
         )}
 
         {view === 'dashboard' && (
           <DashboardHome
-            kpis={store.kpis}
+            available={store.kpis.availableChromes}
             equipments={store.equipments}
             assignments={store.assignments}
             history={store.history}
-            canDelete={true}
-            onNavigate={handleNavigate}
-            onReturnReserveAndRestoreFixed={handleReturn}
-            onFinishMaintenance={handleFinishMaintenance}
-            onRequestFixedReturn={(asg) => setReturningFixedAssignment(asg)}
-            onEditAssignment={(asg) => setEditingAssignment(asg)}
+            onBorrow={() => handleNavigate('reserve', undefined, true)}
+            onReports={() => handleNavigate('reports')}
+            onReturn={saveReturn}
+            onFixedReturn={setReturningFixedAssignment}
             onOpenEquipment={(eq) => setSelectedEquipmentId(eq.id)}
-            onDeleteAssignmentPrompt={(asg) => setDeletingAssignment(asg)}
           />
         )}
 
@@ -659,12 +466,10 @@ function Workspace({ user }: WorkspaceProps) {
             prefillEquipmentCode={prefillDeliveryCode}
             equipments={store.equipments}
             assignments={store.assignments}
-            canDelete={true}
             onDeliver={store.deliverEquipment}
             onReturnEquipment={handleReturn}
             onOpenEquipment={(eq) => setSelectedEquipmentId(eq.id)}
             onEditAssignment={(asg) => setEditingAssignment(asg)}
-            onDeleteAssignmentPrompt={(asg) => setDeletingAssignment(asg)}
             onRequestFixedReturn={(asg) => setReturningFixedAssignment(asg)}
             onExportDeliveryContract={handleExportDeliveryContract}
           />
@@ -678,12 +483,10 @@ function Workspace({ user }: WorkspaceProps) {
             prefillEquipmentCode={prefillDeliveryCode}
             equipments={store.equipments}
             assignments={store.assignments}
-            canDelete={true}
             onDeliver={store.deliverEquipment}
             onReturnEquipment={handleReturn}
             onOpenEquipment={(eq) => setSelectedEquipmentId(eq.id)}
             onEditAssignment={(asg) => setEditingAssignment(asg)}
-            onDeleteAssignmentPrompt={(asg) => setDeletingAssignment(asg)}
           />
         )}
 
@@ -697,19 +500,10 @@ function Workspace({ user }: WorkspaceProps) {
             onOpenEquipment={(eq) => setSelectedEquipmentId(eq.id)}
             onQuickDeliver={(mode, code) => handleNavigate(mode, undefined, true, code)}
             onQuickReturn={handleReturn}
-            onQuickFinishMaintenance={handleFinishMaintenance}
+            onQuickFinishMaintenance={finishMaintenance}
             onBatchCreate={store.batchCreateEquipments}
             onCreateSingle={store.createSingleEquipment}
             onImportEquipments={store.importEquipmentsBatch}
-            canDelete={true}
-            onDeleteEquipments={async (ids) => {
-              const res = await store.deleteEquipments(ids);
-              if (res.deleted > 0) {
-                showToast(`${res.deleted} item(ns) excluído(s).`, 'success');
-              } else if (res.error) {
-                showToast(res.error, 'error');
-              }
-            }}
           />
         )}
 
@@ -718,17 +512,6 @@ function Workspace({ user }: WorkspaceProps) {
             equipments={store.equipments}
             assignments={store.assignments}
             history={store.history}
-            canDelete={true}
-            onDeleteAssignmentPrompt={(asg) => setDeletingAssignment(asg)}
-            onDeleteReturnedAssignments={async (ids) => {
-              const res = await store.deleteReturnedAssignments(ids);
-              if (res.ok) {
-                showToast(`${res.deleted} contrato(s) excluído(s).`, 'success');
-              } else if (res.error) {
-                showToast(res.error, 'error');
-              }
-              return res;
-            }}
           />
         )}
       </main>
@@ -736,7 +519,7 @@ function Workspace({ user }: WorkspaceProps) {
       {/* Navegação inferior estilo app nativo (Mobile) */}
       <nav
         aria-label="Navegação inferior"
-        className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 border-t border-[#E4DFD6] bg-white/95 backdrop-blur-md safe-area-bottom dark:border-[#1E242E] dark:bg-[#090C11]/95 lg:hidden"
+        className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 border-t border-line bg-canvas/95 backdrop-blur-md safe-area-bottom lg:hidden"
       >
         {navItems.map((item) => {
           const Icon = item.icon;
@@ -747,12 +530,16 @@ function Workspace({ user }: WorkspaceProps) {
               type="button"
               aria-current={active ? 'page' : undefined}
               onClick={() => handleNavigate(item.id)}
-              className={`flex min-h-[54px] flex-col items-center justify-center gap-0.5 px-1 text-[11px] transition-colors duration-150 ${
-                active
-                  ? 'font-bold text-[#0B1F3A] dark:text-[#60A5FA]'
-                  : 'font-medium text-[#78716C] dark:text-[#6B7280]'
+              className={`relative flex min-h-[56px] flex-col items-center justify-center gap-1 px-1 text-[11px] transition-colors duration-150 ${
+                active ? 'font-semibold text-ink' : 'font-medium text-ink-3 hover:text-ink-2'
               }`}
             >
+              {active && (
+                <span
+                  aria-hidden="true"
+                  className="absolute inset-x-5 top-0 h-0.5 rounded-full bg-ink"
+                />
+              )}
               <Icon className="h-4 w-4" aria-hidden="true" />
               <span className="truncate">{item.mobileLabel}</span>
             </button>
@@ -767,69 +554,22 @@ function Workspace({ user }: WorkspaceProps) {
         equipments={store.equipments}
         assignments={store.assignments}
         history={store.history}
-        hasChildModalOpen={Boolean(returningFixedAssignment || editingAssignment || confirmDialog)}
+        hasChildModalOpen={Boolean(returningFixedAssignment || editingAssignment)}
         onClose={handleCloseEquipmentDetail}
-        onReturn={handleReturn}
-        onSendMaintenance={async (eqId, note) => {
-          const res = await store.sendToMaintenance(eqId, note);
-          showToast(
-            res.ok
-              ? res.queued
-                ? 'Sem conexão: manutenção salva na fila offline.'
-                : 'Enviado para manutenção.'
-              : res.error ?? 'Erro.',
-            res.ok ? (res.queued ? 'info' : 'success') : 'error'
-          );
-        }}
-        onFinishMaintenance={async (eqId, returnOwner) => {
-          const res = await store.finishMaintenance(eqId, returnOwner);
-          showToast(
-            res.ok
-              ? res.queued
-                ? 'Sem conexão: conclusão salva na fila offline.'
-                : 'Manutenção concluída.'
-              : res.error ?? 'Erro.',
-            res.ok ? (res.queued ? 'info' : 'success') : 'error'
-          );
-        }}
-        onEditAssignment={(asg) => setEditingAssignment(asg)}
+        onReturn={saveReturn}
+        onSendMaintenance={sendToMaintenance}
+        onFinishMaintenance={finishMaintenance}
+        onEditAssignment={setEditingAssignment}
         onUpdateEquipment={async (eqId, payload) => {
           const res = await store.updateEquipmentDetails(eqId, payload);
           if (res.ok) {
             showToast('Equipamento atualizado.', 'success');
-          } else if (res.conflict) {
-            showToast(res.error ?? 'Conflito de versão ao salvar equipamento.', 'error');
           }
           return res;
-        }}
-        onDeleteEquipment={async (eqId) => {
-          const res = await store.deleteEquipments([eqId]);
-          if (res.deleted > 0) {
-            showToast('Equipamento excluído.', 'success');
-          } else if (res.error) {
-            showToast(res.error, 'error');
-          }
-        }}
-        onDeleteAssignment={async (asgId) => {
-          const res = await store.deleteAssignment(asgId);
-          showToast(
-            res.ok
-              ? 'Registro excluído e equipamento liberado.'
-              : res.error ?? 'Erro ao excluir registro.',
-            res.ok ? 'success' : 'error'
-          );
-        }}
-        onAnonymizeAssignment={async (asgId) => {
-          const res = await store.anonymizeReturnedAssignment(asgId);
-          showToast(
-            res.ok ? 'Dados anonimizados.' : res.error ?? 'Erro ao anonimizar.',
-            res.ok ? 'success' : 'error'
-          );
         }}
         onRequestFixedReturn={(asg) => setReturningFixedAssignment(asg)}
         onExportDeliveryContract={handleExportDeliveryContract}
         onExportReturnContract={handleExportReturnContract}
-        canDelete={true}
       />
 
       {/* Modal Termo de Devolução (Kit Fixo) */}
@@ -841,28 +581,6 @@ function Workspace({ user }: WorkspaceProps) {
         onDownloadReturnPdf={handleExportReturnContract}
       />
 
-      {/* Modal Excluir Registro / Equipamentos */}
-      <DeleteAssignmentModal
-        assignment={deletingAssignment}
-        canDelete={true}
-        onClose={() => setDeletingAssignment(null)}
-        onDeleteRecordOnly={async (asgId) => {
-          const res = await store.deleteAssignment(asgId);
-          showToast(
-            res.ok ? 'Registro excluído.' : res.error ?? 'Erro ao excluir.',
-            res.ok ? 'success' : 'error'
-          );
-        }}
-        onDeleteEquipments={async (ids) => {
-          const res = await store.deleteEquipments(ids);
-          if (res.deleted > 0) {
-            showToast(`${res.deleted} item(ns) excluído(s).`, 'success');
-          } else if (res.error) {
-            showToast(res.error, 'error');
-          }
-        }}
-      />
-
       {/* Modal Editar Cadastro */}
       <EditAssignmentModal
         key={editingAssignment ? `edit-${editingAssignment.id}` : 'edit-none'}
@@ -871,164 +589,11 @@ function Workspace({ user }: WorkspaceProps) {
         onSave={async (payload) => {
           const res = await store.updateAssignmentDetails(payload);
           if (res.ok) {
-            showToast(
-              res.queued ? 'Alteração salva na fila offline.' : 'Cadastro salvo.',
-              res.queued ? 'info' : 'success'
-            );
-          } else if (res.conflict) {
-            setEditingAssignment(null);
-            showToast(
-              res.error ?? 'Conflito de versão: os dados foram recarregados.',
-              'error'
-            );
+            showToast('Cadastro salvo.', 'success');
           }
           return res;
         }}
       />
-
-      {/* Modal Backup e Dados */}
-      <Modal
-        open={backupModalOpen}
-        onClose={() => setBackupModalOpen(false)}
-        title="Backup e dados"
-        titleId="backup-lgpd-modal-title"
-        closeLabel="Fechar backup"
-        maxWidthClass="max-w-md"
-        hasChildModalOpen={Boolean(confirmDialog || privacyModalOpen)}
-      >
-        <div className="space-y-4 text-xs text-slate-600 dark:text-slate-400">
-          <p className="leading-relaxed">
-            {store.isRemote
-              ? 'Os dados são salvos no banco Supabase com histórico de alterações e mídias privadas.'
-              : 'Os dados, fotos e assinaturas ficam salvos neste navegador (IndexedDB). Exporte um arquivo JSON de tempos em tempos.'}
-          </p>
-
-          <div className="flex flex-col gap-2">
-            <button
-              type="button"
-              onClick={handleExportBackup}
-              className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg bg-anglo-navy px-4 text-xs font-medium text-white transition-colors duration-150 hover:bg-anglo-blue active:scale-[0.98] dark:bg-blue-600 dark:hover:bg-blue-500"
-            >
-              <Download className="h-4 w-4" aria-hidden="true" />
-              Exportar backup (.json)
-            </button>
-
-            {!store.isRemote && (
-              <label className="inline-flex min-h-[44px] cursor-pointer items-center justify-center gap-2 rounded-lg border border-slate-300 bg-white px-4 text-xs font-medium text-slate-800 transition-colors duration-150 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700">
-                <Upload className="h-4 w-4" aria-hidden="true" />
-                Restaurar backup (.json)
-                <input
-                  type="file"
-                  accept="application/json"
-                  onChange={handleImportBackup}
-                  className="hidden"
-                />
-              </label>
-            )}
-
-            <button
-              type="button"
-              onClick={() => setPrivacyModalOpen(true)}
-              className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg border border-slate-200 bg-white px-4 text-xs font-medium text-slate-700 transition-colors duration-150 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
-            >
-              <ShieldCheck className="h-4 w-4" aria-hidden="true" />
-              Aviso de privacidade (LGPD)
-            </button>
-          </div>
-
-          {store.isRemote && (
-            <div className="border-t border-slate-200 pt-3 dark:border-slate-800">
-              <p className="mb-2 font-semibold text-slate-800 dark:text-slate-200">
-                Retenção de mídias (180 dias)
-              </p>
-              <button
-                type="button"
-                disabled={purgingMedia}
-                onClick={() => {
-                  setConfirmDialog({
-                    title: 'Expurgar mídias vencidas',
-                    description:
-                      'Remover fotos e assinaturas de devoluções com mais de 180 dias?',
-                    consequence: 'Os arquivos serão apagados permanentemente do Storage.',
-                    confirmLabel: 'Expurgar mídias',
-                    tone: 'warning',
-                    onConfirm: async () => {
-                      setPurgingMedia(true);
-                      try {
-                        const res = await store.purgeExpiredCustodyMedia();
-                        if (res.ok) {
-                          const count = res.purgedCount ?? 0;
-                          showToast(
-                            count > 0
-                              ? `${count} arquivo(s) removido(s).`
-                              : 'Nenhuma mídia vencida encontrada.',
-                            'success'
-                          );
-                        } else {
-                          showToast(res.error ?? 'Erro ao expurgar mídias.', 'error');
-                        }
-                      } finally {
-                        setPurgingMedia(false);
-                      }
-                    },
-                  });
-                }}
-                className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg border border-amber-300 bg-amber-50 px-4 text-xs font-semibold text-amber-950 hover:bg-amber-100 disabled:opacity-50 dark:border-amber-800/70 dark:bg-amber-950/50 dark:text-amber-300 dark:hover:bg-amber-950"
-              >
-                <Trash2 className="h-4 w-4" aria-hidden="true" />
-                {purgingMedia ? 'Removendo…' : 'Expurgar mídias expiradas'}
-              </button>
-            </div>
-          )}
-
-          {!store.isRemote && (
-            <div className="border-t border-slate-200 pt-3 dark:border-slate-800">
-              <p className="mb-2 font-semibold text-slate-800 dark:text-slate-200">Dados locais</p>
-              <div className="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setConfirmDialog({
-                      title: 'Restaurar dados de exemplo',
-                      description: 'Substituir os registros locais pelos 20 itens de exemplo?',
-                      confirmLabel: 'Restaurar exemplo',
-                      tone: 'warning',
-                      onConfirm: async () => {
-                        await store.resetDemo();
-                        setBackupModalOpen(false);
-                        showToast('Dados de exemplo restaurados.', 'success');
-                      },
-                    });
-                  }}
-                  className="inline-flex min-h-[44px] items-center justify-center rounded-lg border border-slate-300 bg-white px-3 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
-                >
-                  Restaurar exemplo
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setConfirmDialog({
-                      title: 'Apagar todos os dados locais',
-                      description: 'Remover todos os equipamentos, entregas e histórico deste navegador?',
-                      consequence: 'Faça um backup antes se precisar manter os registros.',
-                      confirmLabel: 'Zerar banco local',
-                      tone: 'danger',
-                      onConfirm: async () => {
-                        await store.clearDatabase();
-                        setBackupModalOpen(false);
-                        showToast('Banco local zerado.', 'success');
-                      },
-                    });
-                  }}
-                  className="inline-flex min-h-[44px] items-center justify-center rounded-lg border border-rose-200 bg-rose-50 px-3 text-xs font-medium text-rose-800 hover:bg-rose-100 dark:border-rose-800/70 dark:bg-rose-950/50 dark:text-rose-300 dark:hover:bg-rose-950"
-                >
-                  Zerar banco local
-                </button>
-              </div>
-            </div>
-          )}
-        </div>
-      </Modal>
 
       <CommandPalette
         open={commandPaletteOpen}
@@ -1043,48 +608,9 @@ function Workspace({ user }: WorkspaceProps) {
           else if (action === 'new_reserve') handleNavigate('reserve', undefined, true);
           else if (action === 'inventory') handleNavigate('inventory');
           else if (action === 'reports') handleNavigate('reports');
-          else if (action === 'backup') setBackupModalOpen(true);
         }}
       />
 
-      <PrivacyNoticeModal open={privacyModalOpen} onClose={() => setPrivacyModalOpen(false)} />
-
-      <SyncConflictModal
-        open={syncModalOpen}
-        items={store.syncQueue}
-        isOnline={store.isOnline}
-        syncing={store.syncing}
-        onClose={() => setSyncModalOpen(false)}
-        onDiscard={async (id) => {
-          await store.discardSyncItem(id);
-          showToast('Alteração local descartada.', 'info');
-        }}
-        onRetryWithLatest={async (id) => {
-          const res = await store.retrySyncItemWithLatestVersion(id);
-          if (!res) {
-            showToast('Não foi possível reenviar agora.', 'error');
-          } else if (res.conflicts > 0) {
-            showToast('Novo conflito detectado. Revise na fila.', 'error');
-          } else if (res.failed > 0) {
-            showToast('O reenvio falhou. Revise o motivo na fila.', 'error');
-          } else if (res.synced > 0) {
-            showToast('Sincronizado com o servidor.', 'success');
-          }
-        }}
-        onSyncNow={async () => {
-          const res = await store.syncNow();
-          if (res.conflicts > 0) {
-            setSyncModalOpen(true);
-            showToast(`${res.conflicts} conflito(s) encontrado(s).`, 'error');
-          } else if (res.synced > 0) {
-            showToast(`${res.synced} operação(ões) sincronizada(s).`, 'success');
-          } else if (res.failed > 0) {
-            showToast(`${res.failed} operação(ões) falhou(aram).`, 'error');
-          }
-        }}
-      />
-
-      <ConfirmDialog dialog={confirmDialog} onClose={() => setConfirmDialog(null)} />
       <Toast toast={toast} onDismiss={dismissToast} />
     </div>
   );

@@ -1,8 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { QrCode, Save } from 'lucide-react';
-import { getSignedCustodyMediaUrl } from '../features/deliveries/custodyMediaService';
 import { Modal } from '../shared/components/Modal';
-import { getSupabaseClient } from '../shared/lib/supabase';
+import { getCustodyImage } from '../shared/lib/workspaceApi';
 import { MAX_EQUIPMENT_CODE_LENGTH } from '../shared/schemas/inventory';
 import { EditAssignmentPayload } from '../store/useAppStore';
 import { Assignment, ProfileType } from '../types';
@@ -42,8 +41,6 @@ export const EditAssignmentModal: React.FC<EditAssignmentModalProps> = ({
   );
   const [loadedMedia, setLoadedMedia] = useState<{
     assignmentId: string;
-    photoUrl: string | null;
-    signatureUrl: string | null;
     error: string | null;
   } | null>(null);
   const photoDirtyRef = useRef(false);
@@ -59,23 +56,16 @@ export const EditAssignmentModal: React.FC<EditAssignmentModalProps> = ({
   const hasInlinePhoto = Boolean(assignment?.photoDataUrl);
   const hasInlineSignature = Boolean(assignment?.signatureDataUrl);
 
-  const client = getSupabaseClient();
-  const needsPhoto = Boolean(client && assignmentId && initialPhotoPath && !hasInlinePhoto);
-  const needsSignature = Boolean(
-    client && assignmentId && initialSignaturePath && !hasInlineSignature
-  );
+  const needsPhoto = Boolean(initialPhotoPath && !hasInlinePhoto);
+  const needsSignature = Boolean(initialSignaturePath && !hasInlineSignature);
   const loadingMedia = Boolean(
     (needsPhoto || needsSignature) && loadedMedia?.assignmentId !== assignmentId
   );
-  const loadedSignedPhotoUrl =
-    loadedMedia?.assignmentId === assignmentId ? loadedMedia.photoUrl : null;
-  const loadedSignedSignatureUrl =
-    loadedMedia?.assignmentId === assignmentId ? loadedMedia.signatureUrl : null;
   const mediaError =
     loadedMedia?.assignmentId === assignmentId ? loadedMedia.error : null;
 
   useEffect(() => {
-    if (!client || !assignmentId || (!needsPhoto && !needsSignature)) {
+    if (!assignmentId || (!needsPhoto && !needsSignature)) {
       return;
     }
 
@@ -84,45 +74,23 @@ export const EditAssignmentModal: React.FC<EditAssignmentModalProps> = ({
     const load = async () => {
       const [photoRes, sigRes] = await Promise.all([
         needsPhoto && initialPhotoPath
-          ? getSignedCustodyMediaUrl(client, initialPhotoPath)
+          ? getCustodyImage(initialPhotoPath)
           : Promise.resolve(null),
         needsSignature && initialSignaturePath
-          ? getSignedCustodyMediaUrl(client, initialSignaturePath)
+          ? getCustodyImage(initialSignaturePath)
           : Promise.resolve(null),
       ]);
 
       if (cancelled) return;
 
-      const errors: string[] = [];
-      let nextPhotoUrl: string | null = null;
-      let nextSigUrl: string | null = null;
-
-      if (photoRes) {
-        if (photoRes.ok) {
-          nextPhotoUrl = photoRes.url;
-          if (!photoDirtyRef.current) {
-            setPhotoDataUrl(photoRes.url);
-          }
-        } else {
-          errors.push(photoRes.error);
-        }
-      }
-      if (sigRes) {
-        if (sigRes.ok) {
-          nextSigUrl = sigRes.url;
-          if (!signatureDirtyRef.current) {
-            setSignatureDataUrl(sigRes.url);
-          }
-        } else {
-          errors.push(sigRes.error);
-        }
-      }
+      if (photoRes && !photoDirtyRef.current) setPhotoDataUrl(photoRes);
+      if (sigRes && !signatureDirtyRef.current) setSignatureDataUrl(sigRes);
 
       setLoadedMedia({
         assignmentId,
-        photoUrl: nextPhotoUrl,
-        signatureUrl: nextSigUrl,
-        error: errors.length > 0 ? errors.join(' ') : null,
+        error: (needsPhoto && !photoRes) || (needsSignature && !sigRes)
+          ? 'Não foi possível carregar todas as mídias deste registro.'
+          : null,
       });
     };
 
@@ -131,7 +99,6 @@ export const EditAssignmentModal: React.FC<EditAssignmentModalProps> = ({
       cancelled = true;
     };
   }, [
-    client,
     assignmentId,
     needsPhoto,
     needsSignature,
@@ -147,45 +114,13 @@ export const EditAssignmentModal: React.FC<EditAssignmentModalProps> = ({
     setSubmitting(true);
     setError(null);
     try {
-      const hasNewPhoto =
-        typeof photoDataUrl === 'string' && photoDataUrl.startsWith('data:image/');
-      const photoUnchanged =
-        photoDataUrl !== null &&
-        loadedSignedPhotoUrl !== null &&
-        photoDataUrl === loadedSignedPhotoUrl;
-
-      const nextPhotoDataUrl = hasNewPhoto ? photoDataUrl : null;
-      const nextPhotoPath = hasNewPhoto
-        ? null
-        : photoUnchanged || (photoDataUrl === null && !photoDirtyRef.current && assignment.photoPath)
-          ? assignment.photoPath ?? null
-          : null;
-
-      const hasNewSignature =
-        typeof signatureDataUrl === 'string' &&
-        signatureDataUrl.startsWith('data:image/');
-      const signatureUnchanged =
-        signatureDataUrl !== null &&
-        loadedSignedSignatureUrl !== null &&
-        signatureDataUrl === loadedSignedSignatureUrl;
-
-      const nextSignatureDataUrl = hasNewSignature ? signatureDataUrl : null;
-      const nextSignaturePath = hasNewSignature
-        ? null
-        : signatureUnchanged ||
-            (signatureDataUrl === null &&
-              !signatureDirtyRef.current &&
-              assignment.signaturePath)
-          ? assignment.signaturePath ?? null
-          : null;
-
-      const signatureTimestamp = nextSignatureDataUrl
-        ? nextSignatureDataUrl === assignment.signatureDataUrl
-          ? assignment.signatureTimestamp
-          : new Date().toISOString()
-        : nextSignaturePath
-          ? assignment.signatureTimestamp
-          : null;
+      const nextPhotoPath = photoDirtyRef.current ? null : initialPhotoPath;
+      const nextSignaturePath = signatureDirtyRef.current ? null : initialSignaturePath;
+      const nextPhotoDataUrl = nextPhotoPath ? null : photoDataUrl;
+      const nextSignatureDataUrl = nextSignaturePath ? null : signatureDataUrl;
+      const signatureTimestamp = signatureDirtyRef.current
+        ? nextSignatureDataUrl ? new Date().toISOString() : null
+        : assignment.signatureTimestamp;
 
       const res = await onSave({
         assignmentId: assignment.id,
@@ -232,7 +167,7 @@ export const EditAssignmentModal: React.FC<EditAssignmentModalProps> = ({
           {error && (
             <div
               role="alert"
-              className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-semibold text-rose-800"
+              className="rounded-xl border border-signal bg-sunken px-3.5 py-2.5 text-xs font-semibold text-signal"
             >
               {error}
             </div>
@@ -242,7 +177,7 @@ export const EditAssignmentModal: React.FC<EditAssignmentModalProps> = ({
             <div>
               <label
                 htmlFor="edit-borrower-name"
-                className="mb-1 block text-xs font-bold text-slate-800"
+                className="mb-1 block text-xs font-bold text-ink"
               >
                 Nome da Pessoa *
               </label>
@@ -254,14 +189,14 @@ export const EditAssignmentModal: React.FC<EditAssignmentModalProps> = ({
                 autoComplete="name"
                 value={borrowerName}
                 onChange={(e) => setBorrowerName(e.target.value)}
-                className="min-h-[44px] w-full rounded-xl border border-slate-400 px-3 py-2 text-sm placeholder:text-slate-500 focus:border-anglo-primary focus:outline-none focus:ring-2 focus:ring-anglo-primary/25"
+                className="min-h-[44px] w-full rounded-xl border border-line-strong px-3 py-2 text-sm placeholder:text-ink-2 focus:border-ink focus:outline-none focus:ring-2 focus:ring-ink/25"
               />
             </div>
 
             <div>
               <label
                 htmlFor="edit-profile"
-                className="mb-1 block text-xs font-bold text-slate-800"
+                className="mb-1 block text-xs font-bold text-ink"
               >
                 Perfil
               </label>
@@ -270,7 +205,7 @@ export const EditAssignmentModal: React.FC<EditAssignmentModalProps> = ({
                 name="profile"
                 value={profile}
                 onChange={(e) => setProfile(e.target.value as ProfileType)}
-                className="min-h-[44px] w-full rounded-xl border border-slate-400 bg-white px-3 py-2 text-sm focus:border-anglo-primary focus:outline-none focus:ring-2 focus:ring-anglo-primary/25"
+                className="min-h-[44px] w-full rounded-xl border border-line-strong bg-surface px-3 py-2 text-sm focus:border-ink focus:outline-none focus:ring-2 focus:ring-ink/25"
               >
                 <option value="">Não informado</option>
                 <option value="student">Aluno</option>
@@ -281,7 +216,7 @@ export const EditAssignmentModal: React.FC<EditAssignmentModalProps> = ({
             <div>
               <label
                 htmlFor="edit-ra"
-                className="mb-1 block text-xs font-bold text-slate-800"
+                className="mb-1 block text-xs font-bold text-ink"
               >
                 RA
               </label>
@@ -294,14 +229,14 @@ export const EditAssignmentModal: React.FC<EditAssignmentModalProps> = ({
                 value={ra}
                 onChange={(e) => setRa(e.target.value)}
                 placeholder="Ex.: 20260142"
-                className="min-h-[44px] w-full rounded-xl border border-slate-400 px-3 py-2 text-sm placeholder:text-slate-500 focus:border-anglo-primary focus:outline-none focus:ring-2 focus:ring-anglo-primary/25"
+                className="min-h-[44px] w-full rounded-xl border border-line-strong px-3 py-2 text-sm placeholder:text-ink-2 focus:border-ink focus:outline-none focus:ring-2 focus:ring-ink/25"
               />
             </div>
 
             <div>
               <label
                 htmlFor="edit-class-sector"
-                className="mb-1 block text-xs font-bold text-slate-800"
+                className="mb-1 block text-xs font-bold text-ink"
               >
                 Turma / Setor
               </label>
@@ -313,14 +248,14 @@ export const EditAssignmentModal: React.FC<EditAssignmentModalProps> = ({
                 value={classOrSector}
                 onChange={(e) => setClassOrSector(e.target.value)}
                 placeholder="Ex.: 3º EM A"
-                className="min-h-[44px] w-full rounded-xl border border-slate-400 px-3 py-2 text-sm placeholder:text-slate-500 focus:border-anglo-primary focus:outline-none focus:ring-2 focus:ring-anglo-primary/25"
+                className="min-h-[44px] w-full rounded-xl border border-line-strong px-3 py-2 text-sm placeholder:text-ink-2 focus:border-ink focus:outline-none focus:ring-2 focus:ring-ink/25"
               />
             </div>
 
             <div>
               <label
                 htmlFor="edit-charger-code"
-                className="mb-1 block text-xs font-bold text-slate-800"
+                className="mb-1 block text-xs font-bold text-ink"
               >
                 Código do Carregador
               </label>
@@ -335,13 +270,13 @@ export const EditAssignmentModal: React.FC<EditAssignmentModalProps> = ({
                   value={chargerCode}
                   onChange={(e) => setChargerCode(e.target.value)}
                   placeholder="Código do carregador…"
-                  className="min-h-[44px] min-w-0 w-full rounded-xl border border-slate-400 px-3 py-2 font-mono text-sm placeholder:text-slate-500 focus:border-anglo-primary focus:outline-none focus:ring-2 focus:ring-anglo-primary/25"
+                  className="min-h-[44px] min-w-0 w-full rounded-xl border border-line-strong px-3 py-2 font-mono text-sm placeholder:text-ink-2 focus:border-ink focus:outline-none focus:ring-2 focus:ring-ink/25"
                 />
                 <button
                   type="button"
                   onClick={() => setScannerOpen(true)}
                   aria-label="Ler QR Code do carregador"
-                  className="inline-flex min-h-[44px] shrink-0 items-center gap-1 whitespace-nowrap rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-800 transition-colors duration-150 hover:bg-slate-100 active:scale-[0.98]"
+                  className="inline-flex min-h-[44px] shrink-0 items-center gap-1 whitespace-nowrap rounded-xl border border-line-strong bg-sunken px-3 py-2 text-xs font-bold text-ink transition-colors duration-150 hover:bg-sunken active:scale-[0.98]"
                 >
                   <QrCode className="h-4 w-4" aria-hidden="true" />
                   QR
@@ -352,7 +287,7 @@ export const EditAssignmentModal: React.FC<EditAssignmentModalProps> = ({
             <div>
               <label
                 htmlFor="edit-notes"
-                className="mb-1 block text-xs font-bold text-slate-800"
+                className="mb-1 block text-xs font-bold text-ink"
               >
                 Observações
               </label>
@@ -363,7 +298,7 @@ export const EditAssignmentModal: React.FC<EditAssignmentModalProps> = ({
                 autoComplete="off"
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
-                className="min-h-[44px] w-full rounded-xl border border-slate-400 px-3 py-2 text-sm placeholder:text-slate-500 focus:border-anglo-primary focus:outline-none focus:ring-2 focus:ring-anglo-primary/25"
+                className="min-h-[44px] w-full rounded-xl border border-line-strong px-3 py-2 text-sm placeholder:text-ink-2 focus:border-ink focus:outline-none focus:ring-2 focus:ring-ink/25"
               />
             </div>
           </div>
@@ -372,7 +307,7 @@ export const EditAssignmentModal: React.FC<EditAssignmentModalProps> = ({
             <div
               role="status"
               aria-live="polite"
-              className="rounded-xl border border-blue-200 bg-blue-50 px-3.5 py-2 text-xs font-medium text-anglo-navy"
+              className="rounded-xl border border-line bg-sunken px-3.5 py-2 text-xs font-medium text-ink"
             >
               Carregando foto e assinatura do armazenamento seguro…
             </div>
@@ -381,7 +316,7 @@ export const EditAssignmentModal: React.FC<EditAssignmentModalProps> = ({
           {mediaError && (
             <div
               role="alert"
-              className="rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2 text-xs font-medium text-amber-900"
+              className="rounded-xl border border-line bg-sunken px-3.5 py-2 text-xs font-medium text-ink"
             >
               {mediaError}
             </div>
@@ -404,18 +339,18 @@ export const EditAssignmentModal: React.FC<EditAssignmentModalProps> = ({
             }}
           />
 
-          <div className="flex justify-end gap-2 border-t border-slate-100 pt-4">
+          <div className="flex justify-end gap-2 border-t border-line pt-4">
             <button
               type="button"
               onClick={onClose}
-              className="inline-flex min-h-[44px] items-center justify-center rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-xs font-bold text-slate-800 transition-colors duration-150 hover:bg-slate-50 active:scale-[0.98]"
+              className="inline-flex min-h-[44px] items-center justify-center rounded-xl border border-line-strong bg-surface px-4 py-2.5 text-xs font-bold text-ink transition-colors duration-150 hover:bg-sunken active:scale-[0.98]"
             >
               Cancelar
             </button>
             <button
               type="submit"
               disabled={submitting || loadingMedia}
-              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-anglo-navy px-5 py-2.5 text-xs font-bold text-white transition-colors duration-150 hover:bg-anglo-blue active:scale-[0.98] disabled:opacity-50"
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-inverse px-5 py-2.5 text-xs font-bold text-on-inverse transition-colors duration-150 hover:bg-inverse/85 active:scale-[0.98] disabled:opacity-50"
             >
               <Save className="h-4 w-4" aria-hidden="true" />
               {submitting ? 'Salvando…' : 'Salvar Alterações'}

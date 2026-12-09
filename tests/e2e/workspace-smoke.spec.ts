@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
+import { createWorkspaceFixture } from './workspace-fixture';
 
 const SCREENSHOT_DIR = path.resolve(process.cwd(), 'test-results', 'qa-screenshots');
 
@@ -15,7 +16,7 @@ async function saveShot(page: Page, projectName: string, filename: string) {
   fs.mkdirSync(SCREENSHOT_DIR, { recursive: true });
   await page.screenshot({
     path: path.join(SCREENSHOT_DIR, `${projectName}-${filename}`),
-    fullPage: true,
+    fullPage: !filename.includes('dashboard'),
   });
 }
 
@@ -25,9 +26,38 @@ function getNav(page: Page, isMobile: boolean) {
   });
 }
 
-test.describe('Anglo ChromeControl — Full Direct-Access E2E Smoke & Visual QA', () => {
-  test('opens directly into Resumo without login and exercises every screen, flow, and modal', async ({
+test.describe('Balcão com API compartilhada', () => {
+  test('mostra a falha da API e recupera os dados ao tentar de novo', async ({ page }) => {
+    const workspace = createWorkspaceFixture();
+    await workspace.install(page.context());
+    let databaseAvailable = false;
+    await page.route('**/api/workspace', async (route) => {
+      if (databaseAvailable) {
+        await route.fallback();
+        return;
+      }
+      await route.fulfill({
+        status: 503,
+        json: { ok: false, error: 'Banco temporariamente indisponível.' },
+      });
+    });
+
+    await page.goto('/');
+    await expect(page.getByText('Banco temporariamente indisponível.')).toBeVisible();
+    databaseAvailable = true;
+    await page.getByRole('button', { name: 'Tentar novamente' }).click();
+    await expect(page.getByText('Banco temporariamente indisponível.')).toHaveCount(0);
+    await page.getByRole('button', { name: 'Devolver', exact: true }).click();
+    await expect(
+      page.getByRole('dialog').getByRole('button', { name: /Estudante de Teste/i })
+    ).toBeVisible();
+    expect(workspace.unhandled).toEqual([]);
+  });
+
+  test('registra empréstimos e devoluções visíveis em outro navegador', async ({
     page,
+    browser,
+    contextOptions,
   }, testInfo) => {
     const project = testInfo.project.name;
     const isMobile = project === 'mobile';
@@ -39,14 +69,20 @@ test.describe('Anglo ChromeControl — Full Direct-Access E2E Smoke & Visual QA'
     });
     page.on('pageerror', (err) => pageErrors.push(err.message));
 
+    const workspace = createWorkspaceFixture();
+    await workspace.install(page.context());
     await page.goto('/');
 
     // 1. Direct workspace load — zero login wall
-    await expect(page.getByRole('heading', { name: 'Resumo' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Balcão', exact: true })).toBeVisible();
     await expect(page.getByRole('heading', { name: /Entrar no painel de TI/i })).toHaveCount(0);
     await expect(page.getByRole('button', { name: /^Sair$/i })).toHaveCount(0);
     await expect(page.getByRole('button', { name: /Minha Conta/i })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /Backup e dados/i })).toHaveCount(0);
 
+    for (const action of ['Emprestar', 'Devolver']) {
+      await expect(page.getByRole('button', { name: action, exact: true })).toBeInViewport();
+    }
     await assertNoOverflow(page, 'dashboard');
     await saveShot(page, project, '01-dashboard.png');
 
@@ -108,11 +144,9 @@ test.describe('Anglo ChromeControl — Full Direct-Access E2E Smoke & Visual QA'
     await expect(returnDialog.getByText(/Devolução e Termo registrados com sucesso/i)).toBeVisible();
     await returnDialog.getByRole('button', { name: /Concluir e Fechar/i }).click();
 
-    // 3. Reservas — deliver available reserve chromebook 011
-    await nav.getByRole('button', { name: /Reservas/i }).click();
-    await expect(page.getByRole('heading', { name: 'Reservas' })).toBeVisible();
-
-    await page.getByRole('button', { name: /Novo empréstimo/i }).click();
+    // Empréstimo iniciado no Resumo do primeiro navegador.
+    await nav.getByRole('button', { name: /^Resumo$/i }).click();
+    await page.getByRole('button', { name: 'Emprestar', exact: true }).click();
     await page.getByLabel(/^Código do Chromebook/i).fill('011');
     await page.getByLabel(/Nome da pessoa/i).fill('Pedro Henrique');
     await page.getByLabel(/Turma ou setor/i).fill('7º Ano B');
@@ -159,36 +193,49 @@ test.describe('Anglo ChromeControl — Full Direct-Access E2E Smoke & Visual QA'
     await assertNoOverflow(page, 'relatorios');
     await saveShot(page, project, '08-relatorios.png');
 
-    // 6. Backup & Privacidade LGPD modals
-    await page.getByRole('button', { name: /Backup e dados/i }).click();
-    const backupDialog = page.getByRole('dialog', { name: /Backup e dados/i });
-    await expect(backupDialog).toBeVisible();
-    await saveShot(page, project, '09-backup-modal.png');
+    // Outro contexto de navegação, sem acesso ao armazenamento do primeiro.
+    const secondContext = await browser.newContext({
+      ...contextOptions,
+      viewport: page.viewportSize(),
+      isMobile,
+      hasTouch: isMobile,
+      serviceWorkers: 'block',
+    });
+    try {
+      await workspace.install(secondContext);
+      const secondPage = await secondContext.newPage();
+      secondPage.on('console', (msg) => {
+        if (msg.type() === 'error') consoleErrors.push(msg.text());
+      });
+      secondPage.on('pageerror', (error) => pageErrors.push(error.message));
+      await secondPage.goto(page.url());
+      await expect(secondPage.getByRole('heading', { name: 'Balcão', exact: true })).toBeVisible();
+      await secondPage.getByRole('button', { name: 'Devolver', exact: true }).click();
+      const picker = secondPage.getByRole('dialog', { name: 'Devolver Chromebook' });
+      await picker.getByRole('textbox', { name: 'Buscar empréstimo' }).fill('Pedro Henrique');
+      const loan = picker.getByRole('button', { name: /Pedro Henrique/i });
+      await expect(loan).toContainText('011');
+      await assertNoOverflow(secondPage, 'devolver');
+      await saveShot(secondPage, project, '09-devolver.png');
+      await loan.click();
+      await picker.getByRole('button', { name: 'Confirmar devolução' }).click();
+      await expect(
+        secondPage.getByRole('status').filter({ hasText: /Devolução registrada/i })
+      ).toBeVisible();
+    } finally {
+      await secondContext.close();
+    }
 
-    await backupDialog.getByRole('button', { name: /Aviso de privacidade/i }).click();
-    const privacyDialog = page.getByRole('dialog', { name: /Privacidade e Proteção de Dados/i });
-    await expect(privacyDialog).toBeVisible();
-    await saveShot(page, project, '10-privacidade-lgpd.png');
-    await privacyDialog.getByRole('button', { name: 'Entendi' }).click();
-    await expect(privacyDialog).toHaveCount(0);
-    await page.keyboard.press('Escape');
-    await expect(backupDialog).toHaveCount(0);
-
-    // Return to Resumo
-    await nav.getByRole('button', { name: /Resumo/i }).click();
-    await expect(page.getByRole('heading', { name: 'Resumo' })).toBeVisible();
-
-    // 7. Test Mapa Vivo do Carrinho slot click + Balcão Rápido lookup on Resumo
-    const slot010 = page.getByRole('button', { name: /^010\b/i }).first();
-    await slot010.click();
-    await expect(page.getByText('Chromebook 010', { exact: true })).toBeVisible();
-    await saveShot(page, project, '10b-dashboard-bay-dock.png');
-    await slot010.click();
-
-    const quickInput = page.getByLabel(/Consulta rápida por código/i);
-    await quickInput.fill('010');
-    await expect(page.getByText('Chromebook 010', { exact: true })).toBeVisible();
-    await quickInput.fill('');
+    // O primeiro navegador recarrega o inventário pelo servidor.
+    await page.reload();
+    await nav.getByRole('button', { name: /Reservas/i }).click();
+    await page.getByLabel(/Buscar nome, RA, turma ou código/i).fill('Pedro Henrique');
+    await expect(page.getByRole('heading', { name: 'Pedro Henrique' })).toHaveCount(0);
+    await nav.getByRole('button', { name: /Inventário/i }).click();
+    await page.getByRole('button', { name: /^Chromebooks /i }).click();
+    await page.getByLabel(/Buscar por código, aluno ou RA/i).fill('011');
+    await expect(page.getByRole('button', { name: /^011\b.*Disponível/i })).toBeVisible();
+    await nav.getByRole('button', { name: /^Resumo$/i }).click();
 
     // 8. Test Dark Mode toggle + Command Palette (Ctrl+K) + capture Dark Mode screenshots
     if (isMobile) {
@@ -199,6 +246,9 @@ test.describe('Anglo ChromeControl — Full Direct-Access E2E Smoke & Visual QA'
     await expect
       .poll(() => page.evaluate(() => document.documentElement.classList.contains('dark')))
       .toBe(true);
+    await page.reload();
+    await expect(page.getByRole('heading', { name: 'Balcão', exact: true })).toBeVisible();
+    await expect(page.locator('html')).toHaveClass(/\bdark\b/);
     await assertNoOverflow(page, 'dashboard-dark');
     await saveShot(page, project, '11-dashboard-dark.png');
 
@@ -206,7 +256,7 @@ test.describe('Anglo ChromeControl — Full Direct-Access E2E Smoke & Visual QA'
     if (isMobile) {
       await page.getByRole('button', { name: /Abrir busca rápida/i }).click();
     } else {
-      await page.getByRole('button', { name: /Abrir busca rápida e comandos/i }).click();
+      await page.keyboard.press('Control+k');
     }
     const paletteDialog = page.getByRole('dialog', { name: /Busca rápida e comandos/i });
     await expect(paletteDialog).toBeVisible();
@@ -228,6 +278,7 @@ test.describe('Anglo ChromeControl — Full Direct-Access E2E Smoke & Visual QA'
     await assertNoOverflow(page, 'relatorios-dark');
     await saveShot(page, project, '14-relatorios-dark.png');
 
+    expect(workspace.unhandled).toEqual([]);
     expect(consoleErrors).toEqual([]);
     expect(pageErrors).toEqual([]);
   });

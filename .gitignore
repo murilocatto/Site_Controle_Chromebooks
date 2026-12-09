@@ -4,6 +4,7 @@ node_modules/
 
 # Build and caches
 dist/
+dist-server/
 build/
 .vite/
 .cache/

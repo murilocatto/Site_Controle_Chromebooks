@@ -151,27 +151,27 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
       zIndexClass="z-[58]"
     >
       <div className="space-y-4">
-        <div className="overflow-hidden rounded-xl border border-slate-200 bg-slate-950">
+        <div className="overflow-hidden rounded-xl border border-line bg-black">
           <div id={regionId} className="min-h-[250px] w-full" />
         </div>
 
         {errorMsg && (
           <div
             role="alert"
-            className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900"
+            className="rounded-xl border border-line bg-sunken p-3 text-xs text-ink"
           >
             {errorMsg}
           </div>
         )}
 
-        <p className="text-center text-xs text-slate-600">
+        <p className="text-center text-xs text-ink-2">
           Aponte a câmera para o QR Code ou código de barras do equipamento.
         </p>
 
-        <form onSubmit={handleManualSubmit} className="border-t border-slate-100 pt-3">
+        <form onSubmit={handleManualSubmit} className="border-t border-line pt-3">
           <label
             htmlFor="qr-manual-code-input"
-            className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold text-slate-700"
+            className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold text-ink"
           >
             <Keyboard className="h-3.5 w-3.5" aria-hidden="true" />
             Ou digite o código do equipamento manualmente:
@@ -187,11 +187,11 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
               value={manualFallback}
               onChange={(e) => setManualFallback(e.target.value)}
               placeholder="Digite o código do equipamento…"
-              className="min-h-[44px] min-w-0 flex-1 rounded-xl border border-slate-400 px-3 py-2 text-sm text-slate-900 placeholder:text-slate-500 focus:border-anglo-primary focus:outline-none focus:ring-2 focus:ring-anglo-primary/25"
+              className="min-h-[44px] min-w-0 flex-1 rounded-xl border border-line-strong px-3 py-2 text-sm text-ink placeholder:text-ink-2 focus:border-ink focus:outline-none focus:ring-2 focus:ring-ink/25"
             />
             <button
               type="submit"
-              className="min-h-[44px] shrink-0 rounded-xl bg-anglo-navy px-4 py-2 text-sm font-semibold text-white transition-colors duration-150 hover:bg-anglo-blue active:scale-[0.98]"
+              className="min-h-[44px] shrink-0 rounded-xl bg-inverse px-4 py-2 text-sm font-semibold text-on-inverse transition-colors duration-150 hover:bg-inverse/85 active:scale-[0.98]"
             >
               Usar
             </button>

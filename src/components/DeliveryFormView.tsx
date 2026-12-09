@@ -2,13 +2,13 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
+  ChevronDown,
   Edit3,
   FileText,
   Plus,
   QrCode,
   RotateCcw,
   Search,
-  Trash2,
   X,
 } from 'lucide-react';
 import {
@@ -50,16 +50,14 @@ interface DeliveryFormViewProps {
   prefillEquipmentCode?: string;
   equipments: Equipment[];
   assignments: Assignment[];
-  canDelete?: boolean;
   onDeliver: (
     payload: DeliveryPayload
   ) =>
-    | Promise<{ ok: boolean; error?: string; queued?: boolean }>
-    | { ok: boolean; error?: string; queued?: boolean };
+    | Promise<{ ok: boolean; error?: string }>
+    | { ok: boolean; error?: string };
   onReturnEquipment: (equipmentId: string, restoreFixed: boolean) => Promise<void> | void;
   onOpenEquipment: (eq: Equipment) => void;
   onEditAssignment: (asg: Assignment) => void;
-  onDeleteAssignmentPrompt: (asg: Assignment) => void;
   onRequestFixedReturn?: (asg: Assignment) => void;
   onExportDeliveryContract?: (asg: Assignment) => Promise<void> | void;
 }
@@ -72,12 +70,10 @@ export const DeliveryFormView: React.FC<DeliveryFormViewProps> = ({
   prefillEquipmentCode = '',
   equipments,
   assignments,
-  canDelete = false,
   onDeliver,
   onReturnEquipment,
   onOpenEquipment,
   onEditAssignment,
-  onDeleteAssignmentPrompt,
   onRequestFixedReturn,
   onExportDeliveryContract,
 }) => {
@@ -123,6 +119,7 @@ export const DeliveryFormView: React.FC<DeliveryFormViewProps> = ({
     text: string;
   } | null>(null);
 
+  const [showExtras, setShowExtras] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
   const [onlyIncomplete, setOnlyIncomplete] = useState(false);
 
@@ -224,6 +221,8 @@ export const DeliveryFormView: React.FC<DeliveryFormViewProps> = ({
   const resetForm = () => {
     setEquipmentCode('');
     setChargerCode('');
+    setShowExtras(false);
+    setReason(mode === 'fixed' ? 'fixed_kit' : 'class_single');
     setBorrowerName('');
     setRa('');
     setClassOrSector('');
@@ -281,13 +280,11 @@ export const DeliveryFormView: React.FC<DeliveryFormViewProps> = ({
           normalizeEquipmentCode(linkedFixedCode) || linkedFixedCode.trim();
         setFeedback({
           type: 'success',
-          text: res.queued
-            ? 'Sem conexão: entrega salva na fila offline.'
-            : mode === 'fixed'
-              ? `Kit Fixo ${displayCode} entregue para ${borrowerName.trim()}.`
-              : reason === 'fixed_broken'
-                ? `Reserva ${displayCode} entregue para ${borrowerName.trim()} e Fixo ${displayFixedCode} enviado para manutenção.`
-                : `Reserva ${displayCode} entregue para ${borrowerName.trim()}.`,
+          text: mode === 'fixed'
+            ? `Kit Fixo ${displayCode} entregue para ${borrowerName.trim()}.`
+            : reason === 'fixed_broken'
+              ? `Reserva ${displayCode} entregue para ${borrowerName.trim()} e Fixo ${displayFixedCode} enviado para manutenção.`
+              : `Reserva ${displayCode} entregue para ${borrowerName.trim()}.`,
         });
         resetForm();
         setIsFormOpen(false);
@@ -325,7 +322,7 @@ export const DeliveryFormView: React.FC<DeliveryFormViewProps> = ({
       .filter((a) => {
         if (onlyIncomplete && getIncompleteTags(a).length === 0) return false;
         if (!searchTerm.trim()) return true;
-        const q = searchTerm.toLowerCase();
+        const q = searchTerm.trim().toLowerCase();
         const eq = equipmentById.get(a.equipmentId);
         return (
           a.borrowerName.toLowerCase().includes(q) ||
@@ -338,12 +335,11 @@ export const DeliveryFormView: React.FC<DeliveryFormViewProps> = ({
       });
   }, [assignments, equipmentById, mode, onlyIncomplete, searchTerm]);
 
-  const availableChromesHint = useMemo(
+  const availableChromes = useMemo(
     () =>
       equipments
         .filter((e) => e.type === 'chromebook' && e.status === 'available')
-        .sort((a, b) => compareEquipmentCodes(a.code, b.code))
-        .slice(0, 8),
+        .sort((a, b) => compareEquipmentCodes(a.code, b.code)),
     [equipments]
   );
 
@@ -352,11 +348,13 @@ export const DeliveryFormView: React.FC<DeliveryFormViewProps> = ({
       {/* Cabeçalho da página */}
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-[#161513] dark:text-[#F3F1EC]">
+          <h1 className="text-3xl font-semibold tracking-tight text-ink">
             {mode === 'fixed' ? 'Kits fixos' : 'Reservas'}
           </h1>
-          <p className="mt-0.5 text-sm tabular-nums text-[#57534E] dark:text-[#9CA3AF]">
-            {activeList.length} {mode === 'fixed' ? 'em uso anual' : 'empréstimo(s) ativo(s)'}
+          <p className="mt-0.5 text-sm tabular-nums text-ink-2">
+            {mode === 'fixed'
+              ? `${activeList.length} ${activeList.length === 1 ? 'kit em uso' : 'kits em uso'}`
+              : `${activeList.length} ${activeList.length === 1 ? 'empréstimo ativo' : 'empréstimos ativos'}`}
           </p>
         </div>
 
@@ -367,8 +365,8 @@ export const DeliveryFormView: React.FC<DeliveryFormViewProps> = ({
           aria-controls="delivery-form-panel"
           className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-lg px-4 text-sm font-medium transition-colors duration-150 active:scale-[0.98] ${
             isFormOpen
-              ? 'border border-[#D3CEC5] bg-white text-[#161513] hover:bg-[#FAF8F4] dark:border-[#2E3746] dark:bg-[#1C222D] dark:text-[#F3F1EC] dark:hover:bg-[#252D3B]'
-              : 'bg-[#0B1F3A] text-white hover:bg-[#163A6B] dark:bg-[#2B7CD3] dark:hover:bg-[#3B8CE3]'
+              ? 'border border-line-strong bg-surface text-ink hover:bg-sunken'
+              : 'bg-inverse text-on-inverse hover:bg-inverse/85'
           }`}
         >
           {isFormOpen ? (
@@ -390,18 +388,18 @@ export const DeliveryFormView: React.FC<DeliveryFormViewProps> = ({
           role={feedback.type === 'error' ? 'alert' : 'status'}
           className={`flex items-start gap-2.5 rounded-xl border px-4 py-3 text-sm ${
             feedback.type === 'success'
-              ? 'border-emerald-200 bg-emerald-50 text-emerald-950 dark:border-emerald-800/70 dark:bg-emerald-950/50 dark:text-emerald-200'
-              : 'border-rose-200 bg-rose-50 text-rose-950 dark:border-rose-800/70 dark:bg-rose-950/50 dark:text-rose-200'
+              ? 'border-line bg-sunken text-ink-2'
+              : 'border-signal/30 bg-signal/5 text-signal'
           }`}
         >
           {feedback.type === 'success' ? (
             <CheckCircle2
-              className="mt-0.5 h-4 w-4 shrink-0 text-emerald-700 dark:text-emerald-400"
+              className="mt-0.5 h-4 w-4 shrink-0 text-ink-2"
               aria-hidden="true"
             />
           ) : (
             <AlertTriangle
-              className="mt-0.5 h-4 w-4 shrink-0 text-rose-700 dark:text-rose-400"
+              className="mt-0.5 h-4 w-4 shrink-0 text-signal"
               aria-hidden="true"
             />
           )}
@@ -414,39 +412,131 @@ export const DeliveryFormView: React.FC<DeliveryFormViewProps> = ({
         <section
           id="delivery-form-panel"
           aria-labelledby="delivery-form-heading"
-          className="rounded-xl border border-[#E4DFD6] bg-white p-5 dark:border-[#242B37] dark:bg-[#151921] sm:p-6"
+          className="rounded-xl border border-line bg-surface p-5 sm:p-6"
         >
-          <div className="mb-5 flex flex-wrap items-center justify-between gap-3 border-b border-[#ECE7DE] pb-4 dark:border-[#242B37]">
+          <div className="mb-5 flex flex-wrap items-center justify-between gap-3 border-b border-line pb-4">
             <h2
               id="delivery-form-heading"
               ref={formHeadingRef}
               tabIndex={-1}
-              className="text-base font-semibold text-[#161513] focus:outline-none dark:text-[#F3F1EC]"
+              className="text-base font-semibold text-ink focus:outline-none"
             >
               {mode === 'fixed' ? 'Entregar kit fixo' : 'Emprestar reserva'}
             </h2>
 
-            {availableChromesHint.length > 0 && (
-              <div className="flex flex-wrap items-center gap-1.5 text-xs">
-                <span className="text-[#57534E] dark:text-[#9CA3AF]">Disponíveis:</span>
-                {availableChromesHint.map((c) => (
-                  <button
-                    key={c.id}
-                    type="button"
-                    onClick={() => setEquipmentCode(c.code)}
-                    className="inline-flex min-h-[34px] items-center justify-center rounded-md border border-[#E4DFD6] bg-[#FAF8F4] px-2 font-mono text-xs font-medium text-[#161513] hover:border-[#005490] hover:bg-white hover:text-[#0B1F3A] dark:border-[#2E3746] dark:bg-[#1C222D] dark:text-[#E5E3DD] dark:hover:border-[#38BDF8] dark:hover:text-white"
-                  >
-                    {c.code}
-                  </button>
-                ))}
-              </div>
-            )}
           </div>
 
           <form onSubmit={handleSubmit} className="space-y-5">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+              <div>
+                <label
+                  htmlFor="delivery-equipment-code"
+                  className="mb-1.5 block text-sm font-medium text-ink"
+                >
+                  Código do Chromebook *
+                </label>
+                <div className="flex gap-2">
+                  <input
+                    id="delivery-equipment-code"
+                    list="delivery-available-codes"
+                    aria-invalid={Boolean(chromeConflict)}
+                    aria-describedby={chromeConflict ? 'delivery-code-warning' : undefined}
+                    name="equipmentCode"
+                    type="text"
+                    required
+                    spellCheck={false}
+                    maxLength={MAX_EQUIPMENT_CODE_LENGTH}
+                    value={equipmentCode}
+                    onChange={(e) => setEquipmentCode(e.target.value)}
+                    placeholder="Ex.: 010"
+                    className="min-h-[44px] min-w-0 w-full rounded-lg border border-line-strong bg-surface px-3 font-mono text-sm font-semibold text-ink placeholder:text-ink-3 focus:border-ink focus:outline-none focus:ring-2 focus:ring-ink/15"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setScannerTarget('chrome')}
+                    aria-label="Ler QR do Chromebook"
+                    className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-lg border border-line-strong bg-surface px-3 text-xs font-medium text-ink-2 hover:bg-sunken"
+                  >
+                    <QrCode className="h-4 w-4" aria-hidden="true" />
+                    QR
+                  </button>
+                </div>
+                <datalist id="delivery-available-codes">
+                  {availableChromes.map((item) => <option key={item.id} value={item.code} />)}
+                </datalist>
+                {chromeConflict && (
+                  <p id="delivery-code-warning" className="mt-1.5 text-xs font-medium text-signal">
+                    Alerta: Chromebook {chromeConflict.eq.code} já está{' '}
+                    {getStatusLabel(chromeConflict.eq.status)}
+                    {chromeConflict.holder ? ` com ${chromeConflict.holder.borrowerName}` : ''}.
+                  </p>
+                )}
+              </div>
+
+              <div>
+                <label
+                  htmlFor="delivery-charger-code"
+                  className="mb-1.5 block text-sm font-medium text-ink"
+                >
+                  Carregador <span className="text-ink-3">(opcional)</span>
+                </label>
+                <div className="flex gap-2">
+                  <input
+                    id="delivery-charger-code"
+                    aria-invalid={Boolean(chargerConflict)}
+                    aria-describedby={chargerConflict ? 'delivery-charger-warning' : undefined}
+                    name="chargerCode"
+                    type="text"
+                    spellCheck={false}
+                    maxLength={MAX_EQUIPMENT_CODE_LENGTH}
+                    value={chargerCode}
+                    onChange={(e) => setChargerCode(e.target.value)}
+                    placeholder="Ex.: 010"
+                    className="min-h-[44px] min-w-0 w-full rounded-lg border border-line-strong bg-surface px-3 font-mono text-sm text-ink placeholder:text-ink-3 focus:border-ink focus:outline-none focus:ring-2 focus:ring-ink/15"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setScannerTarget('charger')}
+                    className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-lg border border-line-strong bg-surface px-3 text-xs font-medium text-ink-2 hover:bg-sunken"
+                    aria-label="Ler QR do carregador"
+                  >
+                    <QrCode className="h-4 w-4" aria-hidden="true" />
+                  </button>
+                </div>
+                {chargerConflict && (
+                  <p id="delivery-charger-warning" className="mt-1.5 text-xs font-medium text-signal">
+                    Carregador {chargerConflict.eq.code} já está em uso
+                    {chargerConflict.holder ? ` (${chargerConflict.holder.borrowerName})` : ''}.
+                  </p>
+                )}
+              </div>
+
+              <div>
+                <label
+                  htmlFor="delivery-borrower-name"
+                  className="mb-1.5 block text-sm font-medium text-ink"
+                >
+                  Nome da pessoa *
+                </label>
+                <input
+                  ref={borrowerInputRef}
+                  id="delivery-borrower-name"
+                  name="borrowerName"
+                  minLength={2}
+                  maxLength={120}
+                  type="text"
+                  required
+                  value={borrowerName}
+                  onChange={(e) => setBorrowerName(e.target.value)}
+                  placeholder="Nome completo"
+                  className="min-h-[44px] w-full rounded-lg border border-line-strong bg-surface px-3 text-sm text-ink placeholder:text-ink-3 focus:border-ink focus:outline-none focus:ring-2 focus:ring-ink/15"
+                />
+              </div>
+            </div>
+
             {mode === 'reserve' && (
               <div className="space-y-3">
-                <span className="block text-xs font-medium text-slate-700 dark:text-slate-300">
+                <span className="block text-sm font-medium text-ink-2">
                   Motivo
                 </span>
                 <div
@@ -466,10 +556,10 @@ export const DeliveryFormView: React.FC<DeliveryFormViewProps> = ({
                       type="button"
                       aria-pressed={reason === val}
                       onClick={() => setReason(val)}
-                      className={`min-h-[44px] rounded-lg border px-3.5 text-left text-xs font-medium transition-colors duration-150 ${
+                      className={`min-h-[44px] rounded-lg border px-3.5 text-left text-sm font-medium transition-colors duration-150 ${
                         reason === val
-                          ? 'border-[#0B1F3A] bg-[#0B1F3A] text-white dark:border-[#2B7CD3] dark:bg-[#2B7CD3]'
-                          : 'border-[#D3CEC5] bg-white text-[#161513] hover:bg-[#FAF8F4] dark:border-[#2E3746] dark:bg-[#1C222D] dark:text-[#E5E3DD] dark:hover:bg-[#252D3B]'
+                          ? 'border-inverse bg-inverse text-on-inverse'
+                          : 'border-line-strong bg-surface text-ink hover:bg-sunken'
                       }`}
                     >
                       {label}
@@ -478,11 +568,11 @@ export const DeliveryFormView: React.FC<DeliveryFormViewProps> = ({
                 </div>
 
                 {reason === 'fixed_broken' && (
-                  <div className="grid grid-cols-1 gap-3 rounded-lg border border-amber-200 bg-amber-50/50 p-3.5 dark:border-amber-800/60 dark:bg-amber-950/30 sm:grid-cols-2">
+                  <div className="grid grid-cols-1 gap-3 rounded-lg border border-line bg-sunken p-3.5 sm:grid-cols-2">
                     <div>
                       <label
                         htmlFor="delivery-fixed-owner"
-                        className="mb-1 block text-xs font-medium text-slate-800 dark:text-slate-200"
+                        className="mb-1 block text-sm font-medium text-ink"
                       >
                         Titular com kit fixo
                       </label>
@@ -492,7 +582,7 @@ export const DeliveryFormView: React.FC<DeliveryFormViewProps> = ({
                         aria-label="Selecionar titular com kit fixo"
                         value={selectedFixedOwnerId}
                         onChange={(e) => handleSelectFixedOwner(e.target.value)}
-                        className="min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-3 text-xs text-slate-900 focus:border-anglo-primary focus:outline-none focus:ring-2 focus:ring-anglo-primary/20 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+                        className="min-h-[44px] w-full rounded-lg border border-line-strong bg-surface px-3 text-xs text-ink focus:border-ink focus:outline-none focus:ring-2 focus:ring-ink/15"
                       >
                         <option value="">Selecionar…</option>
                         {fixedOwners.map((owner) => (
@@ -507,13 +597,14 @@ export const DeliveryFormView: React.FC<DeliveryFormViewProps> = ({
                     <div>
                       <label
                         htmlFor="delivery-linked-fixed-code"
-                        className="mb-1 block text-xs font-medium text-slate-800 dark:text-slate-200"
+                        className="mb-1 block text-sm font-medium text-ink"
                       >
                         Código do fixo com defeito *
                       </label>
                       <div className="flex gap-2">
                         <input
                           id="delivery-linked-fixed-code"
+                          required
                           name="linkedFixedCode"
                           type="text"
                           spellCheck={false}
@@ -521,13 +612,13 @@ export const DeliveryFormView: React.FC<DeliveryFormViewProps> = ({
                           value={linkedFixedCode}
                           onChange={(e) => setLinkedFixedCode(e.target.value)}
                           placeholder="Código do fixo"
-                          className="min-h-[44px] min-w-0 w-full rounded-lg border border-slate-300 bg-white px-3 font-mono text-sm text-slate-900 placeholder:text-slate-400 focus:border-anglo-primary focus:outline-none focus:ring-2 focus:ring-anglo-primary/20 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 dark:placeholder:text-slate-500"
+                          className="min-h-[44px] min-w-0 w-full rounded-lg border border-line-strong bg-surface px-3 font-mono text-sm text-ink placeholder:text-ink-3 focus:border-ink focus:outline-none focus:ring-2 focus:ring-ink/15"
                         />
                         <button
                           type="button"
                           onClick={() => setScannerTarget('linkedFixed')}
-                          className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center gap-1 rounded-lg border border-slate-300 bg-white px-3 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
-                          title="Ler QR do Chromebook fixo"
+                          className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center gap-1 rounded-lg border border-line-strong bg-surface px-3 text-xs font-medium text-ink-2 hover:bg-sunken"
+                          aria-label="Ler QR do Chromebook fixo"
                         >
                           <QrCode className="h-4 w-4" aria-hidden="true" />
                           QR
@@ -542,104 +633,8 @@ export const DeliveryFormView: React.FC<DeliveryFormViewProps> = ({
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
               <div>
                 <label
-                  htmlFor="delivery-equipment-code"
-                  className="mb-1.5 block text-xs font-medium text-slate-800 dark:text-slate-200"
-                >
-                  Código do Chromebook *
-                </label>
-                <div className="flex gap-2">
-                  <input
-                    id="delivery-equipment-code"
-                    name="equipmentCode"
-                    type="text"
-                    required
-                    spellCheck={false}
-                    maxLength={MAX_EQUIPMENT_CODE_LENGTH}
-                    value={equipmentCode}
-                    onChange={(e) => setEquipmentCode(e.target.value)}
-                    placeholder="Ex.: 010"
-                    className="min-h-[44px] min-w-0 w-full rounded-lg border border-slate-300 bg-white px-3 font-mono text-sm font-semibold text-slate-900 placeholder:text-slate-400 focus:border-anglo-primary focus:outline-none focus:ring-2 focus:ring-anglo-primary/20 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 dark:placeholder:text-slate-500"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setScannerTarget('chrome')}
-                    className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
-                  >
-                    <QrCode className="h-4 w-4" aria-hidden="true" />
-                    QR
-                  </button>
-                </div>
-                {chromeConflict && (
-                  <p className="mt-1.5 text-xs font-medium text-rose-700 dark:text-rose-400">
-                    Alerta: Chromebook {chromeConflict.eq.code} já está{' '}
-                    {getStatusLabel(chromeConflict.eq.status)}
-                    {chromeConflict.holder ? ` com ${chromeConflict.holder.borrowerName}` : ''}.
-                  </p>
-                )}
-              </div>
-
-              <div>
-                <label
-                  htmlFor="delivery-charger-code"
-                  className="mb-1.5 block text-xs font-medium text-slate-800 dark:text-slate-200"
-                >
-                  Carregador <span className="text-slate-400 dark:text-slate-500">(opcional)</span>
-                </label>
-                <div className="flex gap-2">
-                  <input
-                    id="delivery-charger-code"
-                    name="chargerCode"
-                    type="text"
-                    spellCheck={false}
-                    maxLength={MAX_EQUIPMENT_CODE_LENGTH}
-                    value={chargerCode}
-                    onChange={(e) => setChargerCode(e.target.value)}
-                    placeholder="Ex.: 010"
-                    className="min-h-[44px] min-w-0 w-full rounded-lg border border-slate-300 bg-white px-3 font-mono text-sm text-slate-900 placeholder:text-slate-400 focus:border-anglo-primary focus:outline-none focus:ring-2 focus:ring-anglo-primary/20 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 dark:placeholder:text-slate-500"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setScannerTarget('charger')}
-                    className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-lg border border-slate-300 bg-white px-3 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
-                    aria-label="Ler QR do carregador"
-                  >
-                    <QrCode className="h-4 w-4" aria-hidden="true" />
-                  </button>
-                </div>
-                {chargerConflict && (
-                  <p className="mt-1.5 text-xs font-medium text-rose-700 dark:text-rose-400">
-                    Carregador {chargerConflict.eq.code} já está em uso
-                    {chargerConflict.holder ? ` (${chargerConflict.holder.borrowerName})` : ''}.
-                  </p>
-                )}
-              </div>
-
-              <div>
-                <label
-                  htmlFor="delivery-borrower-name"
-                  className="mb-1.5 block text-xs font-medium text-slate-800 dark:text-slate-200"
-                >
-                  Nome da pessoa *
-                </label>
-                <input
-                  ref={borrowerInputRef}
-                  id="delivery-borrower-name"
-                  name="borrowerName"
-                  type="text"
-                  required
-                  value={borrowerName}
-                  onChange={(e) => setBorrowerName(e.target.value)}
-                  placeholder="Nome completo"
-                  className="min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-anglo-primary focus:outline-none focus:ring-2 focus:ring-anglo-primary/20 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 dark:placeholder:text-slate-500"
-                />
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-              <div>
-                <label
                   htmlFor="delivery-profile"
-                  className="mb-1.5 block text-xs font-medium text-slate-700 dark:text-slate-300"
+                  className="mb-1.5 block text-sm font-medium text-ink-2"
                 >
                   Perfil
                 </label>
@@ -648,83 +643,106 @@ export const DeliveryFormView: React.FC<DeliveryFormViewProps> = ({
                   name="profile"
                   value={profile}
                   onChange={(e) => setProfile(e.target.value as ProfileType)}
-                  className="min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-900 focus:border-anglo-primary focus:outline-none focus:ring-2 focus:ring-anglo-primary/20 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+                  className="min-h-[44px] w-full rounded-lg border border-line-strong bg-surface px-3 text-sm text-ink focus:border-ink focus:outline-none focus:ring-2 focus:ring-ink/15"
                 >
                   <option value="">Informar depois</option>
                   <option value="student">Aluno</option>
-                  <option value="staff">Funcionário ou professor</option>
+                  <option value="teacher">Professor</option>
+                  <option value="staff">Funcionário</option>
                 </select>
               </div>
 
               <div>
                 <label
                   htmlFor="delivery-ra"
-                  className="mb-1.5 block text-xs font-medium text-slate-700 dark:text-slate-300"
+                  className="mb-1.5 block text-sm font-medium text-ink-2"
                 >
                   RA
                 </label>
                 <input
                   id="delivery-ra"
                   name="ra"
+                  maxLength={40}
                   type="text"
                   spellCheck={false}
                   value={ra}
                   onChange={(e) => setRa(e.target.value)}
                   placeholder="Ex.: 20260142"
-                  className="min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-anglo-primary focus:outline-none focus:ring-2 focus:ring-anglo-primary/20 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 dark:placeholder:text-slate-500"
+                  className="min-h-[44px] w-full rounded-lg border border-line-strong bg-surface px-3 text-sm text-ink placeholder:text-ink-3 focus:border-ink focus:outline-none focus:ring-2 focus:ring-ink/15"
                 />
               </div>
 
               <div>
                 <label
                   htmlFor="delivery-class-sector"
-                  className="mb-1.5 block text-xs font-medium text-slate-700 dark:text-slate-300"
+                  className="mb-1.5 block text-sm font-medium text-ink-2"
                 >
                   Turma ou setor
                 </label>
                 <input
                   id="delivery-class-sector"
                   name="classOrSector"
+                  maxLength={80}
                   type="text"
                   value={classOrSector}
                   onChange={(e) => setClassOrSector(e.target.value)}
                   placeholder="Ex.: 9º Ano B"
-                  className="min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-anglo-primary focus:outline-none focus:ring-2 focus:ring-anglo-primary/20 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 dark:placeholder:text-slate-500"
+                  className="min-h-[44px] w-full rounded-lg border border-line-strong bg-surface px-3 text-sm text-ink placeholder:text-ink-3 focus:border-ink focus:outline-none focus:ring-2 focus:ring-ink/15"
                 />
               </div>
             </div>
 
-            <div>
-              <label
-                htmlFor="delivery-notes"
-                className="mb-1.5 block text-xs font-medium text-slate-700 dark:text-slate-300"
+            <div className="border-y border-line">
+              <button
+                type="button"
+                onClick={() => setShowExtras((open) => !open)}
+                aria-expanded={showExtras}
+                aria-controls="delivery-extra-fields"
+                className="flex min-h-12 w-full items-center justify-between gap-3 text-left text-sm font-medium text-ink"
               >
-                Observações
-              </label>
-              <textarea
-                id="delivery-notes"
-                name="notes"
-                rows={2}
-                value={notes}
-                onChange={(e) => setNotes(e.target.value)}
-                placeholder="Avarias prévias, capa protetora ou detalhes da entrega"
-                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-anglo-primary focus:outline-none focus:ring-2 focus:ring-anglo-primary/20 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 dark:placeholder:text-slate-500"
-              />
-            </div>
+                Foto, assinatura e observações
+                <ChevronDown className={`h-4 w-4 shrink-0 text-ink-3 transition-transform ${showExtras ? 'rotate-180' : ''}`} aria-hidden="true" />
+              </button>
+              {showExtras && (
+                <div id="delivery-extra-fields" className="space-y-4 pb-4">
+                  <div>
+                    <label
+                      htmlFor="delivery-notes"
+                      className="mb-1.5 block text-sm font-medium text-ink-2"
+                    >
+                      Observações
+                    </label>
+                    <textarea
+                      id="delivery-notes"
+                      name="notes"
+                      maxLength={500}
+                      rows={2}
+                      value={notes}
+                      onChange={(e) => setNotes(e.target.value)}
+                      placeholder="Avarias prévias, capa protetora ou detalhes da entrega"
+                      className="w-full rounded-lg border border-line-strong bg-surface px-3 py-2 text-sm text-ink placeholder:text-ink-3 focus:border-ink focus:outline-none focus:ring-2 focus:ring-ink/15"
+                    />
+                  </div>
 
-            <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-              <PhotoCapture value={photoDataUrl} onChange={setPhotoDataUrl} />
-              <SignaturePad value={signatureDataUrl} onChange={setSignatureDataUrl} />
+                  <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+                    <PhotoCapture value={photoDataUrl} onChange={setPhotoDataUrl} />
+                    <SignaturePad value={signatureDataUrl} onChange={setSignatureDataUrl} />
+                  </div>
+                  <p className="text-xs text-ink-2">
+                    A foto registra o estado do equipamento. A assinatura comprova a entrega.
+                  </p>
+                </div>
+              )}
             </div>
 
             {mode === 'fixed' && (
-              <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/60 p-4 dark:border-slate-800 dark:bg-slate-950/50">
+              <div className="space-y-3 rounded-xl border border-line bg-sunken p-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
-                    <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                    <h3 className="text-sm font-semibold text-ink">
                       {FIXED_DELIVERY_CONTRACT.title}
                     </h3>
-                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                    <p className="text-xs text-ink-3">
                       Versão {FIXED_CONTRACT_VERSION}
                     </p>
                   </div>
@@ -733,7 +751,7 @@ export const DeliveryFormView: React.FC<DeliveryFormViewProps> = ({
                     aria-expanded={showFullContract}
                     aria-controls="delivery-full-contract-clauses"
                     onClick={() => setShowFullContract((prev) => !prev)}
-                    className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+                    className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-line bg-surface px-3 text-xs font-medium text-ink-2 hover:bg-sunken"
                   >
                     <FileText className="h-3.5 w-3.5" aria-hidden="true" />
                     {showFullContract
@@ -742,7 +760,7 @@ export const DeliveryFormView: React.FC<DeliveryFormViewProps> = ({
                   </button>
                 </div>
 
-                <ol className="list-decimal space-y-1 pl-4 text-xs leading-relaxed text-slate-600 dark:text-slate-400">
+                <ol className="list-decimal space-y-1 pl-4 text-xs leading-relaxed text-ink-2">
                   {FIXED_DELIVERY_CONTRACT.clauses.map((clause, index) => (
                     <li key={index}>{clause}</li>
                   ))}
@@ -754,9 +772,9 @@ export const DeliveryFormView: React.FC<DeliveryFormViewProps> = ({
                     tabIndex={0}
                     role="region"
                     aria-label="Texto completo das cláusulas do Termo de Comodato"
-                    className="max-h-64 space-y-2.5 overflow-y-auto rounded-lg border border-slate-200 bg-white p-3.5 text-xs leading-relaxed text-slate-700 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300"
+                    className="max-h-64 space-y-2.5 overflow-y-auto rounded-lg border border-line bg-surface p-3.5 text-xs leading-relaxed text-ink-2"
                   >
-                    <p className="font-semibold text-slate-900 dark:text-slate-100">
+                    <p className="font-semibold text-ink">
                       {FIXED_DELIVERY_CONTRACT.subtitle}
                     </p>
                     {FIXED_DELIVERY_CONTRACT.preamble.map((paragraph, idx) => (
@@ -764,7 +782,7 @@ export const DeliveryFormView: React.FC<DeliveryFormViewProps> = ({
                     ))}
                     {FIXED_DELIVERY_CONTRACT.sections.map((section) => (
                       <div key={section.heading} className="space-y-1">
-                        <h4 className="font-semibold text-slate-900 dark:text-slate-100">
+                        <h4 className="font-semibold text-ink">
                           {section.heading}
                         </h4>
                         {section.items.map((item, idx) => (
@@ -777,7 +795,7 @@ export const DeliveryFormView: React.FC<DeliveryFormViewProps> = ({
 
                 <label
                   htmlFor="delivery-contract-accepted"
-                  className="flex min-h-[44px] cursor-pointer items-center gap-3 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                  className="flex min-h-[44px] cursor-pointer items-center gap-3 rounded-lg border border-line bg-surface px-3 py-2 text-xs font-medium text-ink"
                 >
                   <input
                     ref={contractCheckboxRef}
@@ -788,7 +806,7 @@ export const DeliveryFormView: React.FC<DeliveryFormViewProps> = ({
                       setDeliveryContractAccepted(e.target.checked);
                       if (e.target.checked) setContractError(null);
                     }}
-                    className="h-4 w-4 shrink-0 rounded border-slate-400 text-anglo-navy"
+                    className="h-4 w-4 shrink-0 rounded border-line-strong text-ink"
                   />
                   <span>
                     Li e concordo com o Termo de Comodato do Chromebook Fixo (Cláusulas 1 a 7).
@@ -796,25 +814,25 @@ export const DeliveryFormView: React.FC<DeliveryFormViewProps> = ({
                 </label>
 
                 {contractError && (
-                  <p role="alert" className="text-xs font-medium text-rose-700 dark:text-rose-400">
+                  <p role="alert" className="text-xs font-medium text-signal">
                     {contractError}
                   </p>
                 )}
               </div>
             )}
 
-            <div className="flex flex-wrap items-center justify-end gap-2 border-t border-[#ECE7DE] pt-4 dark:border-[#242B37]">
+            <div className="flex flex-wrap items-center justify-end gap-2 border-t border-line pt-4">
               <button
                 type="button"
                 onClick={() => setIsFormOpen(false)}
-                className="inline-flex min-h-[44px] items-center justify-center rounded-lg border border-[#D3CEC5] bg-white px-4 text-sm font-medium text-[#161513] hover:bg-[#FAF8F4] dark:border-[#2E3746] dark:bg-[#1C222D] dark:text-[#E5E3DD] dark:hover:bg-[#252D3B]"
+                className="inline-flex min-h-[44px] items-center justify-center rounded-lg border border-line-strong bg-surface px-4 text-sm font-medium text-ink hover:bg-sunken"
               >
                 Cancelar
               </button>
               <button
                 type="submit"
                 disabled={submitting || Boolean(chromeConflict) || Boolean(chargerConflict)}
-                className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-[#0B1F3A] px-5 text-sm font-medium text-white transition-colors duration-150 hover:bg-[#163A6B] active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 dark:bg-[#2B7CD3] dark:hover:bg-[#3B8CE3]"
+                className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-inverse px-5 text-sm font-medium text-on-inverse transition-colors duration-150 hover:bg-inverse/85 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {submitting
                   ? 'Salvando…'
@@ -827,11 +845,12 @@ export const DeliveryFormView: React.FC<DeliveryFormViewProps> = ({
         </section>
       )}
 
-      {/* Barra de busca e filtro */}
+      {!isFormOpen && (
+        <section aria-label={mode === 'fixed' ? 'Kits em uso' : 'Empréstimos ativos'} className="space-y-4">
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <div className="relative w-full sm:max-w-sm">
           <Search
-            className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#78716C] dark:text-[#6B7280]"
+            className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-3"
             aria-hidden="true"
           />
           <input
@@ -842,14 +861,14 @@ export const DeliveryFormView: React.FC<DeliveryFormViewProps> = ({
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
             placeholder="Buscar nome, RA, turma ou código…"
-            className="min-h-[44px] w-full rounded-lg border border-[#D3CEC5] bg-white pl-9 pr-9 text-sm text-[#161513] placeholder:text-[#78716C] focus:border-[#005490] focus:outline-none focus:ring-2 focus:ring-[#005490]/20 dark:border-[#2E3746] dark:bg-[#151921] dark:text-[#F3F1EC] dark:placeholder:text-[#6B7280] dark:focus:border-[#38BDF8] dark:focus:ring-[#38BDF8]/20"
+            className="min-h-[44px] w-full rounded-lg border border-line-strong bg-surface pl-9 pr-9 text-sm text-ink placeholder:text-ink-3 focus:border-ink focus:outline-none focus:ring-2 focus:ring-[#005490]/20"
           />
           {searchTerm && (
             <button
               type="button"
               onClick={() => setSearchTerm('')}
               aria-label="Limpar busca"
-              className="absolute right-1 top-1/2 inline-flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-md text-[#78716C] hover:bg-[#EDEAE3] hover:text-[#161513] dark:text-[#9CA3AF] dark:hover:bg-[#1C222D] dark:hover:text-[#F3F1EC]"
+              className="absolute right-1 top-1/2 inline-flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-md text-ink-3 hover:bg-line hover:text-ink"
             >
               <X className="h-3.5 w-3.5" aria-hidden="true" />
             </button>
@@ -862,8 +881,8 @@ export const DeliveryFormView: React.FC<DeliveryFormViewProps> = ({
           onClick={() => setOnlyIncomplete((v) => !v)}
           className={`inline-flex min-h-[44px] items-center justify-center rounded-lg border px-3.5 text-xs font-medium transition-colors duration-150 ${
             onlyIncomplete
-              ? 'border-amber-300 bg-amber-50 text-amber-900 dark:border-amber-500/40 dark:bg-amber-500/15 dark:text-amber-300'
-              : 'border-[#D3CEC5] bg-white text-[#161513] hover:bg-[#FAF8F4] dark:border-[#2E3746] dark:bg-[#1C222D] dark:text-[#E5E3DD] dark:hover:bg-[#252D3B]'
+              ? 'border-inverse bg-inverse text-on-inverse'
+              : 'border-line-strong bg-surface text-ink hover:bg-sunken'
           }`}
         >
           Só cadastros pendentes
@@ -872,8 +891,10 @@ export const DeliveryFormView: React.FC<DeliveryFormViewProps> = ({
 
       {/* Lista em linhas */}
       {activeList.length === 0 ? (
-        <div className="rounded-xl border border-[#E4DFD6] bg-white py-10 text-center text-sm text-[#57534E] dark:border-[#242B37] dark:bg-[#151921] dark:text-[#9CA3AF]">
-          <p>Nenhum registro encontrado.</p>
+        <div className="rounded-xl border border-line bg-surface py-10 text-center text-sm text-ink-2">
+          <p>{searchTerm.trim() || onlyIncomplete
+            ? 'Nenhum registro corresponde aos filtros.'
+            : mode === 'fixed' ? 'Nenhum kit fixo em uso.' : 'Nenhum empréstimo ativo.'}</p>
           {(searchTerm.trim() || onlyIncomplete) && (
             <button
               type="button"
@@ -881,14 +902,14 @@ export const DeliveryFormView: React.FC<DeliveryFormViewProps> = ({
                 setSearchTerm('');
                 setOnlyIncomplete(false);
               }}
-              className="mt-3 inline-flex min-h-[44px] items-center rounded-lg border border-[#D3CEC5] bg-white px-3.5 text-xs font-medium text-[#161513] hover:bg-[#FAF8F4] dark:border-[#2E3746] dark:bg-[#1C222D] dark:text-[#E5E3DD] dark:hover:bg-[#252D3B]"
+              className="mt-3 inline-flex min-h-[44px] items-center rounded-lg border border-line-strong bg-surface px-3.5 text-xs font-medium text-ink hover:bg-sunken"
             >
               Limpar filtros
             </button>
           )}
         </div>
       ) : (
-        <div className="divide-y divide-[#ECE7DE] overflow-hidden rounded-xl border border-[#E4DFD6] bg-white dark:divide-[#242B37] dark:border-[#242B37] dark:bg-[#151921]">
+        <div className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-surface">
           {activeList.map((asg) => {
             const eq = equipmentById.get(asg.equipmentId);
             const linkedFixedEq = asg.linkedFixedEquipmentId
@@ -902,22 +923,22 @@ export const DeliveryFormView: React.FC<DeliveryFormViewProps> = ({
             return (
               <div
                 key={asg.id}
-                className="flex flex-col gap-3 px-4 py-3.5 transition-colors duration-150 hover:bg-[#FAF8F4] dark:hover:bg-[#1C222D]/60 lg:flex-row lg:items-center lg:justify-between"
+                className="flex flex-col gap-3 px-4 py-3.5 transition-colors duration-150 hover:bg-sunken lg:flex-row lg:items-center lg:justify-between"
               >
                 <div className="min-w-0 space-y-1">
                   <div className="flex flex-wrap items-center gap-2">
                     <button
                       type="button"
                       onClick={() => eq && onOpenEquipment(eq)}
-                      className="inline-flex min-h-[32px] items-center rounded-md border border-[#E4DFD6] bg-[#FAF8F4] px-2 font-mono text-xs font-semibold text-[#0B1F3A] hover:bg-[#EDEAE3] dark:border-[#2E3746] dark:bg-[#1C222D] dark:text-[#7DD3FC] dark:hover:bg-[#252D3B]"
+                      className="inline-flex min-h-[44px] items-center rounded-md border border-line bg-sunken px-2 font-mono text-xs font-semibold text-ink hover:bg-line"
                     >
                       {extractEquipmentCode(asg.equipmentId)}
                     </button>
-                    <h3 className="text-sm font-semibold text-[#161513] dark:text-[#F3F1EC]">
+                    <h3 className="text-sm font-semibold text-ink">
                       {asg.borrowerName}
                     </h3>
                     {asg.chargerId && (
-                      <span className="font-mono text-xs text-[#57534E] dark:text-[#9CA3AF]">
+                      <span className="font-mono text-xs text-ink-2">
                         Carregador {extractEquipmentCode(asg.chargerId)}
                       </span>
                     )}
@@ -931,13 +952,13 @@ export const DeliveryFormView: React.FC<DeliveryFormViewProps> = ({
                       </span>
                     )}
                     {mode === 'reserve' && (
-                      <span className="text-xs text-[#57534E] dark:text-[#9CA3AF]">
+                      <span className="text-xs text-ink-2">
                         {getReasonLabel(asg.reason)}
                       </span>
                     )}
                   </div>
 
-                  <p className="text-xs tabular-nums text-[#57534E] dark:text-[#9CA3AF]">
+                  <p className="text-xs tabular-nums text-ink-2">
                     {getProfileLabel(asg.profile)}
                     {asg.ra ? `, RA ${asg.ra}` : ''}
                     {asg.classOrSector ? `, ${asg.classOrSector}` : ''} —{' '}
@@ -945,12 +966,12 @@ export const DeliveryFormView: React.FC<DeliveryFormViewProps> = ({
                   </p>
 
                   {linkedFixedEq && (
-                    <p className="text-xs font-medium text-rose-700 dark:text-rose-400">
+                    <p className="text-xs font-medium text-signal">
                       Substituindo fixo {linkedFixedEq.code} (em manutenção)
                     </p>
                   )}
                   {linkedReserveEq && (
-                    <p className="text-xs font-medium text-amber-800 dark:text-amber-300">
+                    <p className="text-xs font-medium text-ink-2">
                       Usando reserva {linkedReserveEq.code} durante manutenção
                     </p>
                   )}
@@ -964,7 +985,7 @@ export const DeliveryFormView: React.FC<DeliveryFormViewProps> = ({
                       type="button"
                       disabled={exportingPdfId === asg.id}
                       onClick={() => void handleExportDeliveryClick(asg)}
-                      className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-[#D3CEC5] bg-white px-3 text-xs font-medium text-[#161513] hover:bg-[#FAF8F4] disabled:opacity-50 dark:border-[#2E3746] dark:bg-[#1C222D] dark:text-[#E5E3DD] dark:hover:bg-[#252D3B]"
+                      className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-line-strong bg-surface px-3 text-xs font-medium text-ink hover:bg-sunken disabled:opacity-50"
                     >
                       <FileText className="h-3.5 w-3.5" aria-hidden="true" />
                       {exportingPdfId === asg.id ? 'Gerando…' : 'Termo PDF'}
@@ -974,7 +995,7 @@ export const DeliveryFormView: React.FC<DeliveryFormViewProps> = ({
                   <button
                     type="button"
                     onClick={() => onEditAssignment(asg)}
-                    className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-[#D3CEC5] bg-white px-3 text-xs font-medium text-[#161513] hover:bg-[#FAF8F4] dark:border-[#2E3746] dark:bg-[#1C222D] dark:text-[#E5E3DD] dark:hover:bg-[#252D3B]"
+                    className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-line-strong bg-surface px-3 text-xs font-medium text-ink hover:bg-sunken"
                   >
                     <Edit3 className="h-3.5 w-3.5" aria-hidden="true" />
                     Editar
@@ -985,7 +1006,7 @@ export const DeliveryFormView: React.FC<DeliveryFormViewProps> = ({
                       type="button"
                       disabled={returningId !== null}
                       onClick={() => void handleReturnClick(asg.equipmentId, true)}
-                      className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-[#0B1F3A] px-3 text-xs font-medium text-white hover:bg-[#163A6B] disabled:opacity-50 dark:bg-[#2B7CD3] dark:hover:bg-[#3B8CE3]"
+                      className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg bg-inverse px-3 text-xs font-medium text-on-inverse hover:bg-inverse/85 disabled:opacity-50"
                     >
                       <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
                       Restaurar fixo
@@ -995,7 +1016,7 @@ export const DeliveryFormView: React.FC<DeliveryFormViewProps> = ({
                       type="button"
                       disabled={returningId !== null}
                       onClick={() => void handleReturnClick(linkedReserveEq.id, true)}
-                      className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-[#0B1F3A] px-3 text-xs font-medium text-white hover:bg-[#163A6B] disabled:opacity-50 dark:bg-[#2B7CD3] dark:hover:bg-[#3B8CE3]"
+                      className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg bg-inverse px-3 text-xs font-medium text-on-inverse hover:bg-inverse/85 disabled:opacity-50"
                     >
                       <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
                       Restaurar fixo
@@ -1011,28 +1032,21 @@ export const DeliveryFormView: React.FC<DeliveryFormViewProps> = ({
                           void handleReturnClick(asg.equipmentId, false);
                         }
                       }}
-                      className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-teal-200 bg-teal-50/90 px-3 text-xs font-medium text-teal-900 hover:bg-teal-100 disabled:opacity-50 dark:border-teal-500/30 dark:bg-teal-500/15 dark:text-teal-300 dark:hover:bg-teal-500/25"
+                      className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-line bg-sunken px-3 text-xs font-medium text-ink-2 hover:bg-sunken disabled:opacity-50"
                     >
                       <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
                       Devolver
                     </button>
                   )}
 
-                  {canDelete && (
-                    <button
-                      type="button"
-                      aria-label={`Excluir registro de ${asg.borrowerName}`}
-                      onClick={() => onDeleteAssignmentPrompt(asg)}
-                      className="inline-flex min-h-[40px] min-w-[40px] items-center justify-center rounded-lg border border-[#E4DFD6] bg-white text-[#78716C] hover:border-rose-200 hover:bg-rose-50 hover:text-rose-700 dark:border-[#2E3746] dark:bg-[#1C222D] dark:text-[#6B7280] dark:hover:border-rose-500/40 dark:hover:bg-rose-500/15 dark:hover:text-rose-300"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                    </button>
-                  )}
                 </div>
               </div>
             );
           })}
         </div>
+      )}
+
+        </section>
       )}
 
       <QrScannerModal

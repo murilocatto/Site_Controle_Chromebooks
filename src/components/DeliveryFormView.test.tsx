@@ -129,7 +129,6 @@ describe('DeliveryFormView', () => {
         onReturnEquipment={vi.fn()}
         onOpenEquipment={vi.fn()}
         onEditAssignment={vi.fn()}
-        onDeleteAssignmentPrompt={vi.fn()}
       />
     );
 
@@ -208,7 +207,6 @@ describe('DeliveryFormView', () => {
         onReturnEquipment={vi.fn()}
         onOpenEquipment={vi.fn()}
         onEditAssignment={vi.fn()}
-        onDeleteAssignmentPrompt={vi.fn()}
       />
     );
 
@@ -252,40 +250,6 @@ describe('DeliveryFormView', () => {
     );
   });
 
-  it('hides delete button for operators (canDelete=false) and shows it for admins (canDelete=true)', () => {
-    const { rerender } = render(
-      <DeliveryFormView
-        mode="reserve"
-        equipments={sampleEquipments}
-        assignments={sampleAssignments}
-        canDelete={false}
-        onDeliver={vi.fn()}
-        onReturnEquipment={vi.fn()}
-        onOpenEquipment={vi.fn()}
-        onEditAssignment={vi.fn()}
-        onDeleteAssignmentPrompt={vi.fn()}
-      />
-    );
-
-    expect(screen.queryByRole('button', { name: /excluir registro/i })).not.toBeInTheDocument();
-
-    rerender(
-      <DeliveryFormView
-        mode="reserve"
-        equipments={sampleEquipments}
-        assignments={sampleAssignments}
-        canDelete={true}
-        onDeliver={vi.fn()}
-        onReturnEquipment={vi.fn()}
-        onOpenEquipment={vi.fn()}
-        onEditAssignment={vi.fn()}
-        onDeleteAssignmentPrompt={vi.fn()}
-      />
-    );
-
-    expect(screen.getByRole('button', { name: /excluir registro/i })).toBeInTheDocument();
-  });
-
   it('displays error and keeps form open with inputs intact when async onDeliver returns ok:false', async () => {
     const user = userEvent.setup();
     const onDeliver = vi.fn().mockResolvedValue({
@@ -302,7 +266,6 @@ describe('DeliveryFormView', () => {
         onReturnEquipment={vi.fn()}
         onOpenEquipment={vi.fn()}
         onEditAssignment={vi.fn()}
-        onDeleteAssignmentPrompt={vi.fn()}
       />
     );
 
@@ -345,7 +308,6 @@ describe('DeliveryFormView', () => {
         onReturnEquipment={onReturnEquipment}
         onOpenEquipment={vi.fn()}
         onEditAssignment={vi.fn()}
-        onDeleteAssignmentPrompt={vi.fn()}
         onRequestFixedReturn={onRequestFixedReturn}
       />
     );

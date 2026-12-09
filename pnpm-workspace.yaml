@@ -3,3 +3,8 @@ allowBuilds:
   core-js: false
 minimumReleaseAgeExclude:
   - write-excel-file@4.1.8
+  - glob@14.0.9
+overrides:
+  "archiver-node@8>minimatch": 11.0.10
+  "readdir-glob@3>minimatch": 11.0.10
+  "workbox-build@7>glob": 14.0.9
