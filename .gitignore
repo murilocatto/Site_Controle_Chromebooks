@@ -4,6 +4,7 @@ node_modules/
 
 # Build and caches
 dist/
+dist-server/
 build/
 .vite/
 .cache/
@@ -15,6 +16,7 @@ test-results/
 playwright-report/
 blob-report/
 playwright/.cache/
+.impeccable/
 
 # Environment and secrets
 .env

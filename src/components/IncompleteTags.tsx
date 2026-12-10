@@ -1,5 +1,4 @@
 import React from 'react';
-import { AlertCircle } from 'lucide-react';
 import { IncompleteTag } from '../types';
 
 interface IncompleteTagsProps {
@@ -14,9 +13,8 @@ export const IncompleteTags: React.FC<IncompleteTagsProps> = ({ tags }) => {
       {tags.map((tag) => (
         <span
           key={tag}
-          className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-800"
+          className="inline-flex items-center rounded-md bg-sunken px-2 py-0.5 text-[11px] font-medium text-ink ring-1 ring-inset ring-line/80"
         >
-          <AlertCircle className="h-3 w-3" />
           {tag}
         </span>
       ))}

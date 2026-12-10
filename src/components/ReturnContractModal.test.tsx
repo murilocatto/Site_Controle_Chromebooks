@@ -244,6 +244,26 @@ describe('ReturnContractModal', () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
+  it('confirms a saved return without offering a PDF when the updated record is unavailable', async () => {
+    const user = userEvent.setup();
+    render(
+      <ReturnContractModal
+        assignment={sampleAssignment}
+        equipments={sampleEquipments}
+        onClose={vi.fn()}
+        onConfirmReturn={vi.fn().mockResolvedValue({ ok: true })}
+        onDownloadReturnPdf={vi.fn()}
+      />
+    );
+
+    await user.click(screen.getByLabelText(/confirmo o termo de devolução e a conferência/i));
+    await user.click(screen.getByRole('button', { name: /confirmar devolução e salvar termo/i }));
+
+    expect(await screen.findByRole('status')).toHaveTextContent(/abra a ficha do equipamento/i);
+    expect(screen.queryByRole('button', { name: /baixar pdf do termo/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /confirmar devolução/i })).not.toBeInTheDocument();
+  });
+
   it('displays error cleanly without closing when onConfirmReturn returns ok:false', async () => {
     const user = userEvent.setup();
     const onClose = vi.fn();

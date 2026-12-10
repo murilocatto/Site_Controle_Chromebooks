@@ -4,13 +4,16 @@ import userEvent from '@testing-library/user-event';
 import type { Assignment, Equipment } from '../types';
 import { DashboardHome } from './DashboardHome';
 
-const baseKpis = {
-  availableChromes: 10,
-  fixedInUse: 5,
-  reserveInUse: 2,
-  maintenance: 1,
-  totalChromes: 18,
-  totalChargers: 10,
+const props = {
+  available: 10,
+  equipments: [],
+  assignments: [],
+  history: [],
+  onBorrow: vi.fn(),
+  onReports: vi.fn(),
+  onOpenEquipment: vi.fn(),
+  onFixedReturn: vi.fn(),
+  onReturn: vi.fn().mockResolvedValue(true),
 };
 
 const overdueEquipment: Equipment = {
@@ -44,31 +47,16 @@ const todayEquipment: Equipment = {
 };
 
 describe('DashboardHome', () => {
-  it('renders clean action card labels without Botão 1/2/3 prefixes and hides overdue alert when none exist', () => {
-    const { container } = render(
-      <DashboardHome
-        kpis={baseKpis}
-        equipments={[]}
-        assignments={[]}
-        onNavigate={vi.fn()}
-        onReturnReserveAndRestoreFixed={vi.fn()}
-        onOpenEquipment={vi.fn()}
-        onDeleteAssignmentPrompt={vi.fn()}
-      />
-    );
-
-    const text = container.textContent ?? '';
-    expect(text).not.toMatch(/Botão\s*[123]/i);
-    expect(screen.getByText('Kits Anuais / Fixos')).toBeInTheDocument();
-    expect(screen.getByText('Balcão Rápido')).toBeInTheDocument();
-    expect(screen.getByText('Inventário')).toBeInTheDocument();
-    expect(screen.getByText('Relatórios Oficiais')).toBeInTheDocument();
-    expect(
-      screen.queryByRole('region', { name: 'Empréstimos Reserva em Atraso' })
-    ).not.toBeInTheDocument();
+  it('opens a loan directly and explains an empty returns list', async () => {
+    const user = userEvent.setup();
+    render(<DashboardHome {...props} />);
+    await user.click(screen.getByRole('button', { name: 'Emprestar' }));
+    expect(props.onBorrow).toHaveBeenCalledOnce();
+    await user.click(screen.getByRole('button', { name: 'Devolver' }));
+    expect(screen.getByText('Nenhum Chromebook para devolver.')).toBeInTheDocument();
   });
 
-  it('lists yesterday active reserve as 1 dia(s) em atraso while excluding same-day reserve', async () => {
+  it('flags overnight daily loans and confirms the selected student return', async () => {
     const user = userEvent.setup();
     const now = new Date();
     const yesterdayLocal = new Date(
@@ -79,14 +67,7 @@ describe('DashboardHome', () => {
       30,
       0
     );
-    const todayLocal = new Date(
-      now.getFullYear(),
-      now.getMonth(),
-      now.getDate(),
-      8,
-      15,
-      0
-    );
+    const todayLocal = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 8, 15, 0);
 
     const overdueAssignment: Assignment = {
       id: 'asg-overdue',
@@ -130,39 +111,24 @@ describe('DashboardHome', () => {
       deliveredBy: 'ti@anglo.com',
     };
 
-    const onOpenEquipment = vi.fn();
-    const onReturnReserveAndRestoreFixed = vi.fn().mockResolvedValue(undefined);
-
     render(
       <DashboardHome
-        kpis={baseKpis}
+        {...props}
         equipments={[overdueEquipment, todayEquipment]}
         assignments={[overdueAssignment, sameDayAssignment]}
-        onNavigate={vi.fn()}
-        onReturnReserveAndRestoreFixed={onReturnReserveAndRestoreFixed}
-        onOpenEquipment={onOpenEquipment}
-        onDeleteAssignmentPrompt={vi.fn()}
       />
     );
-
-    const overdueRegion = screen.getByRole('region', {
-      name: 'Empréstimos Reserva em Atraso',
-    });
-    expect(within(overdueRegion).getByText('Pedro Henrique')).toBeInTheDocument();
-    expect(within(overdueRegion).getByText('NXH8YAL010')).toBeInTheDocument();
-    expect(within(overdueRegion).getByText('1 dia(s) em atraso')).toBeInTheDocument();
-    expect(within(overdueRegion).queryByText('Mariana Souza')).not.toBeInTheDocument();
-    expect(within(overdueRegion).queryByText('5CD2410KLM')).not.toBeInTheDocument();
-
-    await user.click(within(overdueRegion).getByRole('button', { name: 'Abrir Ficha' }));
-    expect(onOpenEquipment).toHaveBeenCalledWith(overdueEquipment);
-
-    await user.click(
-      within(overdueRegion).getByRole('button', { name: 'Registrar Devolução' })
+    await user.click(screen.getByRole('button', { name: 'Devolver' }));
+    const dialog = within(screen.getByRole('dialog'));
+    expect(dialog.getByRole('button', { name: /Pedro Henrique/ })).toHaveTextContent('Em atraso');
+    expect(dialog.getByRole('button', { name: /Mariana Souza/ })).not.toHaveTextContent(
+      'Em atraso'
     );
-    expect(onReturnReserveAndRestoreFixed).toHaveBeenCalledWith(
-      'CB-NXH8YAL010',
-      false
-    );
+    await user.type(dialog.getByRole('textbox'), '554433');
+    expect(dialog.queryByRole('button', { name: /Mariana Souza/ })).not.toBeInTheDocument();
+    await user.click(dialog.getByRole('button', { name: /Pedro Henrique/ }));
+    expect(props.onReturn).not.toHaveBeenCalled();
+    await user.click(dialog.getByRole('button', { name: 'Confirmar devolução' }));
+    expect(props.onReturn).toHaveBeenCalledWith(overdueEquipment.id, false);
   });
 });

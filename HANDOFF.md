@@ -1,21 +1,25 @@
+# HANDOFF — Anglo ChromeControl 3.0
+
+- **Fork:** `vhonorato02/Site_Controle_Chromebooks` · **upstream:** `murilocatto/Site_Controle_Chromebooks`
+- **PR:** https://github.com/murilocatto/Site_Controle_Chromebooks/pull/8 (`refactor/v2-direct-ux-darkmode` → `main`)
+- **Atualizado:** 09/12/2026
+
+## Decisões do dono do projeto
+1. Sem tela de login.
+2. Interface em preto e branco, Geist, temas claro/sistema/escuro.
+3. A tarefa principal é emprestar ou devolver um Chromebook: os dois botões abrem o Balcão.
+4. Banco de dados de verdade: nada de IndexedDB, seed, fila offline ou backup local (ADR 0003).
+
 ## Estado
-Versao `v1.0.0` (Fatias 1 a 5 completas) validada em todos os 7 gates (`lint`, `typecheck`, 100/100 Vitest, 4/4 Playwright E2E em `1280x720` e `390x844`, `build`, `pnpm audit --audit-level=high` = 0 e `gitleaks` = 0), com `reviewer` PASS e `security-auditor` PASS em todas as fatias e 2 rodadas de `design-critic` concluidas com todos os 5 ajustes finos aplicados apos a Rodada 2. Banco Supabase do usuario sincronizado com as migrations `0001`, `0002` e `0003`.
+- Servidor do balcão (`server/`) com API `/api/workspace` validada por zod e conta de operador no Supabase.
+- Migrations 0001–0011 com rollback; 0010 exige MFA de admin e 0011 serializa repetições de entrega.
+- Verificado em 09/12: `pnpm typecheck`, `pnpm lint`, `pnpm test` (129 testes), `pnpm build`, `pnpm audit` e `pnpm test:e2e` (4/4, desktop e mobile, com empréstimo e devolução vistos de outro navegador).
 
-## Feito nesta sessao
-- Concluidas e commitadas na branch `refactor/v1` as Fatias 2 (Inventario `001..500` + QR), 3 (Entregas, devolucoes, manutencao, Storage privado 60s e LGPD), 4 (Relatorios seguros com `write-excel-file/browser` + `jspdf@4.2.1`, 0 CVEs High/Critical) e 5 (Fila offline IndexedDB `sync_queue`, limpeza no logout, modal explicito de conflitos `SyncConflictModal`, testes adversariais e docs `README.md`, `docs/SECURITY.md`, `CHANGELOG.md`).
-- Aplicados todos os ajustes finais de acessibilidade, contraste WCAG AA (`bg-emerald-700`, `text-slate-600`, `placeholder:text-slate-500`), alvos de toque `>= 44px`, layout assimetrico em `ReportsView.tsx`, banner de erro remoto com botao de recarga, foco em modais e remocao de `backdrop-blur-sm`.
+## Não verificado
+- Conexão com um projeto Supabase real (os testes usam fixture da API).
+- Migrations 0009–0011 aplicadas no Supabase remoto.
 
-## Proximo passo
-1. Com ok do usuario (Regra 6, limite de 2 rodadas do `design-critic`), commitar Fatia 5 na `refactor/v1`, fazer merge para `main` e criar a tag `v1.0.0` (deploy no Cloudflare Pages somente apos ok explicito).
-2. Abrir chat novo + branch nova para as customizacoes de produto solicitadas pelo usuario a partir da base estavel `v1.0.0`.
-
-## Decisoes pendentes
-- Confirmacao do usuario para fechar merge `refactor/v1 -> main` + tag `v1.0.0` e encerrar Fase 9.
-- Lista de mudancas no site desejadas pelo usuario para o proximo chat/branch.
-
-## Riscos e dividas conhecidas
-- Tag historica `v0.1.0-legacy` no Git contem a antiga senha hardcoded; manter repositorio privado ou reescrever historico antes de compartilhar externamente.
-- 4 avisos `moderate` em devDependencies (`workbox-build`/`archiver-node`); 0 High/Critical.
-
-## Como rodar
-`pnpm install --frozen-lockfile && pnpm dev` (somente `127.0.0.1:5173`)
+## Próximos passos (dependem do dono)
+1. Aplicar as migrations 0009–0011 no Supabase e criar a conta `operator` do balcão.
+2. Preencher o `.env` na estação e rodar `pnpm build && pnpm start`.
+3. Merge do PR #8; depois, apagar a fork.

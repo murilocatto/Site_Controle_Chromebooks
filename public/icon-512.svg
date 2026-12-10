@@ -1,14 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
-  <defs>
-    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#0F294A"/>
-      <stop offset="100%" stop-color="#163A6B"/>
-    </linearGradient>
-  </defs>
-  <rect width="512" height="512" rx="96" fill="url(#bg)"/>
-  <rect x="90" y="120" width="332" height="214" rx="24" fill="none" stroke="#FFFFFF" stroke-width="24"/>
-  <path d="M58 366h396" stroke="#C8102E" stroke-width="28" stroke-linecap="round"/>
-  <circle cx="256" cy="227" r="48" fill="#C8102E"/>
-  <path d="M234 227l16 16 32-32" fill="none" stroke="#FFFFFF" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
-  <text x="256" y="446" font-family="system-ui,sans-serif" font-size="46" font-weight="800" fill="#FFFFFF" text-anchor="middle" letter-spacing="2">ANGLO TI</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" fill="#0A0A0A"/>
+  <rect x="136" y="160" width="240" height="156" rx="14" fill="none" stroke="#FFFFFF" stroke-width="20"/>
+  <path d="M100 356h312" stroke="#FFFFFF" stroke-width="20" stroke-linecap="round"/>
 </svg>

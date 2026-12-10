@@ -129,20 +129,19 @@ describe('DeliveryFormView', () => {
         onReturnEquipment={vi.fn()}
         onOpenEquipment={vi.fn()}
         onEditAssignment={vi.fn()}
-        onDeleteAssignmentPrompt={vi.fn()}
       />
     );
 
-    const toggleBtn = screen.getByRole('button', { name: /nova entrega: kit fixo/i });
+    const toggleBtn = screen.getByRole('button', { name: /nova entrega/i });
     expect(toggleBtn).toHaveAttribute('aria-expanded', 'false');
     expect(
-      screen.queryByRole('heading', { name: 'Nova Entrega: Kit Fixo (Aluno / Funcionário)' })
+      screen.queryByRole('heading', { name: 'Entregar kit fixo' })
     ).not.toBeInTheDocument();
 
     await user.click(toggleBtn);
     expect(toggleBtn).toHaveAttribute('aria-expanded', 'true');
     const heading = screen.getByRole('heading', {
-      name: 'Nova Entrega: Kit Fixo (Aluno / Funcionário)',
+      name: 'Entregar kit fixo',
     });
     expect(heading).toBeInTheDocument();
     expect(document.activeElement).toBe(heading);
@@ -161,7 +160,7 @@ describe('DeliveryFormView', () => {
     expect(screen.getByText('7. FORO E FORMALIZAÇÃO')).toBeInTheDocument();
 
     // Blocks submit until contract acceptance checkbox is checked
-    await user.click(screen.getByRole('button', { name: /registrar entrega de kit fixo/i }));
+    await user.click(screen.getByRole('button', { name: /registrar entrega/i }));
     expect(screen.getByRole('alert')).toHaveTextContent(
       'Confirme a ciência do Termo de Entrega para registrar o Kit Fixo.'
     );
@@ -172,7 +171,7 @@ describe('DeliveryFormView', () => {
         /li e concordo com o termo de comodato do chromebook fixo \(cláusulas 1 a 7\)/i
       )
     );
-    await user.click(screen.getByRole('button', { name: /registrar entrega de kit fixo/i }));
+    await user.click(screen.getByRole('button', { name: /registrar entrega/i }));
 
     await waitFor(() => {
       expect(onDeliver).toHaveBeenCalledTimes(1);
@@ -187,11 +186,11 @@ describe('DeliveryFormView', () => {
 
     await waitFor(() => {
       expect(
-        screen.queryByRole('heading', { name: 'Nova Entrega: Kit Fixo (Aluno / Funcionário)' })
+        screen.queryByRole('heading', { name: 'Entregar kit fixo' })
       ).not.toBeInTheDocument();
     });
     expect(screen.getByRole('status')).toHaveTextContent(
-      'Kit Fixo NXH8YAL001 entregue para Ana Beatriz!'
+      'Kit Fixo NXH8YAL001 entregue para Ana Beatriz.'
     );
   });
 
@@ -208,24 +207,23 @@ describe('DeliveryFormView', () => {
         onReturnEquipment={vi.fn()}
         onOpenEquipment={vi.fn()}
         onEditAssignment={vi.fn()}
-        onDeleteAssignmentPrompt={vi.fn()}
       />
     );
 
     const toggleBtn = screen.getByRole('button', {
-      name: /novo empréstimo: diário \/ reserva/i,
+      name: /novo empréstimo/i,
     });
     expect(toggleBtn).toHaveAttribute('aria-expanded', 'false');
     expect(
-      screen.queryByRole('heading', { name: 'Novo Empréstimo Diário / Reserva' })
+      screen.queryByRole('heading', { name: 'Emprestar reserva' })
     ).not.toBeInTheDocument();
 
     await user.click(toggleBtn);
     expect(
-      screen.getByRole('heading', { name: 'Novo Empréstimo Diário / Reserva' })
+      screen.getByRole('heading', { name: 'Emprestar reserva' })
     ).toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: /fixo quebrou \/ manutenção/i }));
+    await user.click(screen.getByRole('button', { name: /fixo em manutenção/i }));
 
     const fixedOwnerSelect = screen.getByLabelText(
       /selecionar titular com kit fixo/i
@@ -236,7 +234,7 @@ describe('DeliveryFormView', () => {
     const chromeCodeInput = screen.getByLabelText(/^código do chromebook \*$/i) as HTMLInputElement;
     await user.type(chromeCodeInput, 'NXH8YAL001');
 
-    await user.click(screen.getByRole('button', { name: /registrar empréstimo reserva/i }));
+    await user.click(screen.getByRole('button', { name: /registrar empréstimo/i }));
 
     await waitFor(() => {
       expect(onDeliver).toHaveBeenCalledTimes(1);
@@ -244,46 +242,12 @@ describe('DeliveryFormView', () => {
 
     await waitFor(() => {
       expect(
-        screen.queryByRole('heading', { name: 'Novo Empréstimo Diário / Reserva' })
+        screen.queryByRole('heading', { name: 'Emprestar reserva' })
       ).not.toBeInTheDocument();
     });
     expect(screen.getByRole('status')).toHaveTextContent(
       /Reserva NXH8YAL001 entregue para Maria Clara/i
     );
-  });
-
-  it('hides delete button for operators (canDelete=false) and shows it for admins (canDelete=true)', () => {
-    const { rerender } = render(
-      <DeliveryFormView
-        mode="reserve"
-        equipments={sampleEquipments}
-        assignments={sampleAssignments}
-        canDelete={false}
-        onDeliver={vi.fn()}
-        onReturnEquipment={vi.fn()}
-        onOpenEquipment={vi.fn()}
-        onEditAssignment={vi.fn()}
-        onDeleteAssignmentPrompt={vi.fn()}
-      />
-    );
-
-    expect(screen.queryByRole('button', { name: /^excluir$/i })).not.toBeInTheDocument();
-
-    rerender(
-      <DeliveryFormView
-        mode="reserve"
-        equipments={sampleEquipments}
-        assignments={sampleAssignments}
-        canDelete={true}
-        onDeliver={vi.fn()}
-        onReturnEquipment={vi.fn()}
-        onOpenEquipment={vi.fn()}
-        onEditAssignment={vi.fn()}
-        onDeleteAssignmentPrompt={vi.fn()}
-      />
-    );
-
-    expect(screen.getByRole('button', { name: /^excluir$/i })).toBeInTheDocument();
   });
 
   it('displays error and keeps form open with inputs intact when async onDeliver returns ok:false', async () => {
@@ -302,11 +266,10 @@ describe('DeliveryFormView', () => {
         onReturnEquipment={vi.fn()}
         onOpenEquipment={vi.fn()}
         onEditAssignment={vi.fn()}
-        onDeleteAssignmentPrompt={vi.fn()}
       />
     );
 
-    await user.click(screen.getByRole('button', { name: /nova entrega: kit fixo/i }));
+    await user.click(screen.getByRole('button', { name: /nova entrega/i }));
 
     const chromeCodeInput = screen.getByLabelText(/^código do chromebook \*$/i) as HTMLInputElement;
     const borrowerInput = screen.getByLabelText(/nome da pessoa/i) as HTMLInputElement;
@@ -319,7 +282,7 @@ describe('DeliveryFormView', () => {
       )
     );
 
-    await user.click(screen.getByRole('button', { name: /registrar entrega de kit fixo/i }));
+    await user.click(screen.getByRole('button', { name: /registrar entrega/i }));
 
     await waitFor(() => {
       expect(
@@ -345,7 +308,6 @@ describe('DeliveryFormView', () => {
         onReturnEquipment={onReturnEquipment}
         onOpenEquipment={vi.fn()}
         onEditAssignment={vi.fn()}
-        onDeleteAssignmentPrompt={vi.fn()}
         onRequestFixedReturn={onRequestFixedReturn}
       />
     );

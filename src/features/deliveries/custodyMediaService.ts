@@ -1,12 +1,10 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { custodyMediaPathSchema, uuidSchema } from '../../shared/schemas/delivery';
+import { hasValidImageMagicBytes } from '../../utils/imageUtils';
 
 export const CUSTODY_MEDIA_BUCKET = 'custody-media';
 export const MAX_CUSTODY_MEDIA_BYTES = 5 * 1024 * 1024;
 export const ALLOWED_CUSTODY_MIME_TYPES = ['image/jpeg', 'image/png', 'image/webp'] as const;
-export const SIGNED_URL_TTL_SECONDS = 60;
-const SIGNED_URL_CACHE_TTL_MS = 45_000;
-
 export type AllowedCustodyMimeType = (typeof ALLOWED_CUSTODY_MIME_TYPES)[number];
 export type CustodyMediaKind = 'photo' | 'signature' | 'return_signature';
 export type CustodyMediaExtension = 'jpg' | 'png' | 'webp';
@@ -18,13 +16,6 @@ const EXTENSION_BY_MIME: Record<AllowedCustodyMimeType, CustodyMediaExtension> =
   'image/png': 'png',
   'image/webp': 'webp',
 };
-
-interface CachedSignedUrl {
-  url: string;
-  expiresAt: number;
-}
-
-const signedUrlCache = new Map<string, CachedSignedUrl>();
 
 export interface ValidatedMediaBlob {
   blob: Blob;
@@ -76,6 +67,12 @@ export function dataUrlToValidatedBlob(dataUrl: string): ValidatedMediaBlob {
   const bytes = new Uint8Array(buffer);
   for (let i = 0; i < binary.length; i += 1) {
     bytes[i] = binary.charCodeAt(i);
+  }
+
+  if (!hasValidImageMagicBytes(bytes, mimeType)) {
+    throw new Error(
+      'Conteúdo da imagem não corresponde ao formato declarado (JPEG, PNG ou WebP).'
+    );
   }
 
   return {
@@ -140,48 +137,6 @@ export async function uploadCustodyMedia(
 }
 
 /**
- * Generates (or returns cached) short-lived signed URL (60s TTL, cached for 45s) from private storage.
- * Never calls `getPublicUrl`.
- */
-export async function getSignedCustodyMediaUrl(
-  client: SupabaseClient,
-  path: string
-): Promise<{ ok: true; url: string } | { ok: false; error: string }> {
-  const parsedPath = custodyMediaPathSchema.safeParse(path);
-  if (!parsedPath.success) {
-    return { ok: false, error: 'Caminho de mídia inválido.' };
-  }
-
-  const now = Date.now();
-  const cached = signedUrlCache.get(parsedPath.data);
-  if (cached && now < cached.expiresAt) {
-    return { ok: true, url: cached.url };
-  }
-
-  const { data, error } = await client.storage
-    .from(CUSTODY_MEDIA_BUCKET)
-    .createSignedUrl(parsedPath.data, SIGNED_URL_TTL_SECONDS);
-
-  if (error || !data?.signedUrl) {
-    return { ok: false, error: 'Não foi possível gerar URL assinada para a mídia.' };
-  }
-
-  signedUrlCache.set(parsedPath.data, {
-    url: data.signedUrl,
-    expiresAt: now + SIGNED_URL_CACHE_TTL_MS,
-  });
-
-  return { ok: true, url: data.signedUrl };
-}
-
-/**
- * Clears the in-memory signed URL cache (must be called on logout).
- */
-export function clearSignedUrlCache(): void {
-  signedUrlCache.clear();
-}
-
-/**
  * Removes validated media paths from the private `custody-media` bucket (used on rollback, purge or anonymization).
  */
 export async function deleteCustodyMediaPaths(
@@ -196,10 +151,6 @@ export async function deleteCustodyMediaPaths(
 
   if (uniqueValidPaths.length === 0) {
     return { ok: true, removed: 0 };
-  }
-
-  for (const p of uniqueValidPaths) {
-    signedUrlCache.delete(p);
   }
 
   const { error } = await client.storage
@@ -227,47 +178,18 @@ async function blobToBase64DataUrl(
   return `data:${mimeType};base64,${btoa(binary)}`;
 }
 
-/**
- * Fetches a short-lived signed image URL, validates MIME type and max size,
- * and converts it into a base64 `data:image/...` URL (or `null` on failure).
- */
-export async function fetchSignedImageAsDataUrl(
-  signedUrl: string
+export async function downloadCustodyImage(
+  client: SupabaseClient,
+  path: string
 ): Promise<string | null> {
-  if (!signedUrl || !signedUrl.trim()) {
-    return null;
-  }
+  const parsed = custodyMediaPathSchema.safeParse(path);
+  if (!parsed.success) return null;
+  const { data: blob, error } = await client.storage.from(CUSTODY_MEDIA_BUCKET).download(parsed.data);
+  if (error || !blob || blob.size === 0 || blob.size > MAX_CUSTODY_MEDIA_BYTES) return null;
 
-  try {
-    const response = await fetch(signedUrl);
-    if (!response.ok) {
-      return null;
-    }
-
-    const contentLengthHeader = response.headers?.get?.('content-length');
-    if (contentLengthHeader) {
-      const contentLength = Number(contentLengthHeader);
-      if (Number.isFinite(contentLength) && contentLength > MAX_CUSTODY_MEDIA_BYTES) {
-        return null;
-      }
-    }
-
-    const blob = await response.blob();
-    const rawMime = (blob.type || response.headers?.get?.('content-type') || '')
-      .split(';')[0]
-      .trim()
-      .toLowerCase();
-
-    if (!ALLOWED_CUSTODY_MIME_TYPES.includes(rawMime as AllowedCustodyMimeType)) {
-      return null;
-    }
-
-    if (blob.size <= 0 || blob.size > MAX_CUSTODY_MEDIA_BYTES) {
-      return null;
-    }
-
-    return await blobToBase64DataUrl(blob, rawMime as AllowedCustodyMimeType);
-  } catch {
-    return null;
-  }
+  const mimeType = blob.type as AllowedCustodyMimeType;
+  if (!ALLOWED_CUSTODY_MIME_TYPES.includes(mimeType)) return null;
+  const header = new Uint8Array(await blob.slice(0, 12).arrayBuffer());
+  if (!hasValidImageMagicBytes(header, mimeType)) return null;
+  return blobToBase64DataUrl(blob, mimeType);
 }

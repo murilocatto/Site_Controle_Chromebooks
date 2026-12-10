@@ -302,20 +302,36 @@ function mapAuditLogToHistoryEntry(
   return null;
 }
 
+const ASSIGNMENTS_PAGE_SIZE = 1000;
+const MAX_ASSIGNMENTS_PAGES = 50;
+
 export async function listRemoteAssignments(
   client: SupabaseClient
 ): Promise<{ ok: true; data: RemoteAssignmentRow[] } | { ok: false; error: string }> {
-  const { data, error } = await client
-    .from('assignments')
-    .select(ASSIGNMENT_SELECT_COLUMNS)
-    .is('deleted_at', null)
-    .order('created_at', { ascending: false });
+  const allRows: RemoteAssignmentRow[] = [];
 
-  if (error) {
-    return { ok: false, error: 'Não foi possível carregar os registros de entregas.' };
+  for (let page = 0; page < MAX_ASSIGNMENTS_PAGES; page += 1) {
+    const from = page * ASSIGNMENTS_PAGE_SIZE;
+    const to = from + ASSIGNMENTS_PAGE_SIZE - 1;
+    const { data, error } = await client
+      .from('assignments')
+      .select(ASSIGNMENT_SELECT_COLUMNS)
+      .is('deleted_at', null)
+      .order('created_at', { ascending: false })
+      .range(from, to);
+
+    if (error) {
+      return { ok: false, error: 'Não foi possível carregar os registros de entregas.' };
+    }
+
+    const batch = (data ?? []) as RemoteAssignmentRow[];
+    allRows.push(...batch);
+    if (batch.length < ASSIGNMENTS_PAGE_SIZE) {
+      break;
+    }
   }
 
-  return { ok: true, data: (data ?? []) as RemoteAssignmentRow[] };
+  return { ok: true, data: allRows };
 }
 
 export async function listRecentRemoteAuditLogs(

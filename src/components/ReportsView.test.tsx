@@ -94,42 +94,6 @@ describe('ReportsView', () => {
     vi.restoreAllMocks();
   });
 
-  it('hides delete button when canDelete is false and on Devolvidos tab even when canDelete is true', async () => {
-    const user = userEvent.setup();
-    const { rerender } = render(
-      <ReportsView
-        equipments={[sampleEquipment, returnedEquipment]}
-        assignments={[sampleAssignment, returnedDamagedAssignment]}
-        history={[]}
-        canDelete={false}
-        onDeleteAssignmentPrompt={vi.fn()}
-      />
-    );
-
-    expect(
-      screen.queryByRole('button', { name: /excluir cadastro selecionado/i })
-    ).not.toBeInTheDocument();
-
-    rerender(
-      <ReportsView
-        equipments={[sampleEquipment, returnedEquipment]}
-        assignments={[sampleAssignment, returnedDamagedAssignment]}
-        history={[]}
-        canDelete={true}
-        onDeleteAssignmentPrompt={vi.fn()}
-      />
-    );
-
-    expect(
-      screen.getByRole('button', { name: /excluir cadastro selecionado/i })
-    ).toBeInTheDocument();
-
-    await user.click(screen.getByRole('button', { name: 'Devolvidos (1)' }));
-    expect(
-      screen.queryByRole('button', { name: /excluir cadastro selecionado/i })
-    ).not.toBeInTheDocument();
-  });
-
   it('displays role="alert" when an export fails and shows loading state while Excel is generating', async () => {
     const user = userEvent.setup();
     let rejectExcel!: (err: Error) => void;
@@ -143,8 +107,6 @@ describe('ReportsView', () => {
         equipments={[sampleEquipment]}
         assignments={[sampleAssignment]}
         history={[]}
-        canDelete={false}
-        onDeleteAssignmentPrompt={vi.fn()}
       />
     );
 
@@ -177,8 +139,6 @@ describe('ReportsView', () => {
         equipments={[sampleEquipment, returnedEquipment]}
         assignments={[sampleAssignment, returnedDamagedAssignment]}
         history={[]}
-        canDelete={false}
-        onDeleteAssignmentPrompt={vi.fn()}
       />
     );
 
@@ -236,8 +196,6 @@ describe('ReportsView', () => {
         equipments={[sampleEquipment, returnedEquipment]}
         assignments={[sampleAssignment, returnedDamagedAssignment]}
         history={[]}
-        canDelete={false}
-        onDeleteAssignmentPrompt={vi.fn()}
       />
     );
 
@@ -295,8 +253,6 @@ describe('ReportsView', () => {
         equipments={[sampleEquipment]}
         assignments={[sampleAssignment]}
         history={[]}
-        canDelete={false}
-        onDeleteAssignmentPrompt={vi.fn()}
       />
     );
 
@@ -334,8 +290,6 @@ describe('ReportsView', () => {
         equipments={[sampleEquipment, returnedEquipment]}
         assignments={[sampleAssignment, crossYearReturned, oldYearOnlyReturned]}
         history={[]}
-        canDelete={false}
-        onDeleteAssignmentPrompt={vi.fn()}
       />
     );
 
@@ -364,99 +318,8 @@ describe('ReportsView', () => {
     expect(screen.getByText(/3 registro\(s\) no filtro/i)).toBeInTheDocument();
   });
 
-  it('enforces admin-only returned contract cleanup without affecting active contracts or operator view', async () => {
+  it('falls back to all years when the selected year disappears from the records', async () => {
     const user = userEvent.setup();
-    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true);
-    const onDeleteReturnedAssignments = vi.fn().mockResolvedValue({
-      ok: true,
-      deleted: 1,
-    });
-
-    const { rerender } = render(
-      <ReportsView
-        equipments={[sampleEquipment, returnedEquipment]}
-        assignments={[sampleAssignment, returnedDamagedAssignment]}
-        history={[]}
-        canDelete={false}
-        onDeleteAssignmentPrompt={vi.fn()}
-        onDeleteReturnedAssignments={onDeleteReturnedAssignments}
-      />
-    );
-
-    // Operator (canDelete=false) sees zero returned-contract cleanup controls
-    expect(
-      screen.queryByRole('button', { name: /excluir devolvido/i })
-    ).not.toBeInTheDocument();
-    expect(
-      screen.queryByRole('button', { name: /excluir devolvidos selecionados/i })
-    ).not.toBeInTheDocument();
-    expect(
-      screen.queryByRole('checkbox', { name: /selecionar contrato devolvido/i })
-    ).not.toBeInTheDocument();
-
-    rerender(
-      <ReportsView
-        equipments={[sampleEquipment, returnedEquipment]}
-        assignments={[sampleAssignment, returnedDamagedAssignment]}
-        history={[]}
-        canDelete={true}
-        onDeleteAssignmentPrompt={vi.fn()}
-        onDeleteReturnedAssignments={onDeleteReturnedAssignments}
-      />
-    );
-
-    // Active contract card has NO checkbox and NO Excluir Devolvido button
-    const activeArticle = screen
-      .getByRole('heading', { name: 'Ana Clara' })
-      .closest('article')!;
-    expect(within(activeArticle).queryByRole('checkbox')).not.toBeInTheDocument();
-    expect(
-      within(activeArticle).queryByRole('button', { name: /excluir devolvido/i })
-    ).not.toBeInTheDocument();
-
-    // Returned contract card shows checkbox + Excluir Devolvido
-    const returnedArticle = screen
-      .getByRole('heading', { name: 'Lucas Martins' })
-      .closest('article')!;
-    expect(
-      within(returnedArticle).getByRole('checkbox', {
-        name: 'Selecionar contrato devolvido de Lucas Martins',
-      })
-    ).toBeInTheDocument();
-    expect(
-      within(returnedArticle).getByRole('button', { name: 'Excluir Devolvido' })
-    ).toBeInTheDocument();
-
-    // Batch select & delete only returned IDs
-    await user.click(
-      screen.getByRole('button', { name: 'Selecionar devolvidos do filtro (1)' })
-    );
-    await user.click(
-      screen.getByRole('button', { name: 'Excluir Devolvidos Selecionados (1)' })
-    );
-
-    expect(confirmSpy).toHaveBeenCalledTimes(1);
-    expect(onDeleteReturnedAssignments).toHaveBeenCalledWith(['asg-2']);
-    expect(await screen.findByRole('status')).toHaveTextContent(
-      '1 contrato(s) devolvido(s) excluído(s).'
-    );
-
-    // Single returned card delete
-    await user.click(
-      within(returnedArticle).getByRole('button', { name: 'Excluir Devolvido' })
-    );
-    expect(confirmSpy).toHaveBeenCalledTimes(2);
-    expect(onDeleteReturnedAssignments).toHaveBeenLastCalledWith(['asg-2']);
-  });
-
-  it('drops hidden returned selection when switching filters and falls back to ALL when last filtered year item is deleted', async () => {
-    const user = userEvent.setup();
-    vi.spyOn(window, 'confirm').mockReturnValue(true);
-    const onDeleteReturnedAssignments = vi.fn().mockResolvedValue({
-      ok: true,
-      deleted: 1,
-    });
-
     const returned2024: Assignment = {
       ...returnedDamagedAssignment,
       id: 'asg-ret-2024',
@@ -479,44 +342,19 @@ describe('ReportsView', () => {
         equipments={[sampleEquipment, returnedEquipment]}
         assignments={[sampleAssignment, returned2024, returned2026]}
         history={[]}
-        canDelete={true}
-        onDeleteAssignmentPrompt={vi.fn()}
-        onDeleteReturnedAssignments={onDeleteReturnedAssignments}
       />
     );
 
     const yearSelect = screen.getByLabelText('Ano') as HTMLSelectElement;
 
-    // Filter to 2024 and select its returned contract
     await user.selectOptions(yearSelect, '2024');
-    await user.click(
-      screen.getByRole('checkbox', {
-        name: 'Selecionar contrato devolvido de Carlos Eduardo',
-      })
-    );
-    expect(
-      screen.getByRole('button', { name: 'Excluir Devolvidos Selecionados (1)' })
-    ).toBeEnabled();
-
-    // Switch to 2026 -> hidden 2024 contract must NOT stay selected for deletion
-    await user.selectOptions(yearSelect, '2026');
-    expect(
-      screen.getByRole('button', { name: 'Excluir Devolvidos Selecionados (0)' })
-    ).toBeDisabled();
-
-    // Switch back to 2024, delete the last 2024 item, and rerender without it
-    await user.selectOptions(yearSelect, '2024');
-    await user.click(screen.getByRole('button', { name: 'Excluir Devolvido' }));
-    expect(onDeleteReturnedAssignments).toHaveBeenCalledWith(['asg-ret-2024']);
+    expect(yearSelect.value).toBe('2024');
 
     rerender(
       <ReportsView
         equipments={[sampleEquipment, returnedEquipment]}
         assignments={[sampleAssignment, returned2026]}
         history={[]}
-        canDelete={true}
-        onDeleteAssignmentPrompt={vi.fn()}
-        onDeleteReturnedAssignments={onDeleteReturnedAssignments}
       />
     );
 

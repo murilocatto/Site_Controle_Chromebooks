@@ -75,16 +75,11 @@ export function getStatusLabel(status: EquipmentStatus): string {
 }
 
 export function getStatusBadgeClasses(status: EquipmentStatus): string {
-  switch (status) {
-    case 'available':
-      return 'bg-emerald-50 text-emerald-700 border-emerald-200';
-    case 'fixed_in_use':
-      return 'bg-blue-50 text-blue-700 border-blue-200';
-    case 'reserve_in_use':
-      return 'bg-amber-50 text-amber-800 border-amber-200';
-    case 'maintenance':
-      return 'bg-rose-50 text-rose-700 border-rose-200';
-  }
+  if (status === 'maintenance') return 'bg-signal/5 text-signal border-signal/30';
+  return status === 'available'
+    ? 'bg-surface text-ink-2 border-line-strong'
+    : 'bg-sunken text-ink border-line';
+
 }
 
 export function getProfileLabel(profile: ProfileType): string {
@@ -106,11 +101,14 @@ export function getReasonLabel(reason: LoanReason): string {
   }
 }
 
+const SCHOOL_TIME_ZONE = 'America/Sao_Paulo';
+
 export function formatDateTimeBR(iso: string | null | undefined): string {
   if (!iso) return '—';
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return '—';
   return d.toLocaleString('pt-BR', {
+    timeZone: SCHOOL_TIME_ZONE,
     day: '2-digit',
     month: '2-digit',
     year: 'numeric',
@@ -123,7 +121,24 @@ export function formatDateBR(iso: string | null | undefined): string {
   if (!iso) return '—';
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return '—';
-  return d.toLocaleDateString('pt-BR');
+  return d.toLocaleDateString('pt-BR', {
+    timeZone: SCHOOL_TIME_ZONE,
+  });
+}
+
+export function formatRelativeTimeBR(iso: string | null | undefined): string {
+  if (!iso) return '—';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '—';
+  const diffMs = Date.now() - d.getTime();
+  const diffMin = Math.floor(diffMs / 60_000);
+  if (diffMin < 1) return 'agora';
+  if (diffMin < 60) return `há ${diffMin} min`;
+  const diffH = Math.floor(diffMin / 60);
+  if (diffH < 24) return `há ${diffH}h`;
+  const diffD = Math.floor(diffH / 24);
+  if (diffD < 7) return `há ${diffD}d`;
+  return formatDateBR(iso);
 }
 
 /**

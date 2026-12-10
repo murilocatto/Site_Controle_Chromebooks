@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QrScannerModal } from './QrScannerModal';
 
@@ -44,8 +44,9 @@ describe('QrScannerModal', () => {
       <QrScannerModal open={true} onClose={() => {}} onDetected={() => {}} />
     );
 
-    await Promise.resolve();
-    expect(startSpy).toHaveBeenCalledTimes(1);
+    await waitFor(() => {
+      expect(startSpy).toHaveBeenCalledTimes(1);
+    });
 
     // Re-render with brand-new callback function references
     rerender(<QrScannerModal open={true} onClose={() => {}} onDetected={() => {}} />);
@@ -71,7 +72,9 @@ describe('QrScannerModal', () => {
     const { rerender } = render(
       <QrScannerModal open={true} onClose={() => {}} onDetected={() => {}} />
     );
-    expect(startSpy).toHaveBeenCalledTimes(1);
+    await waitFor(() => {
+      expect(startSpy).toHaveBeenCalledTimes(1);
+    });
 
     // Close before camera start() resolves
     rerender(<QrScannerModal open={false} onClose={() => {}} onDetected={() => {}} />);

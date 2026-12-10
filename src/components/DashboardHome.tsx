@@ -1,542 +1,352 @@
-import React, { useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
-  AlertTriangle,
-  ArrowLeftRight,
-  CheckCircle2,
-  ClipboardList,
-  Clock,
-  FileSpreadsheet,
-  Laptop,
-  PackageCheck,
-  RotateCcw,
-  Trash2,
-  Wrench,
+  ArrowDownLeft,
+  ArrowRight,
+  ArrowUpRight,
+  ChevronRight,
+  QrCode,
+  Search,
 } from 'lucide-react';
-import { ActiveView, Assignment, Equipment } from '../types';
+import type { Assignment, Equipment, HistoryAction, HistoryEntry } from '../types';
 import {
   extractEquipmentCode,
   formatDateTimeBR,
-  getIncompleteTags,
+  formatRelativeTimeBR,
+  parseScannedCode,
 } from '../utils/formatters';
-import { IncompleteTags } from './IncompleteTags';
+import { Modal } from '../shared/components/Modal';
+import { QrScannerModal } from './QrScannerModal';
 
 interface DashboardHomeProps {
-  kpis: {
-    availableChromes: number;
-    fixedInUse: number;
-    reserveInUse: number;
-    maintenance: number;
-    totalChromes: number;
-    totalChargers: number;
-  };
+  available: number;
   equipments: Equipment[];
   assignments: Assignment[];
-  canDelete?: boolean;
-  onNavigate: (view: ActiveView, presetFilter?: string) => void;
-  onReturnReserveAndRestoreFixed: (
-    reserveEqId: string,
-    restoreFixed: boolean
-  ) => Promise<void> | void;
-  onOpenEquipment: (eq: Equipment) => void;
-  onDeleteAssignmentPrompt: (asg: Assignment) => void;
+  history: HistoryEntry[];
+  onBorrow: () => void;
+  onReports: () => void;
+  onOpenEquipment: (equipment: Equipment) => void;
+  onFixedReturn: (assignment: Assignment) => void;
+  onReturn: (equipmentId: string, restoreFixed: boolean) => Promise<boolean>;
 }
 
-const toLocalDayKey = (d: Date): string => {
-  const year = d.getFullYear();
-  const month = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  return `${year}-${month}-${day}`;
+const actions: Record<HistoryAction, string> = {
+  created: 'Cadastro',
+  batch_created: 'Cadastro em lote',
+  fixed_assigned: 'Entrega de kit fixo',
+  reserve_assigned: 'Empréstimo',
+  returned: 'Devolução',
+  reserve_returned_fixed_restored: 'Devolução de reserva',
+  sent_maintenance: 'Envio para manutenção',
+  maintenance_finished: 'Fim da manutenção',
+  edited: 'Cadastro atualizado',
 };
 
-export const DashboardHome: React.FC<DashboardHomeProps> = ({
-  kpis,
+function overdue(assignment: Assignment) {
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  return (
+    assignment.mode === 'reserve' &&
+    !assignment.linkedFixedEquipmentId &&
+    new Date(assignment.deliveredAt) < today
+  );
+}
+
+export function DashboardHome({
+  available,
   equipments,
   assignments,
-  canDelete = false,
-  onNavigate,
-  onReturnReserveAndRestoreFixed,
+  history,
+  onBorrow,
+  onReports,
   onOpenEquipment,
-  onDeleteAssignmentPrompt,
-}) => {
-  const [returningId, setReturningId] = useState<string | null>(null);
-  const activeAssignments = assignments.filter((a) => a.active);
-  const incompleteAssignments = activeAssignments.filter(
-    (a) => getIncompleteTags(a).length > 0
+  onFixedReturn,
+  onReturn,
+}: DashboardHomeProps) {
+  const [picker, setPicker] = useState(false);
+  const [query, setQuery] = useState('');
+  const [selectedId, setSelectedId] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [restore, setRestore] = useState(true);
+  const [scanner, setScanner] = useState(false);
+  const [scanMessage, setScanMessage] = useState('');
+  const byId = useMemo(() => new Map(equipments.map((eq) => [eq.id, eq])), [equipments]);
+  const loans = useMemo(
+    () =>
+      assignments
+        .filter((a) => {
+          const eq = byId.get(a.equipmentId);
+          return (
+            a.active &&
+            eq?.type === 'chromebook' &&
+            eq.currentAssignmentId === a.id &&
+            (eq.status === 'reserve_in_use' || eq.status === 'fixed_in_use')
+          );
+        })
+        .sort(
+          (a, b) =>
+            Number(overdue(b)) - Number(overdue(a)) || b.deliveredAt.localeCompare(a.deliveredAt)
+        ),
+    [assignments, byId]
   );
-
-  // Ligações ativas entre Fixo em Manutenção e Reserva em Uso
-  const activeLinkedSwaps = activeAssignments.filter(
-    (a) => a.mode === 'reserve' && Boolean(a.linkedFixedEquipmentId)
+  const selected = loans.find((a) => a.id === selectedId);
+  const q = query.trim().toLocaleLowerCase('pt-BR');
+  const matches = loans.filter((a) =>
+    [
+      a.borrowerName,
+      a.equipmentId,
+      a.ra,
+      a.classOrSector,
+      byId.get(a.equipmentId)?.serialNumber,
+    ].some((field) => field?.toLocaleLowerCase('pt-BR').includes(q))
   );
+  const recent = useMemo(
+    () => [...history].sort((a, b) => b.timestamp.localeCompare(a.timestamp)).slice(0, 4),
+    [history]
+  );
+  const late = loans.filter(overdue).length;
 
-  const now = new Date();
-  const todayKey = toLocalDayKey(now);
-  const todayMidnightMs = new Date(
-    now.getFullYear(),
-    now.getMonth(),
-    now.getDate()
-  ).getTime();
+  function openPicker() {
+    setQuery('');
+    setSelectedId('');
+    setPicker(true);
+  }
 
-  const overdueReserves = activeAssignments
-    .filter((a) => a.mode === 'reserve')
-    .map((a) => {
-      const deliveredDate = new Date(a.deliveredAt);
-      if (Number.isNaN(deliveredDate.getTime())) return null;
-      if (toLocalDayKey(deliveredDate) >= todayKey) return null;
-      const deliveredMidnightMs = new Date(
-        deliveredDate.getFullYear(),
-        deliveredDate.getMonth(),
-        deliveredDate.getDate()
-      ).getTime();
-      const daysOverdue = Math.max(
-        1,
-        Math.round((todayMidnightMs - deliveredMidnightMs) / 86_400_000)
-      );
-      return { assignment: a, daysOverdue };
-    })
-    .filter(
-      (entry): entry is { assignment: Assignment; daysOverdue: number } => entry !== null
-    )
-    .sort((a, b) => b.daysOverdue - a.daysOverdue);
+  async function confirmReturn() {
+    if (!selected || busy) return;
+    setBusy(true);
+    try {
+      if (await onReturn(selected.equipmentId, Boolean(selected.linkedFixedEquipmentId) && restore))
+        setPicker(false);
+    } finally {
+      setBusy(false);
+    }
+  }
 
   return (
-    <div className="space-y-6">
-      {/* Resumo em números */}
-      <section aria-label="Resumo do inventário">
-        <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
-          <button
-            type="button"
-            onClick={() => onNavigate('inventory', 'available')}
-            className="group min-h-[44px] rounded-2xl border border-emerald-200/80 bg-white p-4 text-left shadow-sm transition hover:-translate-y-0.5 hover:shadow-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-anglo-navy"
-          >
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold uppercase tracking-wide text-slate-600">
-                Chromes Disponíveis
-              </span>
-              <span className="rounded-xl bg-emerald-50 p-2 text-emerald-700">
-                <CheckCircle2 className="h-5 w-5" aria-hidden="true" />
-              </span>
-            </div>
-            <p className="mt-2 text-3xl font-extrabold text-emerald-700">
-              {kpis.availableChromes}
-            </p>
-            <p className="mt-1 text-xs text-slate-600">
-              de {kpis.totalChromes} Chromebooks cadastrados
-            </p>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => onNavigate('fixed')}
-            className="group min-h-[44px] rounded-2xl border border-blue-200/80 bg-white p-4 text-left shadow-sm transition hover:-translate-y-0.5 hover:shadow-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-anglo-navy"
-          >
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold uppercase tracking-wide text-slate-600">
-                Kits Fixos / Em Uso
-              </span>
-              <span className="rounded-xl bg-blue-50 p-2 text-anglo-blue">
-                <PackageCheck className="h-5 w-5" aria-hidden="true" />
-              </span>
-            </div>
-            <p className="mt-2 text-3xl font-extrabold text-anglo-navy">
-              {kpis.fixedInUse}
-            </p>
-            <p className="mt-1 text-xs text-slate-600">
-              Alunos e funcionários/professores
-            </p>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => onNavigate('reserve')}
-            className="group min-h-[44px] rounded-2xl border border-amber-200/80 bg-white p-4 text-left shadow-sm transition hover:-translate-y-0.5 hover:shadow-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-anglo-navy"
-          >
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold uppercase tracking-wide text-slate-600">
-                Reservas em Uso
-              </span>
-              <span className="rounded-xl bg-amber-50 p-2 text-amber-700">
-                <Clock className="h-5 w-5" aria-hidden="true" />
-              </span>
-            </div>
-            <p className="mt-2 text-3xl font-extrabold text-amber-800">
-              {kpis.reserveInUse}
-            </p>
-            <p className="mt-1 text-xs text-slate-600">
-              Empréstimos diários ou substitutos
-            </p>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => onNavigate('inventory', 'maintenance')}
-            className="group min-h-[44px] rounded-2xl border border-rose-200/80 bg-white p-4 text-left shadow-sm transition hover:-translate-y-0.5 hover:shadow-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-anglo-navy"
-          >
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold uppercase tracking-wide text-slate-600">
-                Em Manutenção
-              </span>
-              <span className="rounded-xl bg-rose-50 p-2 text-rose-700">
-                <Wrench className="h-5 w-5" aria-hidden="true" />
-              </span>
-            </div>
-            <p className="mt-2 text-3xl font-extrabold text-rose-700">
-              {kpis.maintenance}
-            </p>
-            <p className="mt-1 text-xs text-slate-600">
-              {kpis.totalChargers} carregadores no inventário
-            </p>
-          </button>
-        </div>
-      </section>
-
-      {/* Ações Principais + Relatórios */}
-      <section aria-label="Ações principais">
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <button
-            type="button"
-            onClick={() => onNavigate('fixed')}
-            className="flex min-h-[44px] items-start gap-4 rounded-2xl bg-anglo-navy p-5 text-left text-white shadow-md transition hover:bg-anglo-blue active:scale-[0.99] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
-          >
-            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-white/15">
-              <Laptop className="h-6 w-6 text-white" aria-hidden="true" />
-            </div>
-            <div>
-              <span className="text-[11px] font-bold uppercase tracking-wider text-blue-200">
-                Kits Anuais / Fixos
-              </span>
-              <h2 className="mt-0.5 text-lg font-extrabold">
-                Chromes e Carregadores Fixos
-              </h2>
-              <p className="mt-1 text-xs text-blue-100">
-                Entregar ou gerenciar kits fixos de alunos, professores e funcionários.
-              </p>
-            </div>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => onNavigate('reserve')}
-            className="flex min-h-[44px] items-start gap-4 rounded-2xl bg-anglo-red p-5 text-left text-white shadow-md transition hover:bg-anglo-redHover active:scale-[0.99] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
-          >
-            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-white/15">
-              <ArrowLeftRight className="h-6 w-6 text-white" aria-hidden="true" />
-            </div>
-            <div>
-              <span className="text-[11px] font-bold uppercase tracking-wider text-red-100">
-                Balcão Rápido
-              </span>
-              <h2 className="mt-0.5 text-lg font-extrabold">
-                Empréstimo Diário / Reserva
-              </h2>
-              <p className="mt-1 text-xs text-red-50">
-                Quando o Chrome fixo quebrou, foi esquecido em casa ou para uso em aula.
-              </p>
-            </div>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => onNavigate('inventory')}
-            className="flex min-h-[44px] items-start gap-4 rounded-2xl border border-slate-200 bg-white p-5 text-left shadow-sm transition hover:border-anglo-blue hover:shadow-md active:scale-[0.99] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-anglo-navy"
-          >
-            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-slate-100 text-anglo-navy">
-              <ClipboardList className="h-6 w-6" aria-hidden="true" />
-            </div>
-            <div>
-              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-600">
-                Inventário
-              </span>
-              <h2 className="mt-0.5 text-lg font-extrabold text-slate-900">
-                Inventário Geral
-              </h2>
-              <p className="mt-1 text-xs text-slate-600">
-                Lista completa de Chromebooks e carregadores, cadastro em lote e ficha detalhada.
-              </p>
-            </div>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => onNavigate('reports')}
-            className="flex min-h-[44px] items-start gap-4 rounded-2xl border border-slate-200 bg-white p-5 text-left shadow-sm transition hover:border-anglo-blue hover:shadow-md active:scale-[0.99] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-anglo-navy"
-          >
-            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700">
-              <FileSpreadsheet className="h-6 w-6" aria-hidden="true" />
-            </div>
-            <div>
-              <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-700">
-                Relatórios Oficiais
-              </span>
-              <h2 className="mt-0.5 text-lg font-extrabold text-slate-900">
-                Exportar Relatórios
-              </h2>
-              <p className="mt-1 text-xs text-slate-600">
-                Gere planilhas Excel (.xlsx) e PDFs (Geral, por Turma e Ficha Individual de 1 página).
-              </p>
-            </div>
-          </button>
-        </div>
-      </section>
-
-      {/* Empréstimos Reserva em Atraso */}
-      {overdueReserves.length > 0 && (
-        <section
-          role="region"
-          aria-label="Empréstimos Reserva em Atraso"
-          className="rounded-2xl border-2 border-rose-300 bg-rose-50 p-5 shadow-sm"
+    <div className="mx-auto max-w-[56rem] sm:pt-4 lg:pt-7">
+      <div className="flex items-center justify-between gap-4">
+        <h1 className="text-[40px] font-semibold leading-none tracking-[-0.04em] text-ink sm:text-[52px]">
+          Balcão
+        </h1>
+        <button
+          type="button"
+          onClick={() => {
+            setScanMessage('');
+            setScanner(true);
+          }}
+          className="inline-flex min-h-11 items-center gap-2 rounded-lg px-2 text-sm font-medium text-ink-2 hover:bg-sunken"
         >
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-rose-200 pb-3">
-            <div>
-              <h3 className="flex items-center gap-2 text-base font-extrabold text-rose-950">
-                <AlertTriangle className="h-5 w-5 shrink-0 text-rose-700" aria-hidden="true" />
-                Empréstimos Reserva em Atraso
-              </h3>
-              <p className="text-xs font-medium text-rose-900">
-                Empréstimos diários ou reservas entregues em dias anteriores ainda sem devolução.
-              </p>
-            </div>
-            <span className="rounded-full bg-rose-800 px-3 py-1 text-xs font-extrabold text-white">
-              {overdueReserves.length} em atraso
-            </span>
-          </div>
-
-          <div className="mt-3 space-y-2.5">
-            {overdueReserves.map(({ assignment: asg, daysOverdue }) => {
-              const eq = equipments.find((e) => e.id === asg.equipmentId);
-              const code = eq?.code ?? extractEquipmentCode(asg.equipmentId);
-              return (
-                <div
-                  key={asg.id}
-                  className="flex flex-col gap-3 rounded-xl border border-rose-200 bg-white p-3.5 sm:flex-row sm:items-center sm:justify-between"
-                >
-                  <div className="min-w-0 space-y-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <p className="text-sm font-extrabold text-slate-900">
-                        {asg.borrowerName}
-                      </p>
-                      <span className="rounded-full border border-rose-300 bg-rose-100 px-2.5 py-0.5 text-[11px] font-extrabold text-rose-900">
-                        {daysOverdue} dia(s) em atraso
-                      </span>
-                    </div>
-                    <p className="text-xs text-slate-600">
-                      {asg.classOrSector || 'Sem turma/setor'} • Chromebook{' '}
-                      <span className="font-mono font-bold text-anglo-navy">{code}</span> •
-                      Entregue em {formatDateTimeBR(asg.deliveredAt)}
-                    </p>
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-2 sm:shrink-0">
-                    <button
-                      type="button"
-                      disabled={!eq}
-                      onClick={() => eq && onOpenEquipment(eq)}
-                      className="inline-flex min-h-[44px] items-center justify-center rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-bold text-slate-800 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-anglo-navy"
-                    >
-                      Abrir Ficha
-                    </button>
-                    <button
-                      type="button"
-                      disabled={!eq || returningId !== null}
-                      onClick={async () => {
-                        if (!eq || returningId) return;
-                        setReturningId(eq.id);
-                        try {
-                          await onReturnReserveAndRestoreFixed(
-                            eq.id,
-                            Boolean(asg.linkedFixedEquipmentId)
-                          );
-                        } finally {
-                          setReturningId(null);
-                        }
-                      }}
-                      className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl bg-anglo-red px-3.5 py-2 text-xs font-bold text-white transition hover:bg-anglo-redHover disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-anglo-navy"
-                    >
-                      <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-                      Registrar Devolução
-                    </button>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </section>
-      )}
-
-      {/* Painéis de acompanhamento rápido: Fixo <-> Reserva + Cadastros Incompletos */}
-      <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-        {/* Ligações Fixo <-> Reserva ativas */}
-        <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-          <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-3">
-            <div>
-              <h3 className="flex items-center gap-2 text-sm font-bold text-slate-900">
-                <ArrowLeftRight className="h-4 w-4 text-anglo-red" aria-hidden="true" />
-                Trocas Ativas (Fixo em Manutenção ↔ Reserva)
-              </h3>
-              <p className="text-xs text-slate-600">
-                Alunos/servidores usando reserva enquanto o fixo está em reparo.
-              </p>
-            </div>
-            <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-bold text-amber-800">
-              {activeLinkedSwaps.length}
-            </span>
-          </div>
-
-          {activeLinkedSwaps.length === 0 ? (
-            <p className="py-6 text-center text-xs font-medium text-slate-600">
-              Nenhuma substituição Fixo ↔ Reserva em andamento no momento.
-            </p>
-          ) : (
-            <div className="mt-3 space-y-3">
-              {activeLinkedSwaps.map((swap) => {
-                const reserveEq = equipments.find((e) => e.id === swap.equipmentId);
-                const fixedEq = equipments.find(
-                  (e) => e.id === swap.linkedFixedEquipmentId
-                );
-                return (
-                  <div
-                    key={swap.id}
-                    className="rounded-xl border border-amber-200 bg-amber-50/50 p-3.5"
-                  >
-                    <div className="flex flex-wrap items-start justify-between gap-2">
-                      <div>
-                        <p className="text-sm font-bold text-slate-900">
-                          {swap.borrowerName}
-                        </p>
-                        <p className="text-xs text-slate-600">
-                          {swap.classOrSector || 'Sem turma/setor'} • Entregue em{' '}
-                          {formatDateTimeBR(swap.deliveredAt)}
-                        </p>
-                      </div>
-                      <div className="flex flex-wrap gap-1.5">
-                        {fixedEq && (
-                          <button
-                            type="button"
-                            onClick={() => onOpenEquipment(fixedEq)}
-                            className="inline-flex min-h-[44px] items-center rounded-lg border border-rose-200 bg-rose-50 px-3 py-1.5 text-[11px] font-bold text-rose-700 hover:bg-rose-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-anglo-navy"
-                          >
-                            Fixo {fixedEq.code} (Manutenção)
-                          </button>
-                        )}
-                        {reserveEq && (
-                          <button
-                            type="button"
-                            onClick={() => onOpenEquipment(reserveEq)}
-                            className="inline-flex min-h-[44px] items-center rounded-lg border border-amber-300 bg-amber-100 px-3 py-1.5 text-[11px] font-bold text-amber-900 hover:bg-amber-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-anglo-navy"
-                          >
-                            Reserva {reserveEq.code} (Em Uso)
-                          </button>
-                        )}
-                      </div>
-                    </div>
-
-                    <div className="mt-3 flex flex-wrap gap-2">
-                      <button
-                        type="button"
-                        disabled={returningId !== null}
-                        onClick={async () => {
-                          if (returningId) return;
-                          setReturningId(swap.equipmentId);
-                          try {
-                            await onReturnReserveAndRestoreFixed(swap.equipmentId, true);
-                          } finally {
-                            setReturningId(null);
-                          }
-                        }}
-                        className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-anglo-navy px-3.5 py-2 text-xs font-bold text-white transition hover:bg-anglo-blue disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-anglo-navy"
-                      >
-                        <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-                        Devolver Reserva / Retornar Fixo
-                      </button>
-                      {canDelete && (
-                        <button
-                          type="button"
-                          onClick={() => onDeleteAssignmentPrompt(swap)}
-                          className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-rose-300 bg-white px-3.5 py-2 text-xs font-bold text-rose-700 transition hover:bg-rose-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-anglo-navy"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                          Excluir
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </section>
-
-        {/* Cadastros Incompletos */}
-        <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-          <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-3">
-            <div>
-              <h3 className="flex items-center gap-2 text-sm font-bold text-slate-900">
-                <AlertTriangle className="h-4 w-4 text-amber-600" aria-hidden="true" />
-                Cadastros Incompletos para Atualizar Depois
-              </h3>
-              <p className="text-xs text-slate-600">
-                Entregas rápidas sem trava que ainda precisam de RA, foto ou assinatura.
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={() => onNavigate('inventory', 'incomplete')}
-              className="inline-flex min-h-[44px] items-center rounded-xl bg-amber-100 px-3.5 py-2 text-xs font-bold text-amber-950 hover:bg-amber-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-anglo-navy"
-            >
-              Ver todos ({incompleteAssignments.length})
-            </button>
-          </div>
-
-          {incompleteAssignments.length === 0 ? (
-            <p className="py-6 text-center text-xs font-medium text-slate-600">
-              Todos os cadastros ativos estão completos!
-            </p>
-          ) : (
-            <div className="mt-3 space-y-2.5">
-              {incompleteAssignments.slice(0, 4).map((asg) => {
-                const eq = equipments.find((e) => e.id === asg.equipmentId);
-                const code = eq?.code ?? extractEquipmentCode(asg.equipmentId);
-                const tags = getIncompleteTags(asg);
-                return (
-                  <div
-                    key={asg.id}
-                    className="flex items-start justify-between gap-2 rounded-xl border border-slate-200 p-3 transition hover:border-anglo-blue hover:bg-slate-50"
-                  >
-                    <button
-                      type="button"
-                      onClick={() => eq && onOpenEquipment(eq)}
-                      className="min-h-[44px] min-w-0 flex-1 rounded-lg text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-anglo-navy"
-                    >
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <p className="text-sm font-bold text-slate-900">
-                          {asg.borrowerName}
-                        </p>
-                        <span className="rounded-md bg-slate-100 px-2 py-0.5 font-mono text-xs font-bold text-anglo-navy">
-                          Chromebook {code}
-                        </span>
-                      </div>
-                      <div className="mt-2">
-                        <IncompleteTags tags={tags} />
-                      </div>
-                    </button>
-                    {canDelete && (
-                      <button
-                        type="button"
-                        aria-label={`Excluir registro de ${asg.borrowerName}`}
-                        title="Excluir registro ou equipamento"
-                        onClick={() => onDeleteAssignmentPrompt(asg)}
-                        className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-lg text-slate-600 transition hover:bg-rose-50 hover:text-rose-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-anglo-navy"
-                      >
-                        <Trash2 className="h-4 w-4" aria-hidden="true" />
-                      </button>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </section>
+          <QrCode className="size-4" aria-hidden="true" /> Ler QR
+        </button>
       </div>
+      {scanMessage && (
+        <p role="status" className="mt-3 text-sm text-ink-2">
+          {scanMessage}
+        </p>
+      )}
+      <div className="mt-7 grid gap-3 sm:mt-8 sm:grid-cols-2">
+        <button
+          type="button"
+          aria-label="Emprestar"
+          aria-describedby="borrow-stock"
+          onClick={onBorrow}
+          className="group grid min-h-28 grid-cols-[1fr_auto] items-center gap-x-3 rounded-xl bg-inverse px-5 py-5 text-left text-on-inverse transition-opacity hover:opacity-90 sm:min-h-40 sm:px-7"
+        >
+          <span className="self-end text-[26px] font-medium leading-tight tracking-tight sm:text-3xl">
+            Emprestar
+          </span>
+          <ArrowUpRight className="row-span-2 size-8 stroke-[1.4] sm:size-10" aria-hidden="true" />
+          <span id="borrow-stock" className="mt-1 self-start text-sm text-on-inverse/75">
+            {available} {available === 1 ? 'Chromebook disponível' : 'Chromebooks disponíveis'}
+          </span>
+        </button>
+        <button
+          type="button"
+          aria-label="Devolver"
+          aria-describedby="return-stock"
+          onClick={openPicker}
+          className="grid min-h-28 grid-cols-[1fr_auto] items-center gap-x-3 rounded-xl border border-line bg-sunken px-5 py-5 text-left transition-colors hover:border-line-strong sm:min-h-40 sm:px-7"
+        >
+          <span className="self-end text-[26px] font-medium leading-tight tracking-tight sm:text-3xl">
+            Devolver
+          </span>
+          <ArrowDownLeft className="row-span-2 size-8 stroke-[1.4] sm:size-10" aria-hidden="true" />
+          <span id="return-stock" className="mt-1 self-start text-sm text-ink-2">
+            {loans.length} {loans.length === 1 ? 'Chromebook em uso' : 'Chromebooks em uso'}
+            {late > 0 && <> · {late} em atraso</>}
+          </span>
+        </button>
+      </div>
+
+      <section aria-labelledby="recent-title" className="mt-10 sm:mt-14">
+        <div className="flex flex-wrap items-center justify-between gap-x-3 border-b border-line pb-1">
+          <h2 id="recent-title" className="text-lg font-semibold tracking-tight">
+            Últimas movimentações
+          </h2>
+          <button
+            type="button"
+            onClick={onReports}
+            className="inline-flex min-h-11 items-center gap-1.5 text-sm text-ink-2 hover:text-ink"
+          >
+            Relatórios <ArrowRight className="size-4" aria-hidden="true" />
+          </button>
+        </div>
+        {recent.length === 0 && (
+          <p className="py-6 text-sm text-ink-2">Nenhuma movimentação registrada.</p>
+        )}
+        <ul className="divide-y divide-line">
+          {recent.map((entry) => {
+            const eq = byId.get(entry.equipmentId);
+            return (
+              <li key={entry.id}>
+                <button
+                  type="button"
+                  disabled={!eq}
+                  onClick={() => eq && onOpenEquipment(eq)}
+                  className="grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 py-3.5 text-left enabled:hover:bg-sunken sm:grid-cols-[minmax(0,1fr)_8rem_7rem]"
+                >
+                  <span className="min-w-0">
+                    <span className="block text-sm font-medium">{actions[entry.action]}</span>
+                    <span className="block break-words text-sm text-ink-2">
+                      {entry.borrowerName || entry.details}
+                    </span>
+                  </span>
+                  <span className="max-w-28 break-all text-right font-mono text-sm text-ink-2 sm:max-w-none sm:text-left">
+                    {entry.equipmentId}
+                  </span>
+                  <time
+                    dateTime={entry.timestamp}
+                    title={formatDateTimeBR(entry.timestamp)}
+                    className="col-span-2 text-xs text-ink-3 sm:col-span-1 sm:text-right"
+                  >
+                    {formatRelativeTimeBR(entry.timestamp)}
+                  </time>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      </section>
+
+      <Modal
+        focusKey={selected?.id ?? 'search'}
+        open={picker}
+        onClose={() => setPicker(false)}
+        disableClose={busy}
+        title="Devolver Chromebook"
+        titleId="desk-return-title"
+      >
+        {selected ? (
+          <div className="space-y-5">
+            <div>
+              <p className="break-words text-lg font-semibold">{selected.borrowerName}</p>
+              <p className="mt-1 text-sm text-ink-2">
+                Chromebook {extractEquipmentCode(selected.equipmentId)}
+                {selected.chargerId && (
+                  <> · Carregador {extractEquipmentCode(selected.chargerId)}</>
+                )}
+              </p>
+            </div>
+            {selected.linkedFixedEquipmentId && (
+              <label className="flex items-center gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  checked={restore}
+                  onChange={(e) => setRestore(e.target.checked)}
+                />{' '}
+                Retornar o fixo {extractEquipmentCode(selected.linkedFixedEquipmentId)} ao titular
+              </label>
+            )}
+            <div className="flex flex-wrap justify-end gap-2">
+              <button
+                type="button"
+                data-dialog-focus
+                disabled={busy}
+                onClick={() => setSelectedId('')}
+                className="min-h-11 rounded-lg px-4 text-sm hover:bg-sunken"
+              >
+                Voltar
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void confirmReturn()}
+                className="min-h-11 rounded-lg bg-inverse px-4 text-sm font-medium text-on-inverse disabled:opacity-50"
+              >
+                {busy ? 'Salvando…' : 'Confirmar devolução'}
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div>
+            <label className="flex items-center gap-2 rounded-lg border border-line-strong px-3">
+              <Search className="size-4 text-ink-2" aria-hidden="true" />
+              <input
+                data-dialog-focus
+                aria-label="Buscar empréstimo"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Nome, código, RA ou turma"
+                className="min-h-11 min-w-0 flex-1 bg-transparent text-sm"
+              />
+            </label>
+            <ul className="mt-3 divide-y divide-line">
+              {matches.map((a) => (
+                <li key={a.id}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (a.mode === 'fixed') {
+                        setPicker(false);
+                        onFixedReturn(a);
+                      } else {
+                        setSelectedId(a.id);
+                        setRestore(true);
+                      }
+                    }}
+                    className="flex min-h-14 w-full items-center gap-3 rounded px-1 py-2 text-left hover:bg-sunken"
+                  >
+                    <span className="min-w-0 flex-1">
+                      <span className="block break-words text-sm font-medium">
+                        {a.borrowerName}
+                      </span>
+                      <span className="block break-words text-xs text-ink-2">
+                        Chromebook {extractEquipmentCode(a.equipmentId)} ·{' '}
+                        {a.mode === 'fixed' ? 'Kit fixo' : 'Reserva'}
+                        {overdue(a) && ' · Em atraso'}
+                      </span>
+                    </span>
+                    <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-ink-3" />
+                  </button>
+                </li>
+              ))}
+            </ul>
+            {!matches.length && (
+              <p className="py-4 text-sm text-ink-2">
+                {loans.length
+                  ? 'Nenhum empréstimo encontrado.'
+                  : 'Nenhum Chromebook para devolver.'}
+              </p>
+            )}
+          </div>
+        )}
+      </Modal>
+      <QrScannerModal
+        open={scanner}
+        onClose={() => setScanner(false)}
+        onDetected={(raw) => {
+          const parsed = parseScannedCode(raw);
+          const matches = equipments.filter(
+            (eq) =>
+              parsed.valid &&
+              eq.code.toUpperCase() === parsed.code.toUpperCase() &&
+              (!parsed.detectedType || eq.type === parsed.detectedType)
+          );
+          const eq = matches.find((item) => item.type === 'chromebook') ?? matches[0];
+          if (eq) onOpenEquipment(eq);
+          else setScanMessage('Equipamento não encontrado. Confira o código da etiqueta.');
+        }}
+      />
     </div>
   );
-};
+}

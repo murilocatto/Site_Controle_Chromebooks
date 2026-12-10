@@ -7,11 +7,7 @@ import {
   FIXED_RETURN_CONTRACT,
   getReturnConditionLabel,
 } from '../features/deliveries/contractTemplates';
-import {
-  fetchSignedImageAsDataUrl,
-  getSignedCustodyMediaUrl,
-} from '../features/deliveries/custodyMediaService';
-import { getSupabaseClient } from '../shared/lib/supabase';
+import { getCustodyImage } from '../shared/lib/workspaceApi';
 import { Assignment, Equipment, EquipmentStatus, HistoryEntry } from '../types';
 import {
   compareEquipmentCodes,
@@ -84,7 +80,8 @@ export function sanitizeSpreadsheetCell(
   if (
     cleaned.startsWith('\t') ||
     cleaned.startsWith('\r') ||
-    /^[=+\-@]/.test(cleaned.trimStart())
+    cleaned.startsWith('\n') ||
+    /^[=+\-@|]/.test(cleaned.trimStart())
   ) {
     return `'${cleaned}`;
   }
@@ -198,17 +195,7 @@ export async function resolveMediaForPdf(
     return null;
   }
 
-  const client = getSupabaseClient();
-  if (!client) {
-    return null;
-  }
-
-  const signed = await getSignedCustodyMediaUrl(client, storagePath);
-  if (!signed.ok) {
-    return null;
-  }
-
-  return fetchSignedImageAsDataUrl(signed.url);
+  return getCustodyImage(storagePath);
 }
 
 /**
@@ -291,16 +278,16 @@ function sortEquipments(list: Equipment[]): Equipment[] {
 
 function addSchoolHeaderPdf(doc: JsPDFType, title: string, subtitle: string) {
   const pageWidth = doc.internal.pageSize.getWidth();
-  doc.setFillColor(15, 41, 74); // #0F294A
+  doc.setFillColor(15, 41, 74); // #0F294A Anglo institutional navy
   doc.rect(0, 0, pageWidth, 24, 'F');
 
-  doc.setFillColor(200, 16, 46); // #C8102E
+  doc.setFillColor(50, 128, 193); // #3280C1 Emílio Ribas institutional blue
   doc.rect(0, 24, pageWidth, 1.8, 'F');
 
   doc.setTextColor(255, 255, 255);
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(13);
-  doc.text('Colégio Anglo Emílio Ribas | Anglo Pindamonhangaba', 14, 10.5);
+  doc.setFontSize(12.5);
+  doc.text('Anglo Pinda · Colégio Emílio Ribas Educação Bilíngue', 14, 10.5);
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(9.5);
@@ -309,6 +296,23 @@ function addSchoolHeaderPdf(doc: JsPDFType, title: string, subtitle: string) {
   doc.setFontSize(8.5);
   doc.text(subtitle, pageWidth - 14, 18, { align: 'right' });
   doc.setTextColor(15, 23, 42);
+}
+
+async function mapInBatches<T, R>(
+  items: T[],
+  batchSize: number,
+  mapper: (item: T, index: number) => Promise<R>
+): Promise<R[]> {
+  const results: R[] = new Array(items.length);
+  for (let start = 0; start < items.length; start += batchSize) {
+    const slice = items.slice(start, start + batchSize);
+    await Promise.all(
+      slice.map(async (item, offset) => {
+        results[start + offset] = await mapper(item, start + offset);
+      })
+    );
+  }
+  return results;
 }
 
 /* ============================================================================
@@ -430,55 +434,53 @@ export async function exportGeneralPdf(
   );
 
   const signatureCache = new Map<number, PreparedPdfImage>();
-  const bodyRows = await Promise.all(
-    sorted.map(async (eq, index) => {
-      const asg = getHolderAssignment(eq, assignments);
-      let sigStatus = 'Nenhum';
-      if (asg) {
-        const hasSig = Boolean(asg.signatureDataUrl || asg.signaturePath);
-        if (hasSig) {
-          const resolved = await resolveMediaForPdf(
-            asg.signatureDataUrl,
-            asg.signaturePath
-          );
-          const prepared = await preparePdfImage(resolved);
-          if (prepared) {
-            signatureCache.set(index, prepared);
-            sigStatus = '';
-          } else {
-            sigStatus = 'Assinado';
-          }
+  const bodyRows = await mapInBatches(sorted, 6, async (eq, index) => {
+    const asg = getHolderAssignment(eq, assignments);
+    let sigStatus = 'Nenhum';
+    if (asg) {
+      const hasSig = Boolean(asg.signatureDataUrl || asg.signaturePath);
+      if (hasSig) {
+        const resolved = await resolveMediaForPdf(
+          asg.signatureDataUrl,
+          asg.signaturePath
+        );
+        const prepared = await preparePdfImage(resolved);
+        if (prepared) {
+          signatureCache.set(index, prepared);
+          sigStatus = '';
         } else {
-          sigStatus = 'Pendente';
+          sigStatus = 'Assinado';
         }
+      } else {
+        sigStatus = 'Pendente';
       }
+    }
 
-      const chargerLabel = asg?.chargerId
-        ? getExactEquipmentCode(asg.chargerId, equipments)
-        : 'Nenhum';
-      const contractLabel = !asg
-        ? 'Nenhum'
-        : asg.mode !== 'fixed'
-          ? 'N/A'
-          : asg.deliveryContractAccepted
-            ? `Aceito (${asg.deliveryContractVersion || FIXED_CONTRACT_VERSION})`
-            : 'Pendente';
+    const chargerLabel = asg?.chargerId
+      ? getExactEquipmentCode(asg.chargerId, equipments)
+      : 'Nenhum';
+    const contractLabel = !asg
+      ? 'Nenhum'
+      : asg.mode !== 'fixed'
+        ? 'N/A'
+        : asg.deliveryContractAccepted
+          ? `Aceito (${asg.deliveryContractVersion || FIXED_CONTRACT_VERSION})`
+          : 'Pendente';
 
-      return [
-        eq.code,
-        eq.type === 'chromebook' ? 'Chromebook' : 'Carregador',
-        eq.model?.trim() || 'Não informado',
-        eq.wmac?.trim() || 'Não informado',
-        getStatusLabel(eq.status),
-        asg ? (asg.mode === 'fixed' ? 'Fixo' : 'Reserva') : 'Nenhum',
-        asg ? asg.borrowerName : 'Nenhum',
-        asg ? asg.classOrSector || 'Não informado' : '',
-        chargerLabel,
-        contractLabel,
-        sigStatus,
-      ];
-    })
-  );
+    return [
+      eq.code,
+      eq.type === 'chromebook' ? 'Chromebook' : 'Carregador',
+      eq.model?.trim() || 'Não informado',
+      eq.wmac?.trim() || 'Não informado',
+      getStatusLabel(eq.status),
+      asg ? (asg.mode === 'fixed' ? 'Fixo' : 'Reserva') : 'Nenhum',
+      asg ? asg.borrowerName : 'Nenhum',
+      asg ? asg.classOrSector || 'Não informado' : '',
+      chargerLabel,
+      contractLabel,
+      sigStatus,
+    ];
+  });
 
   autoTable(doc, {
     startY: 30,
@@ -863,34 +865,32 @@ export async function exportByClassPdf(
     );
 
     const sigCache = new Map<number, PreparedPdfImage>();
-    const body = await Promise.all(
-      rows.map(async (r, rowIdx) => {
-        let sigText = 'Pendente';
-        if (r.hasSignature) {
-          const resolved = await resolveMediaForPdf(
-            r.signatureDataUrl,
-            r.signaturePath
-          );
-          const prepared = await preparePdfImage(resolved);
-          if (prepared) {
-            sigCache.set(rowIdx, prepared);
-            sigText = '';
-          } else {
-            sigText = 'Assinado';
-          }
+    const body = await mapInBatches(rows, 6, async (r, rowIdx) => {
+      let sigText = 'Pendente';
+      if (r.hasSignature) {
+        const resolved = await resolveMediaForPdf(
+          r.signatureDataUrl,
+          r.signaturePath
+        );
+        const prepared = await preparePdfImage(resolved);
+        if (prepared) {
+          sigCache.set(rowIdx, prepared);
+          sigText = '';
+        } else {
+          sigText = 'Assinado';
         }
-        return [
-          String(r.indexNum),
-          r.borrowerName,
-          r.ra,
-          r.chromeCodes,
-          r.statusText,
-          r.chargerCode,
-          r.notes,
-          sigText,
-        ];
-      })
-    );
+      }
+      return [
+        String(r.indexNum),
+        r.borrowerName,
+        r.ra,
+        r.chromeCodes,
+        r.statusText,
+        r.chargerCode,
+        r.notes,
+        sigText,
+      ];
+    });
 
     autoTable(doc, {
       startY: 30,
@@ -1048,10 +1048,14 @@ export async function exportIndividualPdf(
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(9.5);
   doc.setTextColor(30, 41, 59);
-  doc.text(`Nome: ${assignment.borrowerName}`, 18, 43.5);
+  const nameLine = doc.splitTextToSize(`Nome: ${assignment.borrowerName}`, 90)[0] ?? '';
+  const classLine =
+    doc.splitTextToSize(`Turma / Setor: ${assignment.classOrSector || 'Não informado'}`, 82)[0] ??
+    '';
+  doc.text(nameLine, 18, 43.5);
   doc.text(`Vínculo: ${getProfileLabel(assignment.profile)}`, 18, 50);
   doc.text(`RA: ${assignment.ra || 'Não informado'}`, 112, 43.5);
-  doc.text(`Turma / Setor: ${assignment.classOrSector || 'Não informado'}`, 112, 50);
+  doc.text(classLine, 112, 50);
   doc.text(`Data/Hora de Entrega: ${formatDateTimeBR(assignment.deliveredAt)}`, 18, 56.5);
   if (!assignment.active && assignment.returnedAt) {
     doc.text(`Data/Hora de Devolução: ${formatDateTimeBR(assignment.returnedAt)}`, 112, 56.5);
@@ -1673,10 +1677,14 @@ export async function appendFixedReturnContractPages(
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8.6);
   doc.setTextColor(30, 41, 59);
-  doc.text(`Nome: ${assignment.borrowerName}`, 18, idBoxY + 12.5);
+  const returnNameLine = doc.splitTextToSize(`Nome: ${assignment.borrowerName}`, 90)[0] ?? '';
+  const returnClassLine =
+    doc.splitTextToSize(`Turma / Setor: ${assignment.classOrSector || 'Não informado'}`, 82)[0] ??
+    '';
+  doc.text(returnNameLine, 18, idBoxY + 12.5);
   doc.text(`RA: ${assignment.ra || 'Não informado'}`, 112, idBoxY + 12.5);
   doc.text(`Vínculo: ${getProfileLabel(assignment.profile)}`, 18, idBoxY + 18.5);
-  doc.text(`Turma / Setor: ${assignment.classOrSector || 'Não informado'}`, 112, idBoxY + 18.5);
+  doc.text(returnClassLine, 112, idBoxY + 18.5);
   doc.text(
     `Data de Entrega: ${formatSafeDateTimeBR(assignment.deliveredAt)}`,
     18,
@@ -1716,8 +1724,13 @@ export async function appendFixedReturnContractPages(
     18,
     eqBoxY + 6.5
   );
+  const cleanSerial = eq?.serialNumber?.trim() ?? '';
+  const serialSuffix =
+    cleanSerial && cleanSerial.toUpperCase() !== (chromeCode || '').toUpperCase()
+      ? ` (${cleanSerial})`
+      : '';
   doc.text(
-    `Código / Série: ${chromeCode || 'Não informado'}${eq?.serialNumber ? ` (${eq.serialNumber})` : ''}`,
+    `Código / Série: ${chromeCode || 'Não informado'}${serialSuffix}`,
     112,
     eqBoxY + 6.5
   );
@@ -2149,14 +2162,12 @@ export async function exportContractsBundleZip(
   const zipBlob = createZipBlob(entries);
   const stamp = formatLocalDateStamp();
   const url = URL.createObjectURL(zipBlob);
-  try {
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `Anglo_Contratos_Coordenacao_${stamp}.zip`;
-    link.click();
-  } finally {
-    URL.revokeObjectURL(url);
-  }
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `Anglo_Contratos_Coordenacao_${stamp}.zip`;
+  link.click();
+  // Defer revocation so Safari/iOS WebKit completes reading the blob URL
+  window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
 
 export async function exportContractsSummaryExcel(
@@ -2297,4 +2308,76 @@ export async function exportContractsSummaryExcel(
     ],
     { worker: false }
   ).toFile(`Anglo_Contratos_Coordenacao_${stamp}.xlsx`);
+}
+
+/**
+ * LGPD Art. 18 portability export: downloads a structured JSON dossier scoped strictly to one assignment/titular.
+ */
+export function exportTitularLgpdJson(
+  assignment: Assignment,
+  ctx: Pick<ReportContext, 'equipments' | 'history'>
+): void {
+  const eq = ctx.equipments.find((e) => e.id === assignment.equipmentId);
+  const charger = assignment.chargerId
+    ? ctx.equipments.find((e) => e.id === assignment.chargerId)
+    : null;
+  const relatedHistory = ctx.history.filter(
+    (entry) =>
+      entry.equipmentId === assignment.equipmentId &&
+      (!entry.borrowerName || entry.borrowerName === assignment.borrowerName)
+  );
+
+  const payload = {
+    exportedAt: new Date().toISOString(),
+    basis: 'LGPD - Art. 18 (Portabilidade e Acesso do Titular)',
+    institution: ANGLO_INSTITUTION.shortName,
+    holder: {
+      borrowerName: assignment.borrowerName,
+      ra: assignment.ra,
+      classOrSector: assignment.classOrSector,
+      profile: getProfileLabel(assignment.profile),
+    },
+    custody: {
+      assignmentId: assignment.id,
+      mode: assignment.mode,
+      active: assignment.active,
+      equipmentCode: eq?.code ?? extractEquipmentCode(assignment.equipmentId),
+      equipmentModel: eq?.model ?? '',
+      equipmentWmac: eq?.wmac ?? '',
+      chargerCode: charger?.code ?? (assignment.chargerId ? extractEquipmentCode(assignment.chargerId) : null),
+      deliveredAt: assignment.deliveredAt,
+      returnedAt: assignment.returnedAt,
+      deliveryContractAccepted: Boolean(assignment.deliveryContractAccepted),
+      deliveryContractVersion: assignment.deliveryContractVersion ?? '',
+      returnCondition: assignment.returnCondition ?? '',
+      returnChargerReturned: assignment.returnChargerReturned ?? null,
+      returnBoxReturned: assignment.returnBoxReturned ?? null,
+      returnContractAccepted: Boolean(assignment.returnContractAccepted),
+      returnContractVersion: assignment.returnContractVersion ?? '',
+      notes: assignment.notes,
+      returnNotes: assignment.returnNotes ?? '',
+      hasPhotoStored: Boolean(assignment.photoPath || assignment.photoDataUrl),
+      hasDeliverySignatureStored: Boolean(assignment.signaturePath || assignment.signatureDataUrl),
+      hasReturnSignatureStored: Boolean(
+        assignment.returnSignaturePath || assignment.returnSignatureDataUrl
+      ),
+    },
+    auditEvents: relatedHistory.map((h) => ({
+      timestamp: h.timestamp,
+      action: h.action,
+      details: h.details,
+    })),
+  };
+
+  const blob = new Blob([JSON.stringify(payload, null, 2)], {
+    type: 'application/json',
+  });
+  const url = URL.createObjectURL(blob);
+  const stamp = formatLocalDateStamp();
+  const safeName = sanitizePathSegment(assignment.borrowerName, 'Titular');
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `Anglo_LGPD_Titular_${safeName}_${stamp}.json`;
+  link.click();
+  window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
