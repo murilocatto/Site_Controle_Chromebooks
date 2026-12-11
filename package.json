@@ -14,6 +14,7 @@
     "test": "vitest run",
     "test:e2e": "playwright test",
     "build": "tsc -b && vite build && vite build --config server/vite.config.ts",
+    "build:vercel": "pnpm build && vite build --config server/vite.vercel.config.ts && node scripts/vercel-output.mjs",
     "preview": "vite preview --host 127.0.0.1",
     "start": "node --env-file-if-exists=.env dist-server/start.js"
   },

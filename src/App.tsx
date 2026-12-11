@@ -21,6 +21,7 @@ import { EquipmentDetailModal } from './components/EquipmentDetailModal';
 import { InventoryView } from './components/InventoryView';
 import { ReportsView } from './components/ReportsView';
 import { ReturnContractModal } from './components/ReturnContractModal';
+import { DeviceEnrollView } from './shared/components/DeviceEnrollView';
 import { Toast, type ToastMessage, type ToastTone } from './shared/components/Toast';
 import { WorkspaceSkeleton } from './shared/components/WorkspaceSkeleton';
 import { useTheme, type ThemePreference } from './shared/theme/useTheme';
@@ -121,6 +122,10 @@ export function App() {
       {store.reloadingRemote ? 'Carregando…' : 'Tentar novamente'}
     </button>
   );
+
+  if (store.needsEnroll) {
+    return <DeviceEnrollView onSubmit={store.enroll} />;
+  }
 
   if (store.loadError && !store.hasLoaded) {
     return (

@@ -23,3 +23,10 @@ A escola pediu que o app abra sem login. A versão 2 resolvia isso com dados no 
 - Positivas: uma única fonte de dados, nenhum segredo no navegador, nenhuma tela de login e o mesmo estado em todas as estações.
 - Negativas: o balcão depende de rede até o Supabase. Toda estação precisa de Node e do `.env`. A auditoria registra a conta do balcão, não a pessoa que operou.
 - A conta do balcão deve ter papel `operator`, nunca `admin`. Rotação de senha segue o procedimento do Supabase Auth.
+
+## Adendo: versão publicada na Vercel (11/12/2026)
+O refactor deixou o site publicado fora do ar: a Vercel só serve arquivos estáticos e não roda o servidor Node, então `/api/workspace` devolvia 404. Decisão: o mesmo handler (`server/http.ts`) roda também como função da Vercel (`server/vercel.ts`, empacotada em um único arquivo por `server/vite.vercel.config.ts` e montada em `.vercel/output` por `scripts/vercel-output.mjs`, via `pnpm build:vercel`).
+- Sem o `127.0.0.1`, a API não pode ficar aberta a quem tiver a URL (dados de menores). Cada aparelho digita **uma vez** o código do balcão (`POST /api/balcao`) e recebe um cookie assinado `__Host-chromecontrol_balcao` (HttpOnly, Secure, SameSite=Strict, 180 dias). Continua sem login por pessoa.
+- `/api/workspace` na versão publicada exige mesma origem (HTTPS), o cabeçalho `X-ChromeControl` e o cookie. O código tem limite de 5 erros por IP a cada 15 minutos.
+- Variáveis na Vercel (Production): `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `KIOSK_OPERATOR_EMAIL`, `KIOSK_OPERATOR_PASSWORD`, `KIOSK_ACCESS_CODE` (mín. 10 caracteres) e `KIOSK_COOKIE_SECRET` (mín. 32 caracteres). Sem elas a função responde 503 sem vazar detalhes.
+- Trocar `KIOSK_COOKIE_SECRET` desliga todos os aparelhos de uma vez; trocar `KIOSK_ACCESS_CODE` só vale para novos aparelhos.
