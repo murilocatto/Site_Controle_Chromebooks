@@ -35,6 +35,7 @@ Copy-Item .env.example .env   # preencha os valores
 | `SUPABASE_PUBLISHABLE_KEY` | Chave publicável `sb_publishable_...`. Nunca use a secret key. |
 | `KIOSK_OPERATOR_EMAIL` / `KIOSK_OPERATOR_PASSWORD` | Conta dedicada ao balcão |
 | `KIOSK_PORT` | Porta local (padrão `4173`) |
+| `KIOSK_ACCESS_CODE` / `KIOSK_COOKIE_SECRET` | Só na versão publicada (Vercel): código do balcão (mín. 10 caracteres) e segredo do cookie (mín. 32). Veja o adendo da ADR 0003. |
 
 ### Banco
 
