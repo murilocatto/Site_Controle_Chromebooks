@@ -8,7 +8,26 @@ export interface WorkspaceState {
 
 export type WorkspaceResult<T> =
   | { ok: true; data: T }
-  | { ok: false; error: string; conflict?: boolean };
+  | { ok: false; error: string; conflict?: boolean; enroll?: boolean };
+
+/** Libera este aparelho na versão publicada (o servidor grava um cookie HttpOnly). */
+export async function enrollDevice(code: string): Promise<WorkspaceResult<null>> {
+  try {
+    const response = await fetch('/api/balcao', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-ChromeControl': 'workspace' },
+      body: JSON.stringify({ code }),
+      cache: 'no-store',
+      credentials: 'same-origin',
+    });
+    if (response.headers.get('content-type')?.includes('application/json')) {
+      return await response.json() as WorkspaceResult<null>;
+    }
+  } catch {
+    // Sem resposta: cai na mensagem genérica abaixo.
+  }
+  return { ok: false, error: 'Não foi possível falar com o servidor. Tente novamente.' };
+}
 
 export async function requestWorkspace<T>(
   action: string,

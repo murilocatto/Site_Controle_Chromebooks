@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { requestWorkspace, type WorkspaceState } from '../shared/lib/workspaceApi';
+import { enrollDevice, requestWorkspace, type WorkspaceState } from '../shared/lib/workspaceApi';
 import {
   deliverEquipmentInputSchema,
   type ReturnEquipmentInput,
@@ -50,6 +50,7 @@ export function useAppStore() {
   const [hasLoaded, setHasLoaded] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [reloadingRemote, setReloadingRemote] = useState(false);
+  const [needsEnroll, setNeedsEnroll] = useState(false);
   const read = useRef<AbortController | null>(null);
 
   const applyLoad = useCallback(
@@ -59,11 +60,13 @@ export function useAppStore() {
       setReloadingRemote(false);
       if (!result.ok) {
         setLoadError(result.error);
+        setNeedsEnroll(result.enroll === true);
         return null;
       }
       setState(result.data);
       setHasLoaded(true);
       setLoadError(null);
+      setNeedsEnroll(false);
       return result.data;
     },
     []
@@ -89,6 +92,12 @@ export function useAppStore() {
   const retryLoadRemote = useCallback(async () => {
     setReloadingRemote(true);
     return Boolean(await refresh());
+  }, [refresh]);
+
+  const enroll = useCallback(async (code: string) => {
+    const result = await enrollDevice(code);
+    if (result.ok) await refresh();
+    return result;
   }, [refresh]);
 
   async function mutate<T>(action: string, input: unknown) {
@@ -226,7 +235,7 @@ export function useAppStore() {
   }, [state.equipments]);
 
   return {
-    ...state, loading, hasLoaded, loadError, reloadingRemote, retryLoadRemote, equipmentById, kpis,
+    ...state, loading, hasLoaded, loadError, needsEnroll, enroll, reloadingRemote, retryLoadRemote, equipmentById, kpis,
     batchCreateEquipments, createSingleEquipment, importEquipmentsBatch, updateEquipmentDetails,
     deliverEquipment, returnReserveAndRestoreFixed, updateAssignmentDetails, sendToMaintenance, finishMaintenance,
   };
