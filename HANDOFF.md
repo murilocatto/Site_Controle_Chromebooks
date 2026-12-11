@@ -29,3 +29,8 @@
 1. Merge do PR #8 (é do dono do upstream, `murilocatto`); só depois apagar a fork (irreversível).
 2. Importar o inventário real e criar a conta `admin` com MFA.
 3. Remover `TESTE-001` antes de uso real.
+
+## 11/12/2026: site fora do ar após o #8 (corrigido no PR #10)
+- Causa: a Vercel não roda o servidor Node; `/api/workspace` dava 404. Conserto: função da Vercel + liberação do aparelho por código do balcão (ADR 0003, adendo).
+- PR https://github.com/murilocatto/Site_Controle_Chromebooks/pull/10 (branch `fix/vercel-api-balcao` no fork vhonorato02). Testado local contra o Supabase real; deploy real não verificado.
+- Pendente (só quem tem acesso ao projeto Vercel do Murilo): cadastrar as 6 variáveis em Production (valores de `KIOSK_ACCESS_CODE` e `KIOSK_COOKIE_SECRET` gerados em `.secrets/vercel-env.txt`, fora do git), mergear o PR e conferir o site.
